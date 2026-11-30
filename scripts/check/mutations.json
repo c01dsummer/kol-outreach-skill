@@ -26030,7 +26030,7 @@
       "find": "if (taskProblems.length) {\n  console.error(",
       "replace": "if (taskProblems.length) {\n  if (!resume) saveTask(taskDir(String(state.product)), state)\n  console.error(",
       "by": "test",
-      "kills": ["缺预算且 market 不合规、任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
+      "kills": ["缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP", "缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
     },
     {
       "id": "M-D13-ax",
@@ -26050,7 +26050,7 @@
       "find": "    reviewRelations(inputs.previous, inputs.raw))\n} catch (e) { console.error(",
       "replace": "    reviewRelations(inputs.previous, inputs.raw))\n} catch (e) { if (!resume) saveTask(dir, state); console.error(",
       "by": "test",
-      "kills": ["缺预算且评审正本、人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
+      "kills": ["缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP", "缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
     },
     {
       "id": "M-D13-ai",
