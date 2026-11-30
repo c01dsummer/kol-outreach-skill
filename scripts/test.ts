@@ -27849,10 +27849,12 @@ await group('h-observer-spawn', async () => {
       [armed?.kind, armed?.kind === 'armed' && armed.run === r.run, r.outcome.kind === 'observed' ? 'observed' : r.outcome.reason.split('：')[0],
         r.armed?.api_key, r.armed?.env_names.includes('KOL_TEST_OBSERVER_EVENTS')],
       ['armed', true, onlyLo ? 'observed' : '入口进程看得见的网卡不是只有 lo', 'placeholder', true])
+    // 证据没落盘（运行器在写证据之前就拒绝了）时读成空，让断言红在点名的那条上，不让整组崩
+    const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
     const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
     const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
     eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
-      [r.status, parse(r.stdout), rf(join(ev, 'stdout.txt'), 'utf8') === r.stdout, rf(join(ev, 'stderr.txt'), 'utf8') === r.stderr,
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr,
         argvFile?.file, JSON.stringify(argvFile?.argv) === JSON.stringify(call?.argv), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
       [0, { status: 200, body: 'ok' }, true, true, cert.isolation.bwrap, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
     // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
@@ -27860,7 +27862,7 @@ await group('h-observer-spawn', async () => {
     const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,
       script: { schema: SCRIPT_SCHEMA, rules: [] } })
     const hungResult = (() => { try { return JSON.parse(rf(join(dir, 'run-hang', 'result.json'), 'utf8')) } catch { return undefined } })()
-    eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（不理 SIGTERM 的也停得下），判超时被杀，结果文件记下超时',
+    eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
       [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
       ['signal 超时被杀', 'SIGKILL', true, true])
   } finally { rmSync(dir, { recursive: true, force: true }) }

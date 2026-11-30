@@ -25943,7 +25943,7 @@
       "find": "timeout: o.timeoutMs ?? 120_000,",
       "replace": "timeout: 120_000,",
       "by": "test",
-      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（不理 SIGTERM 的也停得下），判超时被杀，结果文件记下超时"]
+      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时"]
     },
     {
       "id": "M-H70-cl",
@@ -25953,7 +25953,7 @@
       "find": "killSignal: 'SIGKILL', ",
       "replace": "",
       "by": "test",
-      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（不理 SIGTERM 的也停得下），判超时被杀，结果文件记下超时"]
+      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时"]
     },
     {
       "id": "M-D13-ab",
