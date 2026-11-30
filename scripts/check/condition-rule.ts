@@ -71,10 +71,6 @@ export interface Condition {
  * 参数填错（PR 号写错）检查链拦不住，只能靠评审对着原文看 —— 每行后面写着原文怎么说的。
  */
 export const CONDITIONS: readonly Condition[] = [
-  // 原文：「重启条件：PR #73 已合入」（后半句另有所等的话，越线时由人判）
-  { binds: 'ADR-69 第 20 行', kind: '欠条',
-    pin: '7e71ac9548ca4913',
-    name: 'PR #73 合入', probe: { judge: 'pr-merged', pr: 73 } },
   // 原文：「还法：台账认得出已还、已重挂、收尾之后（ADR-151「台账不判哪张欠条已还」…）」
   { binds: 'ADR-236「还欠什么那一栏没有机器跟着改」', kind: '欠条', name: 'ADR-151「台账不判哪张欠条已还」已还',
     probe: { judge: 'ledger-status', waits: 'ADR-151「台账不判哪张欠条已还」', status: '已还' } },
