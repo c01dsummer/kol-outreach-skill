@@ -15,6 +15,10 @@
     "bytes": 278271,
     "sha256": "24e23c61887337266b72c68ab0af1beaaaba280488620245da6675eed623668d"
   },
+  "ADR-152-回访台账：例程每周往这里追加一块，人合每一块.md": {
+    "bytes": 33606,
+    "sha256": "1dfd9c985a2b39d694dfff7def5ab6af91defe2600d342afad2058c655ef0af9"
+  },
   "ADR-154-十句通用句还没进-process：逐句记来源、起因与欠条.md": {
     "bytes": 179324,
     "sha256": "10d13ee760dc73898e415dd3b639776527c1fc1149b118b5c9b1299abf279056"
