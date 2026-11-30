@@ -28527,264 +28527,214 @@
       ]
     },
     {
-      "id": "M-D4-bi",
+      "id": "M-D4-ci",
       "req": "D4.v",
       "why": "已经有人拿着锁时照样把锁文件换成自己的：两个命令都以为拿到了",
       "file": "scripts/lib/task-lock.ts",
       "find": "try { linkSync(tmp, file); return true }",
       "replace": "try { try { unlinkSync(file) } catch { /* x */ } linkSync(tmp, file); return true }",
       "by": "test",
-      "kills": ["拿锁：有人拿着时拿不到，交回谁拿着与锁文件在哪，锁文件一个字节不变"]
+      "kills": ["排队：有人拿着时不失败，一直等到它放锁才拿到，不接手；等的时候只说一次正被谁用着，排队条交给心跳、拿到后撤掉"]
     },
     {
-      "id": "M-D4-bj",
+      "id": "M-D4-cj",
       "req": "D4.v",
       "why": "放锁时不看锁文件还是不是自己写的那一份：把别人拿着的锁删了",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (now === text) { try { unlinkSync(file) }",
       "replace": "if (now !== undefined) { try { unlinkSync(file) }",
       "by": "test",
-      "kills": ["放锁只放自己那一把：锁文件已经是别人的，放锁不删"]
+      "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁"]
     },
     {
-      "id": "M-D4-bk",
-      "req": "D4.x",
-      "why": "锁文件里不记自己的启动时间：别人判不出进程号是不是被复用了",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "started: env.startOf(env.pid) ?? 'unknown', command, since",
-      "replace": "started: 'unknown', command, since",
-      "by": "test",
-      "kills": ["拿锁：没人拿着时拿得到，锁文件写着自己是谁、哪个命令、什么时候"]
-    },
-    {
-      "id": "M-D4-bl",
+      "id": "M-D4-ck",
       "req": "D4.v",
-      "why": "拿不到时给人看的那一段不说拿着的是哪个进程",
+      "why": "锁文件里不带随机标记：同一进程同一时刻先后拿两次内容一样，旧的那次放锁会删掉新拿的锁",
       "file": "scripts/lib/task-lock.ts",
-      "find": "（进程 ${o.holder.pid}，${o.holder.since} 开始）",
-      "replace": "（${o.holder.since} 开始）",
+      "find": ", nonce: randomBytes(8).toString('hex') })}\\n`",
+      "replace": " })}\\n`",
       "by": "test",
-      "kills": ["拿不到时给人看的那一段：说出命令、进程号、开始时间与锁文件"]
+      "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁"]
     },
     {
-      "id": "M-D4-bm",
+      "id": "M-D4-cl",
       "req": "D4.w",
-      "why": "拿锁的进程不在了也当它还拿着：命令被杀以后这个任务永远跑不了",
+      "why": "没看有没有人在排就直接拿：锁一空着，后来的就插到排着队的前面",
       "file": "scripts/lib/task-lock.ts",
-      "find": "if (!env.alive(h.pid)) return false",
-      "replace": "if (false) return false",
+      "find": "if (tickets().length === 0 && createWith(file, first))",
+      "replace": "if (createWith(file, first))",
       "by": "test",
-      "kills": ["陈旧锁：拿锁的进程不在了，下一个命令接手，交回接手的是谁的锁，锁文件换成自己的"]
+      "kills": ["排队不插队：锁空着而前面还有人在排时不拿，它走了才拿；说清前面还有几个在排"]
     },
     {
-      "id": "M-D4-bn",
+      "id": "M-D4-cm",
+      "req": "D4.w",
+      "why": "轮没轮到不看前面还有没有人在排：锁一空，排在后面的也去拿",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (ahead === 0) {",
+      "replace": "if (true) {",
+      "by": "test",
+      "kills": ["排队不插队：锁空着而前面还有人在排时不拿，它走了才拿；说清前面还有几个在排"]
+    },
+    {
+      "id": "M-D4-cn",
+      "req": "D4.w",
+      "why": "排队时不说正被哪个命令用着：人不知道在等谁",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "正被另一个命令用着：${describe(parseHolder(lock.stamp.text))}；",
+      "replace": "正被另一个命令用着；",
+      "by": "test",
+      "kills": ["排队：有人拿着时不失败，一直等到它放锁才拿到，不接手；等的时候只说一次正被谁用着，排队条交给心跳、拿到后撤掉"]
+    },
+    {
+      "id": "M-D4-co",
+      "req": "D4.w",
+      "why": "排队时每看一次就说一遍：stderr 被同一句刷满",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (line !== said) { env.say(line); said = line }",
+      "replace": "{ env.say(line); said = line }",
+      "by": "test",
+      "kills": ["排队：有人拿着时不失败，一直等到它放锁才拿到，不接手；等的时候只说一次正被谁用着，排队条交给心跳、拿到后撤掉"]
+    },
+    {
+      "id": "M-D4-cp",
+      "req": "D4.w",
+      "why": "锁空着、前面有人在排时不说前面还有几个",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "`⏳ ${dir} 前面还有 ${ahead} 个命令在排，排队等。`",
+      "replace": "`⏳ ${dir} 排队等。`",
+      "by": "test",
+      "kills": ["排队不插队：锁空着而前面还有人在排时不拿，它走了才拿；说清前面还有几个在排"]
+    },
+    {
+      "id": "M-D4-cq",
       "req": "D4.x",
-      "why": "进程号被复用了也当原来那个命令还拿着",
+      "why": "一看到锁就当它陈旧：还在跳的锁被抢走，两个命令同时写",
       "file": "scripts/lib/task-lock.ts",
-      "find": "return now === null || now === h.started",
-      "replace": "return true",
+      "find": "t - was.since >= this.env.timing.staleMs",
+      "replace": "t - was.since >= 0",
       "by": "test",
-      "kills": ["陈旧锁：进程号还在、两边都读得到启动时间而对不上（进程号被复用），照样接手"]
+      "kills": ["心跳判活：锁一直在跳就一直等（等得比陈旧线久得多也不接手）；停跳满陈旧线才接手，交回接手的是谁的锁，锁文件换成自己的"]
     },
     {
-      "id": "M-D4-bo",
+      "id": "M-D4-cr",
+      "req": "D4.x",
+      "why": "判有没有在动只看内容不看修改时间：心跳只刷新修改时间，还在跳的锁被当成不动了、抢走",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "return { key: `${statSync(file).mtimeMs}\\n${text}`, text }",
+      "replace": "return { key: text, text }",
+      "by": "test",
+      "kills": ["心跳判活：锁一直在跳就一直等（等得比陈旧线久得多也不接手）；停跳满陈旧线才接手，交回接手的是谁的锁，锁文件换成自己的"]
+    },
+    {
+      "id": "M-D4-cs",
+      "req": "D4.x",
+      "why": "心跳线程不刷新修改时间：拿着锁的命令过了陈旧线就被别人接手",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "try { const t = new Date(); fs.utimesSync(file, t, t) } catch {}",
+      "replace": "",
+      "by": "test",
+      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
+    },
+    {
+      "id": "M-D4-ct",
       "req": "D4.y",
-      "why": "此刻读不到那个进程的启动时间就当锁陈旧：可能抢了一把还活着的锁",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "return now === null || now === h.started",
-      "replace": "return now === h.started",
-      "by": "test",
-      "kills": ["认不出是不是复用：锁里没记启动时间、或此刻读不到那个进程的启动时间，进程在就当有人拿着，不抢"]
-    },
-    {
-      "id": "M-D4-bp",
-      "req": "D4.y",
-      "why": "锁里没记启动时间时拿此刻读到的去比：一律判成进程号被复用，抢了还活着的锁",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if (h.started === 'unknown') return true",
-      "replace": "if (h.started === 'unknown' && false) return true",
-      "by": "test",
-      "kills": ["只有一边读得到启动时间：那边的进程这边看不在也判不了，当有人拿着；两边都读不到：进程在当有人拿着，不在才接手"]
-    },
-    {
-      "id": "M-D4-bq",
-      "req": "D4.aa",
-      "why": "有人正在接手陈旧锁时不拒绝：两个命令一起接手、都以为拿到了",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if (!createWith(guard, text)) {",
-      "replace": "if (!createWith(guard, text) && false) {",
-      "by": "test",
-      "kills": ["有人正在接手陈旧锁：拒绝；接手的那个命令已经不在了，也拒绝并说清删哪个文件，不自动清，锁文件不动"]
-    },
-    {
-      "id": "M-D4-br",
-      "req": "D4.z",
-      "why": "接手的那个命令已经不在了也只叫人等：接手中文件永远在，没人告诉要删它",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "stale: gh !== null && !holderLive(gh, env) }",
-      "replace": "stale: false }",
-      "by": "test",
-      "kills": ["有人正在接手陈旧锁：拒绝；接手的那个命令已经不在了，也拒绝并说清删哪个文件，不自动清，锁文件不动"]
-    },
-    {
-      "id": "M-D4-bs",
-      "req": "D4.w",
       "why": "接手了陈旧锁却不说接手的是谁的",
       "file": "scripts/lib/task-lock.ts",
-      "find": "return { ok: true, release, tookOver: seen.holder }",
-      "replace": "return { ok: true, release }",
+      "find": "return held(text, was)",
+      "replace": "return held(text)",
       "by": "test",
-      "kills": ["陈旧锁：拿锁的进程不在了，下一个命令接手，交回接手的是谁的锁，锁文件换成自己的"]
+      "kills": ["心跳判活：锁一直在跳就一直等（等得比陈旧线久得多也不接手）；停跳满陈旧线才接手，交回接手的是谁的锁，锁文件换成自己的"]
     },
     {
-      "id": "M-D4-bt",
-      "req": "D4.aa",
-      "why": "接手前不再核一遍锁文件：前一个接手的刚拿到的锁被后一个删掉，两个都以为拿到了",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if (still !== 'absent' && still.text !== seen.text) return",
-      "replace": "if (still !== 'absent' && still.text !== seen.text && false) return",
-      "by": "test",
-      "kills": ["接手前再核一遍：判了陈旧以后锁已经被别人接走，就照有人拿着拒绝，不删别人刚拿到的锁"]
-    },
-    {
-      "id": "M-D4-bu",
-      "req": "D4.z",
-      "why": "锁文件里进程号是 0 或负数也认",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if (!Number.isSafeInteger(h.pid) || (h.pid as number) <= 0) return null",
-      "replace": "if (!Number.isSafeInteger(h.pid)) return null",
-      "by": "test",
-      "kills": ["锁文件内容：格式标记是这一版、四样都在、类型都对才认得"]
-    },
-    {
-      "id": "M-D4-bv",
-      "req": "D4.z",
-      "why": "锁文件里缺启动时间也认",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if (typeof h.started !== 'string' || typeof h.command",
-      "replace": "if (typeof h.command",
-      "by": "test",
-      "kills": ["锁文件内容：格式标记是这一版、四样都在、类型都对才认得"]
-    },
-    {
-      "id": "M-D4-bw",
-      "req": "D4.w",
-      "why": "本机判进程在不在时把「没有这个进程」也当成在：被杀的命令留下的锁永远接不了",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "return (e as NodeJS.ErrnoException).code !== 'ESRCH'",
-      "replace": "return true",
-      "by": "test",
-      "kills": ["本机：自己在、刚结束的进程不在；Linux 上自己的启动时间读得到、每次读都一样，别处读不到交回空"]
-    },
-    {
-      "id": "M-D4-bx",
-      "req": "D4.x",
-      "why": "读启动时间时取错了那一项：拿到的不是启动时间，进程号被复用时认不出",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "const start = rest[19]",
-      "replace": "const start = rest[20]",
-      "by": "test",
-      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
-    },
-    {
-      "id": "M-D4-by",
-      "req": "D4.x",
-      "why": "读启动时间时从程序名里第一个右括号起数：程序名带括号时数错项",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "const rest = stat.slice(stat.lastIndexOf(')') + 2)",
-      "replace": "const rest = stat.slice(stat.indexOf(')') + 2)",
-      "by": "test",
-      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
-    },
-    {
-      "id": "M-D4-bz",
-      "req": "D4.z",
-      "why": "不看格式标记：别的格式的锁文件也照这一版的读",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if (h.format !== LOCK_FORMAT) return null",
-      "replace": "if (h.format === null) return null",
-      "by": "test",
-      "kills": ["锁文件内容：格式标记是这一版、四样都在、类型都对才认得"]
-    },
-    {
-      "id": "M-D4-ca",
+      "id": "M-D4-cu",
       "req": "D4.y",
-      "why": "进程号空间不同也照本机进程号判：另一个容器拿着的锁被当成陈旧接手",
+      "why": "认不出是谁写的锁文件不按心跳判、永远不接手：这个目录从此谁都写不了",
       "file": "scripts/lib/task-lock.ts",
-      "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
-      "replace": "place(here) !== place(h.started)) return false",
+      "find": "if (lock.state === 'stale') {",
+      "replace": "if (lock.state === 'stale' && parseHolder(lock.stamp.text) !== null) {",
       "by": "test",
-      "kills": ["在哪儿拿的：同一次开机、别的进程号空间（另一个容器）判不了，当有人拿着；开机编号不同是重启前留下的，接手"]
+      "kills": ["认不出的锁文件也按心跳判：还在变就等；不动满陈旧线就接手，不要人去删，交回认不出是谁"]
     },
     {
-      "id": "M-D4-cb",
+      "id": "M-D4-cv",
+      "req": "D4.y",
+      "why": "入口接手了陈旧锁不在 stderr 说一句",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (h.tookOver !== undefined) env.say(",
+      "replace": "if (false) env.say(",
+      "by": "test",
+      "kills": ["入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；目录不存在时不拿锁、照常往下走"]
+    },
+    {
+      "id": "M-D4-cw",
       "req": "D4.ab",
-      "why": "开机编号不同也当有人拿着：重启前留下的锁永远接不了",
+      "why": "死掉的排队条也算在前面排着：排队的命令被杀了，后面的命令永远等",
       "file": "scripts/lib/task-lock.ts",
-      "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
-      "replace": "place(here) !== place(h.started)) return true",
+      "find": "if (o.state === 'stale') removeIfStamp(join(dir, n), o.stamp.key)\n        else if (o.state === 'live') ahead++",
+      "replace": "if (o.state !== 'absent') ahead++",
       "by": "test",
-      "kills": ["在哪儿拿的：同一次开机、别的进程号空间（另一个容器）判不了，当有人拿着；开机编号不同是重启前留下的，接手"]
+      "kills": ["排队的命令没了：它的排队条不动满陈旧线就被清掉，不再挡后面的命令"]
     },
     {
-      "id": "M-D4-cc",
+      "id": "M-D4-cx",
+      "req": "D4.ab",
+      "why": "排队条被人当成死的删了，主人的心跳线程不补回去：它的位置没了",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "try { fs.writeFileSync(file, w.text, { flag: 'wx' }) } catch {}",
+      "replace": "",
+      "by": "test",
+      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
+    },
+    {
+      "id": "M-D4-cy",
+      "req": "D4.ab",
+      "why": "放掉以后心跳线程还接着补排队条：撤掉的排队条又冒出来，挡住后面的人",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "const dropped = w => Atomics.load(w.off, 0) === 1",
+      "replace": "const dropped = w => false",
+      "by": "test",
+      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
+    },
+    {
+      "id": "M-D4-cz",
       "req": "D4.aa",
-      "why": "接手完不删「接手中」文件：等这把锁再变成陈旧锁时，下一个要接手的命令会被这个残留文件挡住",
+      "why": "接手陈旧锁不先建接手中文件：别人正在接手时也去接手",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (!createWith(guard, text)) {",
+      "replace": "if (false) {",
+      "by": "test",
+      "kills": ["接手陈旧锁要排他：接手中文件还在动就不接手；它不动满陈旧线才清掉再接手，接手完不留下接手中文件"]
+    },
+    {
+      "id": "M-D4-da",
+      "req": "D4.aa",
+      "why": "接手中文件不动了也不清：接手的那个死在半路，这个目录从此谁都接不了",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (g.state === 'stale') removeIfStamp(guard, g.stamp.key)",
+      "replace": "",
+      "by": "test",
+      "kills": ["接手陈旧锁要排他：接手中文件还在动就不接手；它不动满陈旧线才清掉再接手，接手完不留下接手中文件"]
+    },
+    {
+      "id": "M-D4-db",
+      "req": "D4.aa",
+      "why": "接手完不删接手中文件：等这把锁再变成陈旧锁时，下一个要接手的命令要多等一整条陈旧线",
       "file": "scripts/lib/task-lock.ts",
       "find": "} finally { removeIfSame(guard, text) }",
       "replace": "} finally { /* 不清 */ }",
       "by": "test",
-      "kills": ["陈旧锁：拿锁的进程不在了，下一个命令接手，交回接手的是谁的锁，锁文件换成自己的"]
+      "kills": ["接手陈旧锁要排他：接手中文件还在动就不接手；它不动满陈旧线才清掉再接手，接手完不留下接手中文件"]
     },
     {
-      "id": "M-D4-cd",
+      "id": "M-D4-dc",
       "req": "D4.z",
-      "why": "有人正在接手时只叫人等，不说接手中文件在哪：那个命令死了就一直卡着",
+      "why": "锁被接手了，原来拿锁的那个继续时不停下：两个命令同时写",
       "file": "scripts/lib/task-lock.ts",
-      "find": "等一会儿再跑这一条；一直这样的话，确认没有命令在跑，删掉 ${o.file} 再跑。",
-      "replace": "等一会儿再跑这一条。",
+      "find": "if (w.kind === 'lock') { try { fs.writeSync(2, w.lost) } catch {} process.kill(process.pid, 'SIGKILL') }",
+      "replace": "",
       "by": "test",
-      "kills": ["有人正在接手时给人看的那一段：接手的还在也说出接手中文件在哪，一直这样就删它"]
-    },
-    {
-      "id": "M-D4-ce",
-      "req": "D4.y",
-      "why": "启动时间记法里漏掉进程号空间：另一个容器拿的锁分不出来",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "`linux:${boot}:${ns}:${start}`",
-      "replace": "`linux:${boot}:${start}`",
-      "by": "test",
-      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
-    },
-    {
-      "id": "M-D4-cf",
-      "req": "D4.y",
-      "why": "只有一边读得到启动时间也接着看进程在不在：另一个容器里读不到 /proc 的命令还活着，这边看它的进程号不在就把它的锁当陈旧抢走",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "if ((here === null) !== (h.started === 'unknown')) return true",
-      "replace": "if (false) return true",
-      "by": "test",
-      "kills": ["只有一边读得到启动时间：那边的进程这边看不在也判不了，当有人拿着；两边都读不到：进程在当有人拿着，不在才接手"]
-    },
-    {
-      "id": "M-D4-cg",
-      "req": "D4.v",
-      "why": "锁文件里不带随机标记：同一进程同一时刻先后拿两次内容一样，旧的那次放锁会删掉新拿的锁",
-      "file": "scripts/lib/task-lock.ts",
-      "find": ", nonce: randomBytes(8).toString('hex') })",
-      "replace": " })",
-      "by": "test",
-      "kills": ["放锁只放自己那一把：同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁"]
-    },
-    {
-      "id": "M-D4-ch",
-      "req": "D4.z",
-      "why": "锁文件认不出来时给人看的那一段不说是哪个文件：人不知道该删哪个",
-      "file": "scripts/lib/task-lock.ts",
-      "find": "的锁文件 ${o.file} 认不出来（",
-      "replace": "的锁文件认不出来（",
-      "by": "test",
-      "kills": ["认不出来的锁：给人看的那一段说出锁文件在哪、删它再跑"]
+      "kills": ["被接手的那一方继续时自己停下：不再写，stderr 说清为什么停；接手的那个照常写完"]
     },
     {
       "id": "M-P1-aj",

@@ -209,7 +209,7 @@ import { asMemoryStatus, creatorKey } from './lib/types.js'
 import { enrichmentSchemaProblems } from './lib/enrichment-check.js'
 import { loadRawCreators, loadReviewCreatorInputs, loadTask, persistListAndStatus, saveCostCheckpoint, saveRawCreators, saveTask } from './lib/task.js'
 import { isAbsence, mkdirDurable, writeFileAtomic } from './lib/atomic.js'
-import { LOCK_FORMAT, LOCK_NAME, acquireLock, busyLines, hostLockEnv, parseHolder, procStartOf, type LockEnv } from './lib/task-lock.js'
+import { LOCK_FORMAT, LOCK_NAME, TAKEOVER_NAME, TICKET_PREFIX, acquireLock, holdLock, parseHolder, threadBeater, type LockEnv } from './lib/task-lock.js'
 
 let fail = 0
 let cur = ''
@@ -4888,212 +4888,236 @@ suite('P4', '记忆读不出来时不产出名单 —— 已联系的人不得�
 
 })
 
-// D4.v 到 D4.ab（ADR-260）：同一个任务目录同一时刻只许一个命令写。期望只出自那两条判据的原话：
-// 拿到的才写、没拿到的交回谁拿着；只放自己那一把；进程不在或进程号被复用才算陈旧；认不出一律当有人拿着
+// D4.v 到 D4.ab（ADR-260 立锁，ADR-262 改选排队一直等、心跳判活）：同一个任务目录同一时刻只许一个命令写。
+// 期望只出自那几条判据的原话：一次只一个拿到、只放自己那一把；拿不到就排队、按先后、说清在等谁；
+// 在不在只看心跳（文件在不在变），盯满陈旧线没变才接手并说清是谁；死掉的排队条不挡人；被接手的那一方自己停下。
+// 这一组在同一个进程里跑：时间与睡眠是假的（睡一下就把假钟往前拨，到点的「别人的动作」照时刻先后发生），
+// 别人的锁与排队条是手放进去的文件，「别人的心跳」用改修改时间来演。陈旧线缩成 1 秒、每 100 毫秒看一次。
 await group('d4-task-lock', () => {
-  suite('D4', '同一个任务目录同时只许一个命令写：拿锁、陈旧锁接手、认不出就拒绝')
-  criterion('D4.v', 'D4.w', 'D4.x', 'D4.y', 'D4.z', 'D4.aa', 'D4.ab')
-  const dir = mkdtempSync(join(tmpdir(), 'kol-lock-'))
+  suite('D4', '同一个任务目录同时只许一个命令写：拿锁、排队、心跳判活、陈旧锁接手')
+  criterion('D4.v', 'D4.w', 'D4.x', 'D4.y', 'D4.aa', 'D4.ab')
+  const root = mkdtempSync(join(tmpdir(), 'kol-lock-'))
   try {
-    const lock = join(dir, LOCK_NAME)
-    const live = new Set<number>([101, 202, 303])
-    const starts = new Map<number, string | null>([[101, 'linux:b:n:1'], [202, 'linux:b:n:2'], [303, 'linux:b:n:3']])
-    const env = (pid: number): LockEnv => ({ pid, alive: p => live.has(p), startOf: p => starts.get(p) ?? null, now: () => `t${pid}` })
-    const bytes = () => existsSync(lock) ? rf(lock, 'utf8') : '（没有锁文件）'
-    const lockText = (holder: object) => `${JSON.stringify({ format: LOCK_FORMAT, ...holder })}\n`
-    const first = acquireLock(dir, 'collect', env(101))
-    eq('拿锁：没人拿着时拿得到，锁文件写着自己是谁、哪个命令、什么时候',
-      [first.ok, parseHolder(bytes())], [true, { pid: 101, started: 'linux:b:n:1', command: 'collect', since: 't101' }])
-    const before = bytes()
-    const second = acquireLock(dir, 'render', env(202))
-    eq('拿锁：有人拿着时拿不到，交回谁拿着与锁文件在哪，锁文件一个字节不变',
-      [second.ok ? '拿到了' : second.why, second.ok ? null : 'holder' in second ? second.holder?.pid : null, second.ok ? null : second.file, bytes() === before],
-      ['held', 101, lock, true])
-    eq('拿不到时给人看的那一段：说出命令、进程号、开始时间与锁文件',
-      second.ok ? [] : busyLines(second, '这个任务'),
-      ['✗ 这个任务正被另一个命令用着：collect（进程 101，t101 开始）', '  等它结束再跑这一条；两个命令同时写会把对方写的盖掉。',
-        `  确认那个命令已经不在跑了还是这样，删掉 ${lock} 再跑。`])
-    if (first.ok) first.release()
-    eq('放锁：放了以后锁文件没了，下一个拿得到', [existsSync(lock), acquireLock(dir, 'render', env(202)).ok], [false, true])
-    // 202 拿着；锁文件被换成了 303 的（比如 202 的锁被当成陈旧接手了），202 放锁时不删别人的
-    const theirs = lockText({ pid: 303, started: 'linux:b:n:3', command: 'enrich', since: 'x' })
-    rmSync(lock, { force: true })
-    const mine = acquireLock(dir, 'x', env(202))
-    writeFileSync(lock, theirs)
-    eq('放锁只放自己那一把：锁文件已经是别人的，放锁不删', [mine.ok, (() => { if (mine.ok) mine.release(); return bytes() === theirs })()], [true, true])
-    rmSync(lock, { force: true })
-
-    const stale = (holder: object) => { writeFileSync(lock, lockText(holder)) }
-    stale({ pid: 999, started: 'linux:b:n:9', command: 'collect', since: 'old' })
-    const took = acquireLock(dir, 'render', env(202))
-    eq('陈旧锁：拿锁的进程不在了，下一个命令接手，交回接手的是谁的锁，锁文件换成自己的',
-      [took.ok, took.ok ? took.tookOver?.pid : null, parseHolder(bytes())?.pid, existsSync(`${lock}.takeover`)], [true, 999, 202, false])
-    if (took.ok) took.release()
-    stale({ pid: 303, started: 'linux:b:n:old', command: 'collect', since: 'old' })
-    const reused = acquireLock(dir, 'render', env(202))
-    eq('陈旧锁：进程号还在、两边都读得到启动时间而对不上（进程号被复用），照样接手', [reused.ok, parseHolder(bytes())?.pid], [true, 202])
-    if (reused.ok) reused.release()
-    stale({ pid: 303, started: 'unknown', command: 'collect', since: 'old' })
-    const unknownThere = acquireLock(dir, 'render', env(202))
-    starts.set(303, null)
-    stale({ pid: 303, started: 'linux:b:n:old', command: 'collect', since: 'old' })
-    const unknownHere = acquireLock(dir, 'render', env(202))
-    starts.set(303, 'linux:b:n:3')
-    eq('认不出是不是复用：锁里没记启动时间、或此刻读不到那个进程的启动时间，进程在就当有人拿着，不抢',
-      [unknownThere.ok ? '拿到了' : unknownThere.why, unknownHere.ok ? '拿到了' : unknownHere.why, parseHolder(bytes())?.pid], ['held', 'held', 303])
-    // 404 在别的进程号空间里拿的锁：这边看 404 不在，也不能当陈旧；开机编号不同则是重启前留下的，这边看 404 还在也当陈旧
-    stale({ pid: 404, started: 'linux:b:other:4', command: 'collect', since: 'old' })
-    const otherNs = acquireLock(dir, 'render', env(202))
-    live.add(404); starts.set(404, 'linux:b:n:4')
-    stale({ pid: 404, started: 'linux:before:n:4', command: 'collect', since: 'old' })
-    const rebooted = acquireLock(dir, 'render', env(202))
-    if (rebooted.ok) rebooted.release()
-    eq('在哪儿拿的：同一次开机、别的进程号空间（另一个容器）判不了，当有人拿着；开机编号不同是重启前留下的，接手',
-      [otherNs.ok ? '拿到了' : otherNs.why, rebooted.ok ? '拿到了' : rebooted.why], ['held', '拿到了'])
-    // 只有一边读得到启动时间：说不清是不是同一个进程号空间，那边的进程这边看不在也不能当陈旧；两边都读不到（macOS 那样）只看在不在
-    const blind = (pid: number): LockEnv => ({ ...env(pid), startOf: p => p === pid ? null : starts.get(p) ?? null })
-    stale({ pid: 999, started: 'unknown', command: 'collect', since: 'old' })
-    const oneSidedThere = acquireLock(dir, 'render', env(202))
-    stale({ pid: 999, started: 'linux:b:n:9', command: 'collect', since: 'old' })
-    const oneSidedHere = acquireLock(dir, 'render', blind(202))
-    stale({ pid: 303, started: 'unknown', command: 'collect', since: 'old' })
-    const blindLive = acquireLock(dir, 'render', blind(202))
-    stale({ pid: 999, started: 'unknown', command: 'collect', since: 'old' })
-    const blindDead = acquireLock(dir, 'render', blind(202))
-    if (blindDead.ok) blindDead.release()
-    eq('只有一边读得到启动时间：那边的进程这边看不在也判不了，当有人拿着；两边都读不到：进程在当有人拿着，不在才接手',
-      [oneSidedThere.ok ? '拿到了' : oneSidedThere.why, oneSidedHere.ok ? '拿到了' : oneSidedHere.why,
-        blindLive.ok ? '拿到了' : blindLive.why, blindDead.ok ? '拿到了' : blindDead.why], ['held', 'held', 'held', '拿到了'])
-    // 同一进程、同一命令、同一时刻先后拿两次：先前那一次的放锁再调一遍，也删不到后来那一把
-    rmSync(lock, { force: true })
-    const once = acquireLock(dir, 'render', env(202))
-    if (once.ok) once.release()
-    const twice = acquireLock(dir, 'render', env(202))
-    if (once.ok) once.release()
-    eq('放锁只放自己那一把：同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁', [twice.ok, parseHolder(bytes())?.pid], [true, 202])
-    if (twice.ok) twice.release()
-    // 判陈旧与接手之间，另一个命令已经接手完、拿着新锁：再核一遍锁文件，看到已经换了就不删
-    stale({ pid: 999, started: 'linux:b:n:9', command: 'collect', since: 'old' })
-    const newer = lockText({ pid: 303, started: 'linux:b:n:3', command: 'enrich', since: 'new' })
-    const racing: LockEnv = { ...env(202), alive: p => { if (p === 999) writeFileSync(lock, newer); return live.has(p) } }
-    const late = acquireLock(dir, 'render', racing)
-    eq('接手前再核一遍：判了陈旧以后锁已经被别人接走，就照有人拿着拒绝，不删别人刚拿到的锁',
-      [late.ok ? '拿到了' : late.why, late.ok ? null : 'holder' in late ? late.holder?.pid : null, bytes() === newer, existsSync(`${lock}.takeover`)], ['held', 303, true, false])
-    writeFileSync(lock, 'not json\n')
-    const odd = acquireLock(dir, 'render', env(202))
-    eq('锁文件认不出来：拒绝、说清是哪个文件，锁文件一个字节不变', [odd.ok ? '拿到了' : odd.why, odd.ok ? '' : odd.file, bytes()], ['unreadable', lock, 'not json\n'])
-    stale({ pid: 999, started: 'linux:b:n:9', command: 'collect', since: 'old' })
-    const lockBefore = bytes()
-    writeFileSync(`${lock}.takeover`, lockText({ pid: 303, started: 'linux:b:n:3', command: 'enrich', since: 'now' }))
-    const busyTaking = acquireLock(dir, 'render', env(202))
-    writeFileSync(`${lock}.takeover`, lockText({ pid: 998, started: 'linux:b:n:8', command: 'enrich', since: 'old' }))
-    const deadTaking = acquireLock(dir, 'render', env(202))
-    eq('有人正在接手陈旧锁：拒绝；接手的那个命令已经不在了，也拒绝并说清删哪个文件，不自动清，锁文件不动',
-      [busyTaking.ok ? '拿到了' : busyTaking.why, !busyTaking.ok && busyTaking.why === 'taking-over' && busyTaking.stale,
-        deadTaking.ok ? '拿到了' : deadTaking.why, !deadTaking.ok && deadTaking.why === 'taking-over' && deadTaking.stale,
-        deadTaking.ok ? '' : deadTaking.file, bytes() === lockBefore, existsSync(`${lock}.takeover`)],
-      ['taking-over', false, 'taking-over', true, `${lock}.takeover`, true, true])
-    eq('有人正在接手时给人看的那一段：接手的还在也说出接手中文件在哪，一直这样就删它',
-      busyTaking.ok ? [] : busyLines(busyTaking, '这个任务'),
-      ['✗ 这个任务的锁正被另一个命令接手：enrich（进程 303）', `  等一会儿再跑这一条；一直这样的话，确认没有命令在跑，删掉 ${lock}.takeover 再跑。`])
-    // 拒绝那几行说的「删掉它再跑」真管用：照说的删掉那一个文件，下一次就拿得到
-    rmSync(`${lock}.takeover`)
-    const afterGuard = acquireLock(dir, 'render', env(202))
-    if (afterGuard.ok) afterGuard.release()
-    writeFileSync(lock, 'not json\n')
-    const oddAgain = acquireLock(dir, 'render', env(202))
-    if (!oddAgain.ok) {
-      eq('认不出来的锁：给人看的那一段说出锁文件在哪、删它再跑', busyLines(oddAgain, '这个任务'),
-        [`✗ 这个任务的锁文件 ${lock} 认不出来（不是这个工具写的锁）`, '  确认没有命令在跑，删掉它再跑。'])
-      rmSync(oddAgain.file)
+    let n = 0
+    const fresh = () => { const d = join(root, `d${n++}`); mkdirSync(d); return d }
+    const other = (command: string, pid: number) => `${JSON.stringify({ format: LOCK_FORMAT, command, host: 'h2', pid, since: 'S', nonce: 'x' })}\n`
+    let mt = 1_000_000
+    const touch = (f: string) => { if (existsSync(f)) { mt += 7; utimesSync(f, mt, mt) } }
+    type Fake = { env: LockEnv; said: string[]; watched: string[]; dropped: string[]; t: () => number; at: (t: number, f: () => void) => void; every: (from: number, until: number, f: () => void) => void }
+    const fake = (): Fake => {
+      let t = 0
+      const plans: Array<[number, number, () => void]> = []
+      let seq = 0
+      const said: string[] = [], watched: string[] = [], dropped: string[] = []
+      const at = (when: number, f: () => void) => { plans.push([when, seq++, f]) }
+      const env: LockEnv = {
+        who: { host: 'h1', pid: 7 }, now: () => `T${t}`, clock: () => t,
+        sleep: ms => {
+          const to = t + ms
+          for (;;) {
+            plans.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+            const p = plans[0]
+            if (p === undefined || p[0] > to) break
+            plans.shift(); t = Math.max(t, p[0]); p[2]()
+          }
+          t = to
+          if (t > 60_000) throw new Error('等了一分钟假时间还没拿到')
+        },
+        timing: { beatMs: 100, staleMs: 1000, pollMs: 100 },
+        beat: { watch: (f, _text, kind) => { watched.push(`${kind}:${basename(f).startsWith(TICKET_PREFIX) ? 'queue' : basename(f)}`) }, drop: f => { dropped.push(basename(f).startsWith(TICKET_PREFIX) ? 'queue' : basename(f)) } },
+        say: l => { said.push(l) },
+      }
+      return { env, said, watched, dropped, t: () => t, at, every: (from, until, f) => { for (let k = from; k <= until; k += 200) at(k, f) } }
     }
-    const afterOdd = acquireLock(dir, 'render', env(202))
-    if (afterOdd.ok) afterOdd.release()
-    eq('照拒绝时说的删掉那个文件再跑：接手中文件删了、认不出的锁删了，下一次都拿得到', [afterGuard.ok, oddAgain.ok, afterOdd.ok], [true, false, true])
-    eq('锁文件内容：格式标记是这一版、四样都在、类型都对才认得',
-      ['{"format":"kol-lock/1","pid":1,"started":"s","command":"c","since":"t"}', '{"format":"kol-lock/1","pid":0,"started":"s","command":"c","since":"t"}',
-        '{"format":"kol-lock/1","pid":1.5,"started":"s","command":"c","since":"t"}', '{"format":"kol-lock/1","pid":1,"command":"c","since":"t"}',
-        '{"pid":1,"started":"s","command":"c","since":"t"}', '{"format":"kol-lock/2","pid":1,"started":"s","command":"c","since":"t"}', '[1]', 'null'].map(t => parseHolder(t) !== null),
-      [true, false, false, false, false, false, false, false])
-    const host = hostLockEnv()
-    const dead = startSpawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' }).pid
-    const proc = join(dir, 'proc')
-    mkdirSync(join(proc, 'sys', 'kernel', 'random'), { recursive: true }); mkdirSync(join(proc, '42'))
-    writeFileSync(join(proc, 'sys', 'kernel', 'random', 'boot_id'), 'b00t\n')
-    mkdirSync(join(proc, '42', 'ns')); symlinkSync('pid:[4026531836]', join(proc, '42', 'ns', 'pid'))
-    writeFileSync(join(proc, '42', 'stat'), `42 (a) b (c)) S ${Array.from({ length: 18 }, (_, i) => i + 1).join(' ')} 777 x y\n`)
-    eq('启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空',
-      [procStartOf(proc)(42), procStartOf(proc)(43), procStartOf(join(dir, 'none'))(42)], ['linux:b00t:4026531836:777', null, null])
-    eq('本机：自己在、刚结束的进程不在；Linux 上自己的启动时间读得到、每次读都一样，别处读不到交回空',
-      [host.pid === process.pid, host.alive(process.pid), dead === undefined ? '没起来' : host.alive(dead),
-        process.platform === 'linux' ? /^linux:[0-9a-f-]+:\d+:\d+$/.test(host.startOf(process.pid) ?? '') && host.startOf(process.pid) === host.startOf(process.pid) : host.startOf(process.pid) === null],
-      [true, true, false, true])
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+    const tries = (f: () => ReturnType<typeof acquireLock>) => { try { return f() } catch (e) { return { threw: (e as Error).message } } }
+    const queueFiles = (d: string) => readdirSync(d).filter(x => x.startsWith(TICKET_PREFIX))
+
+    {
+      const d = fresh(), f = fake()
+      const h = acquireLock(d, 'collect', f.env)
+      eq('拿锁：没人拿着、没人排队时一次拿到，锁文件写着命令、主机、进程与拿到的时刻，交给心跳，不排队、不出声',
+        [parseHolder(rf(join(d, LOCK_NAME), 'utf8')), f.watched, f.said, queueFiles(d)],
+        [{ command: 'collect', host: 'h1', pid: 7, since: 'T0' }, [`lock:${LOCK_NAME}`], [], []])
+      h.release()
+      const after = existsSync(join(d, LOCK_NAME))
+      const a = acquireLock(d, 'render', f.env), b = (a.release(), acquireLock(d, 'render', f.env))
+      a.release()
+      eq('放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁',
+        [after, f.dropped.slice(0, 1), existsSync(join(d, LOCK_NAME))], [false, [LOCK_NAME], true])
+      b.release()
+    }
+    {
+      // 别人拿着、一直在跳，2 秒时放锁：一直等到那时才拿到，不接手
+      const d = fresh(), f = fake(), lock = join(d, LOCK_NAME)
+      writeFileSync(lock, other('enrich', 9))
+      f.every(200, 1800, () => touch(lock)); f.at(2000, () => rmSync(lock))
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('排队：有人拿着时不失败，一直等到它放锁才拿到，不接手；等的时候只说一次正被谁用着，排队条交给心跳、拿到后撤掉',
+        ['threw' in h ? h.threw : [f.t() >= 2000 && f.t() <= 2100, h.tookOver], f.said.length, f.said[0]?.includes('enrich（h2 上的进程 9，S 开始）'),
+          f.said[0]?.includes('排队等'), f.watched, queueFiles(d)],
+        [[true, undefined], 1, true, true, ['ticket:queue', `lock:${LOCK_NAME}`], []])
+    }
+    {
+      // 锁一直空着，但前面有人在排（一直在跳），1.5 秒时它走了：这才拿
+      const d = fresh(), f = fake(), early = join(d, `${TICKET_PREFIX}000000000000001-aa`)
+      writeFileSync(early, other('collect', 5))
+      f.every(200, 1400, () => touch(early)); f.at(1500, () => rmSync(early))
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('排队不插队：锁空着而前面还有人在排时不拿，它走了才拿；说清前面还有几个在排',
+        ['threw' in h ? h.threw : f.t() >= 1500 && f.t() <= 1600, f.said.some(l => l.includes('前面还有 1 个'))], [true, true])
+    }
+    {
+      // 别人拿着，一直跳到 5 秒，之后不跳了：5 秒以内不接手；不跳满 1 秒（6 秒）才接手，交回是谁
+      const d = fresh(), f = fake(), lock = join(d, LOCK_NAME)
+      writeFileSync(lock, other('enrich', 9))
+      f.every(200, 5000, () => touch(lock))
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('心跳判活：锁一直在跳就一直等（等得比陈旧线久得多也不接手）；停跳满陈旧线才接手，交回接手的是谁的锁，锁文件换成自己的',
+        ['threw' in h ? h.threw : [f.t() >= 6000 && f.t() <= 6200, h.tookOver], parseHolder(rf(lock, 'utf8'))?.command],
+        [[true, { command: 'enrich', host: 'h2', pid: 9, since: 'S' }], 'render'])
+    }
+    {
+      // 认不出的锁文件：内容一直在变到 3 秒，之后不动
+      const d = fresh(), f = fake(), lock = join(d, LOCK_NAME)
+      writeFileSync(lock, 'not a lock 0')
+      for (let k = 200; k <= 3000; k += 200) f.at(k, () => writeFileSync(lock, `not a lock ${k}`))
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('认不出的锁文件也按心跳判：还在变就等；不动满陈旧线就接手，不要人去删，交回认不出是谁',
+        ['threw' in h ? h.threw : [f.t() >= 4000 && f.t() <= 4200, h.tookOver], f.said[0]?.includes('认不出是谁')],
+        [[true, null], true])
+    }
+    {
+      // 前面一张排队条从头到尾不动（排队的命令被杀了），锁空着
+      const d = fresh(), f = fake(), dead = join(d, `${TICKET_PREFIX}000000000000001-dd`)
+      writeFileSync(dead, other('collect', 5)); writeFileSync(join(d, LOCK_NAME), other('enrich', 9))
+      f.at(50, () => rmSync(join(d, LOCK_NAME)))
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('排队的命令没了：它的排队条不动满陈旧线就被清掉，不再挡后面的命令',
+        ['threw' in h ? h.threw : f.t() >= 1000 && f.t() <= 1200, existsSync(dead)], [true, false])
+    }
+    {
+      // 陈旧锁旁边有一个接手中文件，它一直在动到 3 秒，之后不动（接手的那个死在半路）
+      const d = fresh(), f = fake(), lock = join(d, LOCK_NAME), guard = join(d, TAKEOVER_NAME)
+      writeFileSync(lock, other('enrich', 9)); writeFileSync(guard, other('render', 4))
+      f.every(200, 3000, () => touch(guard))
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('接手陈旧锁要排他：接手中文件还在动就不接手；它不动满陈旧线才清掉再接手，接手完不留下接手中文件',
+        ['threw' in h ? h.threw : [f.t() >= 4000 && f.t() <= 4300, h.tookOver?.command], existsSync(guard)], [[true, 'enrich'], false])
+    }
+    {
+      const d = fresh(), f = fake()
+      writeFileSync(join(d, LOCK_NAME), other('enrich', 9))
+      holdLock(d, '这个任务目录', 'render', f.env)
+      holdLock(join(root, '没有这个目录'), '这个任务目录', 'render', f.env)
+      eq('入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；目录不存在时不拿锁、照常往下走',
+        [f.said.at(-1), existsSync(join(root, '没有这个目录'))],
+        ['ℹ 这个任务目录留着一把1 秒没有心跳的锁（enrich（h2 上的进程 9，S 开始）），当它已经不在，这次接手了。', false])
+      rmSync(join(d, LOCK_NAME), { force: true })
+    }
+    {
+      // 本机心跳线程（真线程、真时间，每 20 毫秒跳一次）
+      const d = fresh(), lockF = join(d, 'l'), ticketF = join(d, 'q')
+      writeFileSync(lockF, 'L'); writeFileSync(ticketF, 'Q')
+      utimesSync(lockF, 1000, 1000)
+      const b = threadBeater(20), nap = new Int32Array(new SharedArrayBuffer(4)), wait = (ms: number) => Atomics.wait(nap, 0, 0, ms)
+      b.watch(lockF, 'L', 'lock', ''); b.watch(ticketF, 'Q', 'ticket', '')
+      let beating = false, back = false
+      // 不管中间出了什么事都先放掉那把「锁」再往下走：不然收尾删目录时心跳线程会当成锁被接手、结束整个测试进程
+      try {
+        wait(300)
+        beating = statSync(lockF).mtimeMs > 1_000_000
+        rmSync(ticketF); wait(300)
+        back = existsSync(ticketF) && rf(ticketF, 'utf8') === 'Q'
+      } finally { b.drop(lockF); b.drop(ticketF) }
+      rmSync(ticketF, { force: true }); wait(300)
+      eq('心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补',
+        [beating, back, existsSync(ticketF)], [true, true, false])
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-// D4.v、D4.aa 的「同时」：真起几个进程同时拿同一把锁、同时接手同一把陈旧锁，各只有一个拿得到
+// 真起进程（陈旧线缩成 0.4 秒、心跳 30 毫秒）：六个同时拿、六个同时接手同一把陈旧锁、拿锁的主线忙着空转、拿锁的被暂停。
+// 拿到锁的在同一个文件里记进出（进去、空转 50 毫秒、出来），进出交叠就是两个同时写
 await group('d4-task-lock-race', async () => {
-  suite('D4', '几个进程同时拿锁、同时接手陈旧锁，只有一个拿得到')
-  criterion('D4.v', 'D4.aa')
+  suite('D4', '几个进程同时拿锁、同时接手陈旧锁时一个一个轮；主线忙着时心跳照跳；被接手的那一方自己停下')
+  criterion('D4.v', 'D4.w', 'D4.x', 'D4.z', 'D4.aa')
   const dir = mkdtempSync(join(tmpdir(), 'kol-lockrace-'))
   try {
     const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
     const mod = pathToFileURL(resolve('scripts/lib/task-lock.ts')).href
-    const go = join(dir, 'go'), done = join(dir, 'done')
-    // 不靠定时：每个进程起好了先报到（建 ready-<序号>），六个都到齐才写「go」（里面是一个稍后的时刻，各自空转到那一刻
-    // 一起拿，比轮询文件撞得更齐）；拿到的不放，
-    // 等六个都报了结果（父进程写「done」）才走 —— 不会有慢起来的进程撞上一把已经没人的锁去接手
+    // 参数：目标目录、记进出的文件、名字、拿到后主线怎么待（spin:毫秒 空转；nap:毫秒 停着）、开跑时刻（0 不等）
     const body = `const m = await import(${JSON.stringify(mod)}); const fs = await import('node:fs')
-const wait = async f => { while (!fs.existsSync(f)) await new Promise(r => setTimeout(r, 2)) }
-fs.writeFileSync(process.argv[2], '')
-await wait(${JSON.stringify(go)})
-const at = Number(fs.readFileSync(${JSON.stringify(go)}, 'utf8')); while (Date.now() < at) { /* 空转到同一时刻，一起撞 */ }
-const o = m.acquireLock(process.argv[1], 'race', m.hostLockEnv()); console.log(o.ok ? 'ok' : o.why)
-await wait(${JSON.stringify(done)})`
-    // 一个期限管到底（报到、报结果、退出）：哪一步卡住都在期限到时打死全部子进程、带上它们的标准错误报出来，不让整个测试挂住
-    const race = async (target: string) => {
-      for (const f of [go, done]) rmSync(f, { force: true })
-      const ready = Array.from({ length: 6 }, (_, i) => join(dir, `ready-${i}`))
-      for (const f of ready) rmSync(f, { force: true })
-      const kids = ready.map(r => startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e', body, target, r], { stdio: ['ignore', 'pipe', 'pipe'] }))
-      const errs = kids.map(() => '')
-      kids.forEach((k, i) => k.stderr!.on('data', d => { errs[i] += d }))
-      const lines = kids.map(k => new Promise<string>(got => { let s = ''; k.stdout!.on('data', d => { s += d; if (s.includes('\n')) got(s.trim()) }); k.on('close', () => got(s.trim())) }))
-      const closed = kids.map(k => new Promise<void>(c => { if (k.exitCode !== null || k.signalCode !== null) c(); else k.on('close', () => c()) }))
-      const deadline = Date.now() + 60_000
-      const inTime = async <T>(p: Promise<T>, what: string): Promise<T> => {
-        let timer: NodeJS.Timeout | undefined
-        const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what}超过期限；各进程的标准错误：${JSON.stringify(errs)}`)), Math.max(0, deadline - Date.now())) })
-        try { return await Promise.race([p, late]) } finally { clearTimeout(timer) }
-      }
-      try {
-        while (!ready.every(f => existsSync(f))) {
-          if (Date.now() >= deadline) throw new Error(`没到齐就不开跑：${ready.filter(f => !existsSync(f)).map(f => basename(f)).join('、')} 没报到；各进程的标准错误：${JSON.stringify(errs)}`)
-          await new Promise(r => setTimeout(r, 10))
-        }
-        writeFileSync(`${go}.part`, String(Date.now() + 300)); renameSync(`${go}.part`, go)
-        const out = await inTime(Promise.all(lines), '等各进程报结果')
-        writeFileSync(done, '')
-        await inTime(Promise.all(closed), '等各进程退出')
-        const bad = kids.map((k, i) => ({ i, code: k.exitCode, signal: k.signalCode })).filter(x => x.code !== 0 || x.signal !== null)
-        if (bad.length > 0) throw new Error(`有进程没好好结束（报的结果不算数）：${bad.map(x => `第 ${x.i} 个 退出码 ${x.code} 信号 ${x.signal}：${errs[x.i]}`).join('；')}`)
-        return out
-      } finally {
-        for (const k of kids) if (k.exitCode === null && k.signalCode === null) k.kill('SIGKILL')
-        await Promise.all(closed)
-      }
+const [dir, log, name, hold, at] = process.argv.slice(1)
+const env = m.hostLockEnv({ beatMs: 30, staleMs: 400, pollMs: 10 })
+while (Date.now() < Number(at)) { /* 一起撞 */ }
+const h = m.acquireLock(dir, name, env)
+fs.appendFileSync(log, 'in ' + name + '\\n'); console.log(h.tookOver === undefined ? 'held' : 'took')
+const [how, ms] = hold.split(':'); const end = Date.now() + Number(ms)
+if (how === 'spin') while (Date.now() < end) {} else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(ms))
+fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
+    type Kid = { child: ChildProcess; out: string; err: string; done: Promise<void> }
+    const kids: Kid[] = []
+    const start = (target: string, log: string, name: string, hold: string, at = 0): Kid => {
+      const child = startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e', body, target, log, name, hold, String(at)], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const k: Kid = { child, out: '', err: '', done: new Promise<void>(c => { child.on('close', () => c()) }) }
+      child.stdout!.on('data', d => { k.out += d }); child.stderr!.on('data', d => { k.err += d })
+      kids.push(k); return k
     }
-    const fresh = join(dir, 'fresh'); mkdirSync(fresh)
-    const a = await race(fresh)
-    const old = join(dir, 'old'); mkdirSync(old)
-    // 进程号取一个任何系统都分不出去的数（比 Linux 与 macOS 的上限都大）：不会碰巧被复用成活着的进程
-    // 启动时间记成本机这一处（开机编号与进程号空间同子进程们一样）：只有一边读得到的锁判不了，起不到「接手」那一路
-    const hereStart = hostLockEnv().startOf(process.pid)
-    const deadStart = hereStart === null ? 'unknown' : `${hereStart.slice(0, hereStart.lastIndexOf(':'))}:1`
-    writeFileSync(join(old, LOCK_NAME), `${JSON.stringify({ format: LOCK_FORMAT, pid: 0x7ffffffe, started: deadStart, command: 'killed', since: 'old' })}\n`)
-    const b = await race(old)
-    eq('六个进程同时拿同一把锁：恰好一个拿到，其余都说有人拿着', [a.filter(x => x === 'ok').length, a.filter(x => x !== 'ok' && x !== 'held')], [1, []])
-    eq('六个进程同时接手同一把陈旧锁：恰好一个接到，其余拒绝', [b.filter(x => x === 'ok').length, b.filter(x => x !== 'ok' && x !== 'held' && x !== 'taking-over')], [1, []])
+    // 一个期限管到底：哪一步卡住都在期限到时打死全部子进程、带上它们的标准错误报出来，不让整个测试挂住
+    const deadline = Date.now() + 90_000
+    const inTime = async <T>(p: Promise<T>, what: string): Promise<T> => {
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what}超过期限；各进程的标准错误：${JSON.stringify(kids.map(k => k.err))}`)), Math.max(0, deadline - Date.now())) })
+      try { return await Promise.race([p, late]) } finally { clearTimeout(timer) }
+    }
+    const until = async (k: Kid, what: string) => { while (!k.out.includes(what) && k.child.exitCode === null) await inTime(new Promise(r => setTimeout(r, 10)), `等 ${what} `) }
+    const lines = (log: string) => existsSync(log) ? rf(log, 'utf8').split('\n').filter(Boolean) : []
+    // 进出成对、不交叠：in x 后面紧跟 out x
+    const paired = (ls: string[]) => ls.length % 2 === 0 && ls.every((l, i) => i % 2 === 1 || ls[i + 1] === `out ${l.slice(3)}`)
+    const crowd = async (target: string, tag: string) => {
+      const log = join(dir, `${tag}.log`), at = Date.now() + 1500
+      const six = Array.from({ length: 6 }, (_, i) => start(target, log, `${tag}${i}`, 'spin:50', at))
+      await inTime(Promise.all(six.map(k => k.done)), `等六个 ${tag} `)
+      return { ls: lines(log), codes: six.map(k => [k.child.exitCode, k.child.signalCode]), took: six.filter(k => k.out.includes('took')).length }
+    }
+    try {
+      const freshDir = join(dir, 'fresh'); mkdirSync(freshDir)
+      const a = await crowd(freshDir, 'a')
+      eq('六个进程同时拿同一把锁：一个一个轮着拿，进出不交叠，六个都拿到、都好好结束，没有人接手',
+        [paired(a.ls), a.ls.length, a.codes, a.took], [true, 12, a.codes.map(() => [0, null]), 0])
+      const oldDir = join(dir, 'old'); mkdirSync(oldDir)
+      writeFileSync(join(oldDir, LOCK_NAME), `${JSON.stringify({ format: LOCK_FORMAT, command: 'killed', host: 'gone', pid: 1, since: 'old' })}\n`)
+      const b = await crowd(oldDir, 'b')
+      eq('六个进程同时接手同一把陈旧锁：恰好一个接手，其余照样排队轮到，进出不交叠，六个都拿到',
+        [paired(b.ls), b.ls.length, b.codes, b.took], [true, 12, b.codes.map(() => [0, null]), 1])
+
+      // 拿锁的主线空转 1.2 秒（陈旧线的三倍），心跳在另一个线程照跳：等的那个一直等它放锁，不接手
+      const busyDir = join(dir, 'busy'); mkdirSync(busyDir)
+      const busyLog = join(dir, 'busy.log')
+      const p = start(busyDir, busyLog, 'P', 'spin:1200'); await until(p, 'held')
+      const q = start(busyDir, busyLog, 'Q', 'spin:0')
+      await inTime(Promise.all([p.done, q.done]), '等主线空转的那一组')
+      eq('拿锁的命令主线忙着时心跳照跳：等的那个一直等它放锁才拿到，不接手',
+        [lines(busyLog), q.out.trim()], [['in P', 'out P', 'in Q', 'out Q'], 'held'])
+
+      // 拿锁的那个被暂停（SIGSTOP）到超过陈旧线：等的那个接手；它继续时一发现锁不是自己的就停下，不再写
+      if (process.platform !== 'win32') {
+        const stopDir = join(dir, 'stop'); mkdirSync(stopDir)
+        const stopLog = join(dir, 'stop.log')
+        const x = start(stopDir, stopLog, 'X', 'nap:4000'); await until(x, 'held')
+        x.child.kill('SIGSTOP')
+        const y = start(stopDir, stopLog, 'Y', 'nap:200')
+        await inTime(y.done, '等接手的那个')
+        x.child.kill('SIGCONT')
+        await inTime(x.done, '等被接手的那个')
+        eq('被接手的那一方继续时自己停下：不再写，stderr 说清为什么停；接手的那个照常写完',
+          [lines(stopLog), y.out.trim(), x.child.signalCode, x.err.includes('的锁被别的命令接手了')],
+          [['in X', 'in Y', 'out Y'], 'took', 'SIGKILL', true])
+      }
+    } finally {
+      for (const k of kids) if (k.child.exitCode === null && k.child.signalCode === null) { k.child.kill('SIGCONT'); k.child.kill('SIGKILL') }
+      await Promise.all(kids.map(k => k.done))
+    }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 // D4.t 那一次（显式 --ignore-memory）：首次读记忆读不出、写回前再读却读得出 —— ADR-185 第 173 行那张欠条。
