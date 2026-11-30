@@ -27902,6 +27902,16 @@
       "kills": ["collect 开跑前查出输入问题：退出码 2，不出汇总 JSON"]
     },
     {
+      "id": "M-D6-cb",
+      "req": "D6.aa",
+      "why": "入口最外层兜住的其余意外异常以 2 退出，冒充成输入问题：调用方会让用户去改配置，而那是程序自己出的错",
+      "file": "scripts/collect.ts",
+      "find": "    : EXIT.runtime)\n})",
+      "replace": "    : EXIT.input)\n})",
+      "by": "selfcheck",
+      "kills": ["collect 入口最外层兜住的其余意外异常：退出码 1，不出汇总 JSON，stderr 说出异常"]
+    },
+    {
       "id": "M-D6-bt",
       "req": "D6.aa",
       "why": "退回 402 收尾修复的第 2 项：收尾那次保存评审正本失败时不算保存失败，按其余运行错误退 1，调用方读不出「没存上」",

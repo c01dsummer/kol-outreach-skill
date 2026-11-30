@@ -4420,6 +4420,18 @@ group('collect-wrap-up-mapping', [], () => {
   if (odd !== undefined) named('collect 遇到其余意外异常：退出码 1，不出汇总 JSON',
     odd.status === 1 && noSummary(odd), how(odd))
 
+  // 入口最外层的兜底：采集与收尾都过了、打汇总那一步抛出一个普通异常（预加载把 console.log 换成抛出，不碰产品代码），
+  // 不是评审文件问题、也不是保存失败 —— 按 D6.aa「其余意外异常」退 1，汇总没打出来。上面那一跑走的是测试观察设施自己的退出，
+  // 到不了这里；这一跑守的是入口最外层那一处
+  const throwOnLog = join(root, 'throw-on-log.mjs')
+  mkdirSync(root, { recursive: true })
+  writeFileSync(throwOnLog, `console.log = () => { throw new Error('自检注入：打汇总那一步抛出的普通异常') }\n`)
+  const outer = collect('wrap-outer', 'collect 收尾之后抛出普通异常', 1,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] },
+      env: { NODE_OPTIONS: `${env.NODE_OPTIONS} --import ${JSON.stringify(pathToFileURL(throwOnLog).href)}` } })
+  if (outer !== undefined) named('collect 入口最外层兜住的其余意外异常：退出码 1，不出汇总 JSON，stderr 说出异常',
+    outer.status === 1 && noSummary(outer) && outer.stderr.includes('自检注入：打汇总那一步抛出的普通异常'), how(outer))
+
   collectWrapUpDone.scenarios = true
 })
 
