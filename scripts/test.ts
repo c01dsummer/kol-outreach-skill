@@ -5119,19 +5119,20 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
       const log = join(dir, `${tag}.log`), at = Date.now() + 1500
       const six = Array.from({ length: 6 }, (_, i) => start(target, log, `${tag}${i}`, 'spin:50', at))
       await inTime(Promise.all(six.map(k => k.done)), `等六个 ${tag} `)
-      // 至少有一个是排着队等到的（stderr 说过「排队等」）：六个真撞在了一起，不是一个跑完下一个才起来
+      // 至少有一个是在这六个里的另一个拿着锁时排着队等的（stderr 点名的占用者是这一组的）：六个真撞在了一起，
+      // 不是一个跑完下一个才起来 —— 只等那把陈旧锁变陈旧时说的「排队等」点名的是 killed，不算
       return { ls: lines(log), codes: six.map(k => [k.child.exitCode, k.child.signalCode]), took: six.filter(k => k.out.includes('took')).length,
-        queued: six.some(k => k.err.includes('排队等')) }
+        queued: six.some(k => k.err.includes(`正被另一个命令用着：${tag}`)) }
     }
     try {
       const freshDir = join(dir, 'fresh'); mkdirSync(freshDir)
       const a = await crowd(freshDir, 'a')
-      eq('六个进程同时拿同一把锁：一个一个轮着拿，进出不交叠，六个都拿到、都好好结束，没有人接手',
+      eq('六个进程同时拿同一把锁：一个一个轮着拿，进出不交叠，六个都拿到、都好好结束，没有人接手；有一个是等这一组里别人放锁才拿到的',
         [paired(a.ls), a.ls.length, a.codes, a.took, a.queued], [true, 12, a.codes.map(() => [0, null]), 0, true])
       const oldDir = join(dir, 'old'); mkdirSync(oldDir)
       writeFileSync(join(oldDir, LOCK_NAME), `${JSON.stringify({ format: LOCK_FORMAT, command: 'killed', host: 'gone', pid: 1, since: 'old' })}\n`)
       const b = await crowd(oldDir, 'b')
-      eq('六个进程同时接手同一把陈旧锁：恰好一个接手，其余照样排队轮到，进出不交叠，六个都拿到',
+      eq('六个进程同时接手同一把陈旧锁：恰好一个接手，其余照样排队轮到，进出不交叠，六个都拿到；有一个是等这一组里别人放锁才拿到的',
         [paired(b.ls), b.ls.length, b.codes, b.took, b.queued], [true, 12, b.codes.map(() => [0, null]), 1, true])
 
       // 拿锁的主线一直空转，直到等的那个已经在排、又过了陈旧线的三倍（1.2 秒）才放；心跳在另一个线程照跳：等的那个一直等它放锁，不接手
