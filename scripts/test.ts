@@ -28719,7 +28719,7 @@ await group('h-conditions-entry', () => {
   withConditionsToy(({ reg, note, run }) => {
     const none = run('conditions.ts', '--today', '2026-11-30')
     eq('入口：登记表核不过，每一行都报到标准错误、什么都不算，以 1 退出',
-      [none.status, none.stdout, none.stderr.split('\n').filter(l => l.includes('台账里没有这个记法')).length, none.stderr.includes('条件探针「PR #73 合入」（绑 ADR-69 第 20 行）：台账里没有这个记法'),
+      [none.status, none.stdout, none.stderr.split('\n').filter(l => l.includes('台账里没有这个记法')).length, none.stderr.includes(`条件探针「${CONDITIONS[0].name}」（绑 ${CONDITIONS[0].binds}）：台账里没有这个记法`),
         none.stderr.includes('：文件 REVIEW.md 不在')], [1, '', CONDITIONS.length, true, true])
     const bad = run('conditions.ts', '--today', '2026-02-30')
     eq('条件探针的入口 --today 写的不是成立的日子：以 2 退出、什么都不打', [bad.status, bad.stdout], [2, ''])

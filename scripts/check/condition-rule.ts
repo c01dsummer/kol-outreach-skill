@@ -71,10 +71,6 @@ export interface Condition {
  * 参数填错（PR 号写错）检查链拦不住，只能靠评审对着原文看 —— 每行后面写着原文怎么说的。
  */
 export const CONDITIONS: readonly Condition[] = [
-  // 原文：「重启条件：PR #73 已合入」（后半句另有所等的话，越线时由人判）
-  { binds: 'ADR-69 第 20 行', kind: '欠条',
-    pin: '7e71ac9548ca4913',
-    name: 'PR #73 合入', probe: { judge: 'pr-merged', pr: 73 } },
   // 原文：「本登记合入 main 后」，本登记就是 #255；若原意是等另一条改动，就是多报，越线时由人判
   { binds: 'ADR-130 第 110 行', kind: '欠条',
     pin: 'c07fd2c7187f6d33',
