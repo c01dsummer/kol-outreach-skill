@@ -10,8 +10,8 @@
  *
  * **陈旧锁**（拿锁的命令被杀掉、没来得及放）按「进程号 + 启动时间」判：进程不在了，或者进程号已被别的进程
  * 复用（启动时间对不上），或者锁是重启之前留下的（开机编号不同），才算陈旧。Linux 上启动时间取 `/proc`
- * （连同开机编号与进程号空间），读得到才比；同一次开机里进程号空间不同（另一个容器拿的），这边判不了，当有人拿着；
- * 读不到的系统（比如 macOS）只看进程在不在 —— 进程号碰巧被复用时会把陈旧锁当成有人拿着，照样拒绝，
+ * （连同开机编号与进程号空间），读得到才比；同一次开机里进程号空间不同（另一个容器拿的），或者只有一边读得到
+ * （说不清是不是同一个进程号空间），这边判不了，当有人拿着；两边都读不到（比如 macOS）只看进程在不在 —— 进程号碰巧被复用时会把陈旧锁当成有人拿着，照样拒绝，
  * 并说清锁文件在哪、确认没有命令在跑就删掉它。方向是宁可多拒一次，不抢一把活着的锁。
  *
  * **接手陈旧锁也要排他**：先一步完成地建「接手中」那个文件，建成了的才去删旧锁、建新锁；接手中的文件只活
@@ -73,14 +73,16 @@ const place = (started: string) => started.slice(0, started.lastIndexOf(':'))
 const bootOf = (started: string) => started.split(':')[1]
 
 /**
- * 拿着锁的那个进程还算不算在。两边都读得到启动时间时先看「在哪儿」：开机编号不同，锁是重启之前留下的，算陈旧；
- * 开机编号相同而进程号空间不同（比如同一台机器上的另一个容器），这边的进程号说明不了那边的进程，判不了，
- * 当有人拿着。同一个地方：进程不在了算陈旧；在，而启动时间对不上，是进程号被复用了，也算陈旧。
- * 只要有一边读不到启动时间，就只看进程在不在（宁可多拒一次）。
+ * 拿着锁的那个进程还算不算在。只有一边读得到启动时间（比如一个容器里读不到 `/proc`、写了 unknown，另一个容器读得到）：
+ * 说不清两边是不是同一个进程号空间，这边看那个进程号不在说明不了什么，判不了，当有人拿着。
+ * 两边都读得到时先看「在哪儿」：开机编号不同，锁是重启之前留下的，算陈旧；开机编号相同而进程号空间不同
+ * （比如同一台机器上的另一个容器），判不了，当有人拿着。同一个地方：进程不在了算陈旧；在，而启动时间对不上，
+ * 是进程号被复用了，也算陈旧。两边都读不到（比如 macOS）只看进程在不在；此刻读不到那个进程的启动时间也只看在不在（宁可多拒一次）。
  */
 export function holderLive(h: Holder, env: Pick<LockEnv, 'pid' | 'alive' | 'startOf'>): boolean {
   const here = env.startOf(env.pid)
-  if (here !== null && h.started !== 'unknown' && place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)
+  if ((here === null) !== (h.started === 'unknown')) return true
+  if (here !== null && place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)
   if (!env.alive(h.pid)) return false
   if (h.started === 'unknown') return true
   const now = env.startOf(h.pid)
@@ -134,7 +136,8 @@ function removeIfSame(file: string, text: string): void {
 export function acquireLock(dir: string, command: string, env: LockEnv): LockOutcome {
   const file = join(dir, LOCK_NAME)
   const mine: Holder = { pid: env.pid, started: env.startOf(env.pid) ?? 'unknown', command, since: env.now() }
-  const text = `${JSON.stringify({ format: LOCK_FORMAT, ...mine })}\n`
+  // 每次拿锁带一个随机标记：同一进程、同一命令、同一毫秒先后拿两次，锁文件内容也不一样，旧的放锁删不到新的
+  const text = `${JSON.stringify({ format: LOCK_FORMAT, ...mine, nonce: randomBytes(8).toString('hex') })}\n`
   const release = () => removeIfSame(file, text)
   if (createWith(file, text)) return { ok: true, release }
   const seen = readHolder(file)

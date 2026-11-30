@@ -28391,7 +28391,7 @@
     },
     {
       "id": "M-D4-bk",
-      "req": "D4.v",
+      "req": "D4.w",
       "why": "锁文件里不记自己的启动时间：别人判不出进程号是不是被复用了",
       "file": "scripts/lib/task-lock.ts",
       "find": "started: env.startOf(env.pid) ?? 'unknown', command, since",
@@ -28447,7 +28447,7 @@
       "find": "if (h.started === 'unknown') return true",
       "replace": "if (h.started === 'unknown' && false) return true",
       "by": "test",
-      "kills": ["认不出是不是复用：锁里没记启动时间、或此刻读不到那个进程的启动时间，进程在就当有人拿着，不抢"]
+      "kills": ["只有一边读得到启动时间：那边的进程这边看不在也判不了，当有人拿着；两边都读不到：进程在当有人拿着，不在才接手"]
     },
     {
       "id": "M-D4-bq",
@@ -28598,6 +28598,36 @@
       "replace": "`linux:${boot}:${start}`",
       "by": "test",
       "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
+    },
+    {
+      "id": "M-D4-cf",
+      "req": "D4.w",
+      "why": "只有一边读得到启动时间也接着看进程在不在：另一个容器里读不到 /proc 的命令还活着，这边看它的进程号不在就把它的锁当陈旧抢走",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if ((here === null) !== (h.started === 'unknown')) return true",
+      "replace": "if (false) return true",
+      "by": "test",
+      "kills": ["只有一边读得到启动时间：那边的进程这边看不在也判不了，当有人拿着；两边都读不到：进程在当有人拿着，不在才接手"]
+    },
+    {
+      "id": "M-D4-cg",
+      "req": "D4.v",
+      "why": "锁文件里不带随机标记：同一进程同一时刻先后拿两次内容一样，旧的那次放锁会删掉新拿的锁",
+      "file": "scripts/lib/task-lock.ts",
+      "find": ", nonce: randomBytes(8).toString('hex') })",
+      "replace": " })",
+      "by": "test",
+      "kills": ["放锁只放自己那一把：同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁"]
+    },
+    {
+      "id": "M-D4-ch",
+      "req": "D4.w",
+      "why": "锁文件认不出来时给人看的那一段不说是哪个文件：人不知道该删哪个",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "的锁文件 ${o.file} 认不出来（",
+      "replace": "的锁文件认不出来（",
+      "by": "test",
+      "kills": ["认不出来的锁：给人看的那一段说出锁文件在哪、删它再跑"]
     },
     {
       "id": "M-P1-aj",
