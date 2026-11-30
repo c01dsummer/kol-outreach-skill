@@ -259,94 +259,6 @@
       ]
     },
     {
-      "id": "M-D4-al",
-      "req": "D4",
-      "why": "把不包含上界误当包含，删除恰等于当前Linux上界的邻文件",
-      "file": "scripts/lib/atomic.ts",
-      "find": "    if (!Number.isSafeInteger(pid) || pid <= 0 || pid >= ceiling || String(pid) !== spelled) continue",
-      "replace": "    if (!Number.isSafeInteger(pid) || pid <= 0 || pid > ceiling || String(pid) !== spelled) continue",
-      "by": "test",
-      "kills": [
-        "pid.linux.dynamic.initial-exclusive-boundary"
-      ]
-    },
-    {
-      "id": "M-D4-am",
-      "req": "D4",
-      "why": "清扫忽略当前本机上界而沿用通用硬界，调低配置后的界外邻文件被删除",
-      "file": "scripts/lib/atomic.ts",
-      "find": "  const ceiling = pidCeiling()",
-      "replace": "  const ceiling = PID_MAX_LIMIT",
-      "by": "test",
-      "kills": [
-        "pid.linux.dynamic.initial-exclusive-boundary",
-        "pid.darwin.same-named-proc-ignored"
-      ]
-    },
-    {
-      "id": "M-D4-an",
-      "req": "D4",
-      "why": "正规但过大的来源未收至项目硬界，使硬界端点的邻文件获得删除资格",
-      "file": "scripts/lib/atomic.ts",
-      "find": "Math.min(Number(text), PID_MAX_LIMIT)",
-      "replace": "Number(text)",
-      "by": "test",
-      "kills": [
-        "pid.linux.cap.just-over-cap",
-        "pid.linux.cap.huge-digits"
-      ]
-    },
-    {
-      "id": "M-D4-ao",
-      "req": "D4",
-      "why": "Darwin沿用通用硬界，删除项目本机兜底上界及以上的邻文件",
-      "file": "scripts/lib/atomic.ts",
-      "find": "  return process.platform === 'darwin' ? 99999 : PID_MAX_LIMIT",
-      "replace": "  return PID_MAX_LIMIT",
-      "by": "test",
-      "kills": [
-        "pid.darwin.same-named-proc-ignored"
-      ]
-    },
-    {
-      "id": "M-D4-ap",
-      "req": "D4",
-      "why": "把前导零或指数等非法来源当成当前上界，漏掉按兜底应清理的范围内残留",
-      "file": "scripts/lib/atomic.ts",
-      "find": "      if (/^[1-9][0-9]*$/.test(text)) return Math.min(Number(text), PID_MAX_LIMIT)",
-      "replace": "      if (Number(text) > 0) return Math.min(Number(text), PID_MAX_LIMIT)",
-      "by": "test",
-      "kills": [
-        "pid.linux.fallback.leading-zero",
-        "pid.linux.fallback.exponent"
-      ]
-    },
-    {
-      "id": "M-D4-aq",
-      "req": "D4",
-      "why": "读取运行时上界失败就让本次写回失败，违背清理不能阻止写回的约定",
-      "file": "scripts/lib/atomic.ts",
-      "find": "    } catch { /* 来源读不到时沿用原方案兜底，不因此阻止写回 */ }",
-      "replace": "    } catch (error) { throw error }",
-      "by": "test",
-      "kills": [
-        "pid.linux.fallback.read-denied"
-      ]
-    },
-    {
-      "id": "M-D4-ar",
-      "req": "D4",
-      "why": "非Linux虽然保留平台兜底，仍多读一次Linux来源正文，破坏已声明的平台读取边界",
-      "file": "scripts/lib/atomic.ts",
-      "find": "  return process.platform === 'darwin' ? 99999 : PID_MAX_LIMIT",
-      "replace": "  if (process.platform !== 'linux') readFileSync('/proc/sys/kernel/pid_max', 'utf8')\n  return process.platform === 'darwin' ? 99999 : PID_MAX_LIMIT",
-      "by": "test",
-      "kills": [
-        "pid.darwin.same-named-proc-ignored",
-        "pid.other-platform.same-named-proc-ignored"
-      ]
-    },
-    {
       "id": "M-D4-as",
       "req": "D4",
       "why": "显式 --ignore-memory、记忆首次读不出时，写回不管同一次运行首次读不出的原因，只凭写回前自己再读一次的结果：再读得出就写回，改写了用户要手修的原文件（D4.t）；再读也读不出时报的是第二次的原因，不是首次那一次",
@@ -3656,7 +3568,7 @@
       "req": "D4",
       "why": "落盘改成直接盖原文件 —— 写到一半被打断就留下一份截断的 JSON。跨任务记忆坏了「谁联系过」永久消失（它是唯一一份），任务目录里的坏了续跑起不来、已经花钱抓到的东西找不回来",
       "file": "scripts/lib/atomic.ts",
-      "find": "  const tmp = `${target}.${process.pid}.tmp`",
+      "find": "  const tmp = `${target}.${process.pid}${TEMP_MARK}`",
       "replace": "  const tmp = target",
       "by": "test",
       "kills": [
@@ -3776,7 +3688,7 @@
       "req": "D4",
       "why": "清临时文件时不管那个进程还活着没有 —— 两个任务同时跑时，会把对方正在写的那一份删掉",
       "file": "scripts/lib/atomic.ts",
-      "find": "    if (alive(pid) && ageMs < TMP_MAX_AGE_MS) continue",
+      "find": "    if (life === 'alive' && ageMs < TMP_MAX_AGE_MS) continue",
       "replace": "    /* mutated */",
       "by": "test",
       "kills": [
@@ -3788,8 +3700,8 @@
       "req": "D4",
       "why": "清临时文件时只看那个进程号还在不在，不看文件活了多久 —— 进程号被系统回收给一个长命进程之后，那份完整的记忆副本就再也清不掉了，永远躺在盘上",
       "file": "scripts/lib/atomic.ts",
-      "find": "    if (alive(pid) && ageMs < TMP_MAX_AGE_MS) continue",
-      "replace": "    if (alive(pid)) continue",
+      "find": "    if (life === 'alive' && ageMs < TMP_MAX_AGE_MS) continue",
+      "replace": "    if (life === 'alive') continue",
       "by": "test",
       "kills": [
         "pid 被回收给别的进程时，靠年龄兜底清掉孤儿"
@@ -3824,7 +3736,7 @@
       "req": "D4",
       "why": "把「process.pid 写得出来的名字」放宽成「Number() 吞得下」—— `x.1e3.tmp`、`x.007.tmp`、超出范围的数字串这些别人的文件被当成残留删掉",
       "file": "scripts/lib/atomic.ts",
-      "find": "    if (!Number.isSafeInteger(pid) || pid <= 0 || pid >= ceiling || String(pid) !== spelled) continue",
+      "find": "    if (!Number.isSafeInteger(pid) || pid <= 0 || String(pid) !== spelled) continue",
       "replace": "    if (!Number.isInteger(pid) || pid <= 0) continue",
       "by": "test",
       "kills": [
@@ -3836,8 +3748,8 @@
       "req": "D4",
       "why": "不再要求数字串能原样往返 —— `1e3`、`007` 转成数字后是合法 pid，于是被当成残留删掉",
       "file": "scripts/lib/atomic.ts",
-      "find": "    if (!Number.isSafeInteger(pid) || pid <= 0 || pid >= ceiling || String(pid) !== spelled) continue",
-      "replace": "    if (!Number.isSafeInteger(pid) || pid <= 0 || pid >= ceiling) continue",
+      "find": "    if (!Number.isSafeInteger(pid) || pid <= 0 || String(pid) !== spelled) continue",
+      "replace": "    if (!Number.isSafeInteger(pid) || pid <= 0) continue",
       "by": "test",
       "kills": [
         "D4.k 写回保留不能原样往返的进程号文本"
@@ -3846,25 +3758,49 @@
     {
       "id": "M-D4-ac",
       "req": "D4",
-      "why": "不管超没超出 pid 的范围 —— 超出 int32 的名字让 process.kill 抛参数错、被当成死进程的残留删掉，而没有哪个进程写得出这种名字",
+      "why": "系统答不上来那个进程在不在（数超出它收得下的范围）时当成死了 —— 带着标记、中间是本工具写不出来的超大数的文件被当残留删掉",
       "file": "scripts/lib/atomic.ts",
-      "find": "    if (!Number.isSafeInteger(pid) || pid <= 0 || pid >= ceiling || String(pid) !== spelled) continue",
-      "replace": "    if (!Number.isSafeInteger(pid) || pid <= 0 || String(pid) !== spelled) continue",
+      "find": "    if (life === 'unknown') continue",
+      "replace": "    /* mutated */",
       "by": "test",
       "kills": [
         "D4.k 写回保留超过 int32 范围的数字邻文件"
       ]
     },
     {
-      "id": "M-D4-ad",
+      "id": "M-D4-bi",
       "req": "D4",
-      "why": "来源读失败时把项目兜底上界放宽到int32，让4194304及其上的邻文件被当作残留清掉；不因读不到运行时来源就扩大删除范围",
+      "why": "退回不带标记的临时名：本工具自己被硬杀留下的临时文件从此是旧名字形状，只提醒不清，一份完整副本永远躺在盘上",
       "file": "scripts/lib/atomic.ts",
-      "find": "const PID_MAX_LIMIT = 4 * 1024 * 1024",
-      "replace": "const PID_MAX_LIMIT = 0x7fffffff",
+      "find": "const TEMP_MARK = '.kol-writeback.tmp'",
+      "replace": "const TEMP_MARK = '.tmp'",
       "by": "test",
       "kills": [
-        "pid.linux.fallback.read-denied"
+        "死掉的进程留下的临时文件被清掉"
+      ]
+    },
+    {
+      "id": "M-D4-bj",
+      "req": "D4",
+      "why": "不再看名字结尾是不是本工具的标记 —— 别的程序用一样长的标记起的名字，切掉结尾后中间照样像个进程号，被当残留删掉",
+      "file": "scripts/lib/atomic.ts",
+      "find": "    if (!name.endsWith(TEMP_MARK)) continue",
+      "replace": "    /* mutated */",
+      "by": "test",
+      "kills": [
+        "标记不是本工具的不动"
+      ]
+    },
+    {
+      "id": "M-D4-bk",
+      "req": "D4",
+      "why": "旧名字形状的残留既不清也不提醒 —— 改名之前被硬杀留下的完整副本悄悄躺在盘上，没有人知道",
+      "file": "scripts/lib/atomic.ts",
+      "find": "      if (!oldTempsNoticed.has(old)) {",
+      "replace": "      if (false) {",
+      "by": "test",
+      "kills": [
+        "旧名字形状的文件写回时点名提醒，带着它的完整路径"
       ]
     },
     {

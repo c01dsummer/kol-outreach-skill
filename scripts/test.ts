@@ -233,7 +233,6 @@ const GROUPS: readonly Group[] = [
   { id: 'd4t-ignore-memory', needs: [] },
   { id: 'd4s-independent-claim', needs: [] },
   { id: 'd4t-independent-claim', needs: [] },
-  { id: 'd4-pid-boundary', needs: [] },
   { id: 'f5-geo', needs: [] },
   { id: 'u3-keywords', needs: [] },
   { id: 'u8-labels', needs: [] },
@@ -3783,6 +3782,9 @@ criterion('P2.f', 'P2.g')
 })
 await group('d4-memory', () => {
 suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过')
+// 整体替换的临时名协议（ADR-257）：`<目标>.<进程号>.kol-writeback.tmp`。
+// 残留清理只认带这个标记的名字；照协议手写，不从实现里取。
+const writebackTemp = (target: string, pid: number | string): string => `${target}.${pid}.kol-writeback.tmp`
 // 事前预期：独立 oracle 2026-09-26、公开提案 atomic 部分；D4.k / ADR-44。
 // 控制与清理先完成，最后才发布目标标签；eq/ok 返回 void，不参与资格判定。
 {
@@ -3865,10 +3867,11 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
   }
   const atomicUsable = (r: ReturnType<typeof atomicCollect>): boolean =>
     r.ready && r.wrote && r.observed && r.cleaned && r.matchesExpected !== undefined
+  let deadChildPid: number | undefined
   const normal = atomicCollect(target => {
     const script = [
       "const fs = require('node:fs');",
-      "const file = process.argv[1] + '.' + process.pid + '.tmp';",
+      "const file = process.argv[1] + '.' + process.pid + '.kol-writeback.tmp';",
       "fs.writeFileSync(file, 'STALE_FROM_CHILD');",
       "process.stdout.write(JSON.stringify({ pid: process.pid }));",
     ].join('\n')
@@ -3888,21 +3891,32 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
       dead = error !== null && typeof error === 'object' && 'code' in error && error.code === 'ESRCH'
     }
     atomicRequire(dead, 'PID 已复用或死亡状态无从确认')
-    return [{ file: `${target}.${pid}.tmp`, bytes: Buffer.from('STALE_FROM_CHILD') }]
+    deadChildPid = pid
+    return [{ file: writebackTemp(target, pid), bytes: Buffer.from('STALE_FROM_CHILD') }]
   }, true)
   const normalPassed = atomicUsable(normal) && normal.matchesExpected === true
   ok('原子正常控制 公共写回清掉真实退出 PID 的陈旧邻文件', normalPassed)
   if (!normalPassed) console.log(`     控制停在：${normal.stoppedAt}；清理确认=${normal.cleaned}`)
   if (normalPassed) {
+    // 前三个场景带本工具的标记，但中间那段不是本工具写得出来的进程号；
+    // 第四个场景是旧名字形状（没有标记）：其中一个用上面刚确认死掉的真实进程号，
+    // 一个落在 macOS 上限 99999 与旧通用兜底 4194304 之间 —— 名字不是本工具协议写的，
+    // 就算写它的进程真死了、文件真老了，也不是本工具的残留（ADR-257）。
+    const realDead = String(deadChildPid)
     const suffixes = [
-      ['1e3', '007', '9007199254740993'], // 非正规十进制；2^53+1 超精度和公开上限。
+      ['1e3', '007', '9007199254740993'], // 非正规十进制；2^53+1 超精度。
       ['1e3', '007'], // 转成通常十进制文本为 1000 / 7，均不能原样往返。
-      ['2147483648'], // 2^31 超 int32，也超过公开上限 4194304。
-      ['4194305', '2147483647'], // 均超过 4194304；int32 内不等于有清理资格。
+      ['2147483648'], // 2^31：进程号的类型是 32 位有符号整数，写不出这个数。
     ]
     const cases = suffixes.map(names => atomicCollect(target => names.map(suffix => {
       atomicRequire(suffix !== String(process.pid), '邻文件与真实 writer 临时文件同名')
-      const file = `${target}.${suffix}.tmp`, bytes = Buffer.from(`KEEP:${suffix}\n`)
+      const file = writebackTemp(target, suffix), bytes = Buffer.from(`KEEP:${suffix}\n`)
+      writeFileSync(file, bytes)
+      return { file, bytes }
+    })))
+    cases.push(atomicCollect(target => [realDead, '123456'].map(suffix => {
+      atomicRequire(suffix !== String(process.pid), '邻文件与真实 writer 临时文件同名')
+      const file = `${target}.${suffix}.tmp`, bytes = Buffer.from(`KEEP-UNMARKED:${suffix}\n`)
       writeFileSync(file, bytes)
       return { file, bytes }
     })))
@@ -3912,7 +3926,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     ok('原子写回控制 数字型邻文件场景完成写回', atomicUsable(cases[0]))
     ok('原子写回控制 非往返文本场景完成写回', atomicUsable(cases[1]))
     ok('原子写回控制 int32 越界邻文件场景完成写回', atomicUsable(cases[2]))
-    ok('原子写回控制 PID 上限越界邻文件场景完成写回', atomicUsable(cases[3]))
+    ok('原子写回控制 不带标记的同形邻文件场景完成写回', atomicUsable(cases[3]))
     cases.forEach((c, index) => {
       if (!atomicUsable(c)) console.log(`     场景 ${index + 1} 停在：${c.stoppedAt}；清理确认=${c.cleaned}`)
     })
@@ -3920,7 +3934,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
       ok('D4.k 写回保留不能由进程号生成的数字邻文件', cases[0].matchesExpected === true)
       ok('D4.k 写回保留不能原样往返的进程号文本', cases[1].matchesExpected === true)
       ok('D4.k 写回保留超过 int32 范围的数字邻文件', cases[2].matchesExpected === true)
-      ok('D4.k 写回保留超过已声明 PID 上限的数字邻文件', cases[3].matchesExpected === true)
+      ok('D4.k 写回保留不带本工具标记的同形邻文件，写它的进程已死也不动', cases[3].matchesExpected === true)
     }
   }
 }
@@ -4177,7 +4191,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
   // 要的是**读得出来但写不进去**：在写回用的临时文件名上放一个目录，
   // 于是读照常成功，写必然失败（容器里跑 root，chmod 拦不住写）。
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
-  const blocker = `${tmp}.${process.pid}.tmp`
+  const blocker = writebackTemp(tmp, process.pid)
   // 上一次被杀在半路的进程可能留下同名文件，而 pid 会被复用 —— 先清掉，别让 mkdir 撞上它
   rmSync(blocker, { recursive: true, force: true })
   mkdirSync(blocker, { recursive: true })
@@ -4197,7 +4211,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     const elsewhere = join(tmpdir(), `kol-d4-elsewhere-${process.pid}.json`)
     writeFileSync(elsewhere, '别处的文件', 'utf8')
     writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
-    const planted = `${tmp}.${process.pid}.tmp`
+    const planted = writebackTemp(tmp, process.pid)
     rmSync(planted, { recursive: true, force: true })
     symlinkSync(elsewhere, planted)
     const r = writeOf(() => recordRecommendations([mk('tiktok', 'erin')], 'p'))
@@ -4220,7 +4234,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     const sheet = (v: string) => [{ name: 'S', headers: ['a'], rows: [[v]] }]
     writeCsv(csvP, ['a'], [['旧']]); writeXlsx(xlsxP, sheet('旧'))
     const csvBefore = rf(csvP, 'utf8'), xlsxBefore = rf(xlsxP)
-    mkdirSync(`${csvP}.${process.pid}.tmp`); mkdirSync(`${xlsxP}.${process.pid}.tmp`)
+    mkdirSync(writebackTemp(csvP, process.pid)); mkdirSync(writebackTemp(xlsxP, process.pid))
     let csvThrew = false, xlsxThrew = false
     try { writeCsv(csvP, ['a'], [['新']]) } catch { csvThrew = true }
     try { writeXlsx(xlsxP, sheet('新')) } catch { xlsxThrew = true }
@@ -4241,7 +4255,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     saveTask(d, st)
     const before = rf(join(d, 'task.json'), 'utf8')
     // 拿一个同名目录占住临时文件名，写入必定失败
-    mkdirSync(join(d, `task.json.${process.pid}.tmp`), { recursive: true })
+    mkdirSync(writebackTemp(join(d, 'task.json'), process.pid), { recursive: true })
     let threw = false
     try { saveTask(d, readCostDocument<TaskState>(JSON.stringify({ ...st, product: '改过的' }))) } catch { threw = true }
     ok('任务目录写不进去时抛出来', threw)
@@ -4291,7 +4305,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
   ok('原因说的是权限', !ro.written && ro.reason.includes('EACCES'))
   ok('原文件没被动过', JSON.parse(rf(tmp, 'utf8')).creators.erin === undefined)
   eq('权限位也没动', modeOf(tmp), 0o400)
-  ok('也没留下半成品', !existsSync(`${tmp}.${process.pid}.tmp`))
+  ok('也没留下半成品', !existsSync(writebackTemp(tmp, process.pid)))
   chmodSync(tmp, 0o644)
   {
     const d3 = join(tmpdir(), `kol-d4-ro-${process.pid}`)
@@ -4368,14 +4382,9 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
   //        一份完整的临时文件留在盘上。任何 write-then-rename 都躲不掉这一格，
   //        能做的是下次写回时把它清掉 —— 但只清死掉的进程留下的（ADR-30）。
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
-  // 上界内的 ESRCH 空号才是这四处旧断言的合格夹具；不借用生产上界函数。
-  let kernelPidText: string | undefined
-  try { if (process.platform === 'linux') kernelPidText = rf('/proc/sys/kernel/pid_max', 'utf8').trim() }
-  catch { throw new Error(`PID夹具读不到Linux当前上界`) }
-  const fixtureCeiling = kernelPidText === undefined
-    ? (process.platform === 'darwin' ? 99999 : 4194304)
-    : (/^[1-9][0-9]*$/.test(kernelPidText) ? Math.min(Number(kernelPidText), 4194304) : NaN)
-  if (!Number.isSafeInteger(fixtureCeiling) || fixtureCeiling <= 2) throw new Error(`PID夹具上界无效`)
+  // 夹具要的是「系统答没有这个进程（ESRCH）」的号。从 32768（Linux 默认的进程号上限）往下找：
+  // 不读本机上限，也不借用生产代码；找到的号在任何平台上都是本工具写得出来的合法进程号。
+  const fixtureCeiling = 32768
   const deadBelow = (upper: number): number => {
     for (let pid = upper - 1; pid > 0 && pid >= upper - 128; pid--) {
       try { process.kill(pid, 0) } catch (error) {
@@ -4387,13 +4396,13 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     throw new Error(`PID夹具未在有界范围内找到空号`)
   }
   const deadPid = deadBelow(fixtureCeiling), deadPid2 = deadBelow(deadPid)
-  const orphan = `${tmp}.${deadPid}.tmp`
+  const orphan = writebackTemp(tmp, deadPid)
   writeFileSync(orphan, '上一次被硬杀时留下的', 'utf8')
   recordRecommendations([mk('tiktok', 'erin')], 'p')
   eq('死掉的进程留下的临时文件被清掉', existsSync(orphan), false)
 
   // 但活着的进程正在写的那份不许动 —— 两个 render 同时跑时那是人家的
-  const otherLive = `${tmp}.${process.ppid}.tmp`
+  const otherLive = writebackTemp(tmp, process.ppid)
   writeFileSync(otherLive, '别的进程正在写', 'utf8')
   recordRecommendations([mk('tiktok', 'erin')], 'p')
   ok('活着的进程的临时文件不动', existsSync(otherLive))
@@ -4417,10 +4426,9 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
   // 但本函数从不写出这种名字，它们是别人的文件，再老也不许动（评审发现）。
   // 长过 2^53 的数字串转成数字会丢精度、超出 int32 的 process.kill 直接抛参数错 ——
   // 这两种同样没有哪个进程写得出来，一样不许动（评审第二轮）。
-  // 系统发得出的 pid 有上限（Linux 硬上限 4194304）：超过它、哪怕还在 int32 以内，
-  // process.kill 也只会答「没这个进程」—— 一样是别人的文件（评审第三轮）
-  for (const spelled of ['1e3', '007', '9007199254740993', '4294967296', '2147483647', '4194305']) {
-    const alien = `${tmp}.${spelled}.tmp`
+  // 进程号的类型是 32 位有符号整数：超过 2147483647 的数没有哪个进程写得出来（ADR-257）。
+  for (const spelled of ['0', '-17', '+17', ' 17', '17.0', '1e3', '007', '9007199254740993', '4294967296', '2147483648']) {
+    const alien = writebackTemp(tmp, spelled)
     writeFileSync(alien, '别人的文件，名字只是长得像', 'utf8')
     utimesSync(alien, twoHoursAgo, twoHoursAgo)
     recordRecommendations([mk('tiktok', 'erin')], 'p')
@@ -4428,9 +4436,48 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     rmSync(alien, { force: true })
   }
 
+  // 名字不是本工具协议写的，就不是本工具的残留：没有标记的旧形状，写它的进程死了、
+  // 文件老了也不动。按进程号范围推断归属，会把别的程序起的同形名字删掉 ——
+  // macOS 上限 99999，数落在它与旧兜底 4194304 之间的同形名字就曾被这样误删（ADR-44 文首、ADR-257）。
+  {
+    const unmarked = `${tmp}.${deadPid}.tmp`
+    writeFileSync(unmarked, '别的程序起的同形名字', 'utf8')
+    utimesSync(unmarked, twoHoursAgo, twoHoursAgo)
+    // 旧名字形状分不清是谁的，所以不删；但不悄悄留着 —— 写回时点名提醒人手删（需求所有者 2026-11-30 选定）
+    const said: string[] = []
+    const realWrite = process.stderr.write
+    process.stderr.write = ((chunk: string | Uint8Array): boolean => { said.push(String(chunk)); return true }) as typeof process.stderr.write
+    try { recordRecommendations([mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
+    ok('没有本工具标记的同形名字不动，写它的进程已死、文件已老也一样', existsSync(unmarked))
+    ok('旧名字形状的文件写回时点名提醒，带着它的完整路径', said.some(line => line.includes(unmarked)))
+    rmSync(unmarked, { force: true })
+    const between = `${tmp}.123456.tmp`
+    writeFileSync(between, '别的程序起的同形名字', 'utf8')
+    utimesSync(between, twoHoursAgo, twoHoursAgo)
+    recordRecommendations([mk('tiktok', 'erin')], 'p')
+    ok('数落在 99999 与 4194304 之间、没有标记的同形名字不动', existsSync(between))
+    rmSync(between, { force: true })
+    // 别的程序的标记与本工具的一样长，切掉结尾后中间那段照样是个进程号：只看结尾才分得开。
+    const otherTool = `${tmp}.${deadPid}.abc-writeback.tmp`
+    writeFileSync(otherTool, '别的程序的标记', 'utf8')
+    utimesSync(otherTool, twoHoursAgo, twoHoursAgo)
+    recordRecommendations([mk('tiktok', 'erin')], 'p')
+    ok('标记不是本工具的不动', existsSync(otherTool))
+    rmSync(otherTool, { force: true })
+    // 标记后面多一截、进程号与标记之间多一截：都不是本工具协议写得出来的名字
+    for (const [label, name] of [['标记后面多一截的不动', `${writebackTemp(tmp, deadPid)}.extra`],
+      ['进程号与标记之间多一截的不动', writebackTemp(tmp, `${deadPid}x`)]] as const) {
+      writeFileSync(name, '别人的文件', 'utf8')
+      utimesSync(name, twoHoursAgo, twoHoursAgo)
+      recordRecommendations([mk('tiktok', 'erin')], 'p')
+      ok(label, existsSync(name))
+      rmSync(name, { force: true })
+    }
+  }
+
   // 清不掉的残留不让写回失败：占着临时名的是个目录时删不掉，写回照常
   {
-    const stuck = `${tmp}.${deadPid2}.tmp`
+    const stuck = writebackTemp(tmp, deadPid2)
     rmSync(stuck, { recursive: true, force: true })
     mkdirSync(stuck, { recursive: true })
     const r = writeOf(() => recordRecommendations([mk('tiktok', 'erin')], 'p'))
@@ -4450,7 +4497,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     writeFileSync(real, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
     symlinkSync(real, link)
     useMemoryFile(link)
-    const orphan2 = `${real}.${deadPid}.tmp`     // 死掉的进程留下的
+    const orphan2 = writebackTemp(real, deadPid)     // 死掉的进程留下的
     writeFileSync(orphan2, '{}', 'utf8')
     recordRecommendations([mk('tiktok', 'zed')], 'p')
     eq('终点旁边的孤儿也被清掉了', existsSync(orphan2), false)
@@ -4463,7 +4510,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     const d3 = join(tmpdir(), `kol-d4-sweep-${process.pid}`)
     rmSync(d3, { recursive: true, force: true })
     mkdirSync(d3, { recursive: true })
-    const orphan3 = join(d3, `task.json.${deadPid}.tmp`)
+    const orphan3 = writebackTemp(join(d3, 'task.json'), deadPid)
     writeFileSync(orphan3, '{}', 'utf8')
     saveTask(d3, readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
       target_count: 1, done: [], requests: 0, budget_usd: 1 })))
@@ -4539,7 +4586,7 @@ suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过'
     rmSync(stuck, { recursive: true, force: true })
     mkdirSync(stuck, { recursive: true })
     writeFileSync(join(stuck, 'x'), '占着，改名搬不进来', 'utf8')
-    const half = `${stuck}.${process.pid}.tmp`
+    const half = writebackTemp(stuck, process.pid)
     let threwHalf = ''
     try { writeFileAtomic(stuck, '这一次的内容') } catch (e) { threwHalf = String(e) }
     ok('目标是目录时写回报失败', threwHalf !== '')
@@ -5124,35 +5171,6 @@ await group('d4t-independent-claim', () => {
       read('G3-19N'), [['pass'], ['pass'], ['pass'], []])
   } finally { scRmSync(root, { recursive: true, force: true }) }
   criterion('D4.t')
-})
-await group('d4-pid-boundary', async () => {
-  suite('D4', '残留识别采用本机PID不包含上界')
-  // 事前独立v3合同及19具名预期先冻；通过公开入口，不读内部上界函数。
-  const { runPidBoundaryContract } = await import('./pid-boundary-contract-test.js')
-  const report = runPidBoundaryContract(writeFileAtomic)
-  if (report.fixture.status !== 'VALID' || !report.fixture.restorationChecked) {
-    throw new Error(`PID合同夹具失格：${report.fixture.issues.join('; ')}`)
-  }
-  const results = new Map(report.assertionResults.map(row => [row.label, row.status]))
-  eq('pid.linux.dynamic.initial-exclusive-boundary', results.get('pid.linux.dynamic.initial-exclusive-boundary'), 'PASS')
-  eq('pid.linux.dynamic.lowered-and-whitespace', results.get('pid.linux.dynamic.lowered-and-whitespace'), 'PASS')
-  eq('pid.linux.dynamic.restored', results.get('pid.linux.dynamic.restored'), 'PASS')
-  eq('pid.linux.fallback.blank', results.get('pid.linux.fallback.blank'), 'PASS')
-  eq('pid.linux.fallback.zero', results.get('pid.linux.fallback.zero'), 'PASS')
-  eq('pid.linux.fallback.negative', results.get('pid.linux.fallback.negative'), 'PASS')
-  eq('pid.linux.fallback.leading-zero', results.get('pid.linux.fallback.leading-zero'), 'PASS')
-  eq('pid.linux.fallback.exponent', results.get('pid.linux.fallback.exponent'), 'PASS')
-  eq('pid.linux.fallback.plus', results.get('pid.linux.fallback.plus'), 'PASS')
-  eq('pid.linux.fallback.junk', results.get('pid.linux.fallback.junk'), 'PASS')
-  eq('pid.linux.fallback.fraction', results.get('pid.linux.fallback.fraction'), 'PASS')
-  eq('pid.linux.fallback.non-ascii', results.get('pid.linux.fallback.non-ascii'), 'PASS')
-  eq('pid.linux.fallback.read-denied', results.get('pid.linux.fallback.read-denied'), 'PASS')
-  eq('pid.linux.cap.just-over-cap', results.get('pid.linux.cap.just-over-cap'), 'PASS')
-  eq('pid.linux.cap.huge-digits', results.get('pid.linux.cap.huge-digits'), 'PASS')
-  eq('pid.darwin.same-named-proc-ignored', results.get('pid.darwin.same-named-proc-ignored'), 'PASS')
-  eq('pid.other-platform.same-named-proc-ignored', results.get('pid.other-platform.same-named-proc-ignored'), 'PASS')
-  eq('pid.name.noncanonical-neighbors-preserved', results.get('pid.name.noncanonical-neighbors-preserved'), 'PASS')
-  eq('pid.lifecycle.age-and-soft-cleanup', results.get('pid.lifecycle.age-and-soft-cleanup'), 'PASS')
 })
 
 await group('f5-geo', () => {

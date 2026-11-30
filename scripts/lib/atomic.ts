@@ -1,6 +1,6 @@
 import {
   writeFileSync, renameSync, rmSync, statSync, chmodSync, readlinkSync, accessSync, constants,
-  readFileSync, readdirSync, openSync, fsyncSync, closeSync, mkdirSync,
+  readdirSync, openSync, fsyncSync, closeSync, mkdirSync,
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
@@ -29,6 +29,8 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
  * 的实现细节替它定**（ADR-42 追记）。
  *
  * 临时名带 pid：两个任务同时跑时，共用一个临时名会让 A 的改名搬走 B 写的内容。
+ * 临时名还带本工具独有的标记（`TEMP_MARK`）：扫残留时只认带标记的名字，
+ * 「是不是本工具写的」由命名协议回答，不从进程号范围推（ADR-257）。
  * 写之前先清掉**已经死掉的进程**留下的临时文件（`sweepStaleTemps`）：硬杀落在
  * 写与改名之间时 catch 不会跑，那份完整的半成品只能由下一次写回清掉（ADR-30）。
  *
@@ -55,7 +57,7 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
     accessSync(target, constants.W_OK)
   }
   sweepStaleTemps(target)
-  const tmp = `${target}.${process.pid}.tmp`
+  const tmp = `${target}.${process.pid}${TEMP_MARK}`
   let fd: number | undefined
   try {
     // 建、写、刷都用**建文件那一个描述符**，不再重开。重开一次就多一次权限之问：
@@ -188,24 +190,36 @@ export function writeTarget(file: string): string {
  */
 const TMP_MAX_AGE_MS = 60 * 60 * 1000
 
-/** 项目保留硬界与未适配平台的兜底，不代表各平台的真实当前上限（ADR-44）。 */
-const PID_MAX_LIMIT = 4 * 1024 * 1024
+/**
+ * 临时名的结尾：`<目标>.<pid>` 后面接这一段。**只有本工具会写出这个标记** ——
+ * 残留清理据此认「这是不是我的」，名字协议本身就是答案（ADR-257）。
+ *
+ * 以前只认 `<目标>.<数>.tmp`，靠「数落在本机发得出的进程号范围里」推断是不是自己写的。
+ * 那是猜：别的程序起的同形名字、数又正好在范围里，就被当残留删掉；macOS 的上限没有
+ * 运行时来源，只能写死 99999（ADR-44 文首）。成熟的整体替换库（npm 的 write-file-atomic、
+ * Go 的 renameio）都靠自己定的名字认自己的临时文件，没有一家按进程号范围推断。
+ *
+ * 代价：改名之前留下的旧形状残留不再被自动清，它和别的程序的同形文件分不开。
+ */
+const TEMP_MARK = '.kol-writeback.tmp'
 
-/** 本次清扫的 PID 不包含上界；Linux 的运行时配置可在两次写回之间调整。 */
-function pidCeiling(): number {
-  if (process.platform === 'linux') {
-    try {
-      const text = readFileSync('/proc/sys/kernel/pid_max', 'utf8').trim()
-      if (/^[1-9][0-9]*$/.test(text)) return Math.min(Number(text), PID_MAX_LIMIT)
-    } catch { /* 来源读不到时沿用原方案兜底，不因此阻止写回 */ }
+/** 改名之前的旧名字形状：`<目标>.<正规十进制>.tmp`。只用来提醒，不用来删 */
+const OLD_TEMP = /^(?:0|[1-9][0-9]*)\.tmp$/
+
+/** 同一个旧形状文件一跑只提醒一次：写回一跑里会有好几次 */
+const oldTempsNoticed = new Set<string>()
+
+/**
+ * 那个进程还在吗 —— 只有系统给了确切答案才算数。
+ * 成功、EPERM（进程存在、只是不归我们管）是活着；ESRCH 是没有这个进程；
+ * 别的（参数超出系统收得下的范围之类）是**拿不准**，交给调用方按「不删」处理（ADR-257）。
+ */
+function liveness(pid: number): 'alive' | 'dead' | 'unknown' {
+  try { process.kill(pid, 0); return 'alive' }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return code === 'EPERM' ? 'alive' : code === 'ESRCH' ? 'dead' : 'unknown'
   }
-  return process.platform === 'darwin' ? 99999 : PID_MAX_LIMIT
-}
-
-/** 那个进程还在吗。EPERM 说明进程存在、只是不归我们管 —— 那也算活着 */
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true }
-  catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
 }
 
 /**
@@ -239,23 +253,37 @@ function sweepStaleTemps(target: string): void {
   // 目录列不出来（只写不可读这种权限组合）就跳过这一次清理，**不因此让写回失败** ——
   // 清不掉临时文件的代价是盘上多一份副本，而中断写回的代价是这一轮的记录全丢。
   try { names = readdirSync(dir) } catch { return }
-  const ceiling = pidCeiling()
   for (const name of names) {
-    if (!name.startsWith(prefix) || !name.endsWith('.tmp')) continue
-    // 只认 `process.pid` 写得出来的名字：正规十进制（`1e3`、`007`、`0x10`、`-5` 都不是，
-    // 而 `Number()` 全吞得下）、转成数字没丢精度（过了 2^53 转回来就对不上）、
-    // 再按本次清扫的策略上界收窄（运行时来源及保留兜底的局限见 ADR-44）。
-    // 不符合这套名字协议的文件不能仅凭形状算残留，即使很老也不动。
-    const spelled = name.slice(prefix.length, -'.tmp'.length)
+    if (!name.startsWith(prefix)) continue
+    // 旧名字形状的文件可能是改名前被硬杀留下的，也可能是别的程序起的同形名字 ——
+    // 分不开，所以**不删**；但也不悄悄留着：点名提醒一次，由人确认后手删（ADR-257）。
+    if (OLD_TEMP.test(name.slice(prefix.length))) {
+      const old = join(dir, name)
+      if (!oldTempsNoticed.has(old)) {
+        oldTempsNoticed.add(old)
+        process.stderr.write(`提示：${old} 是旧版本写回用的临时文件名字形状。本工具已不再自动清理这种名字` +
+          `（分不清是不是别的程序的文件）；确认是本工具被中断时留下的，可以手动删掉。\n`)
+      }
+      continue
+    }
+    // 没有本工具标记的名字不是本工具写的：再老、写它的进程死没死，都不动（ADR-257）。
+    if (!name.endsWith(TEMP_MARK)) continue
+    // 中间那段只认 `process.pid` 写得出来的：正规十进制（`1e3`、`007`、`0x10`、`-5` 都不是，
+    // 而 `Number()` 全吞得下）、转成数字没丢精度（过了 2^53 转回来就对不上）。
+    // 带着标记、中间却不是这样的，同样不是本工具写的，不动。
+    const spelled = name.slice(prefix.length, -TEMP_MARK.length)
     const pid = Number(spelled)
-    if (!Number.isSafeInteger(pid) || pid <= 0 || pid >= ceiling || String(pid) !== spelled) continue
+    if (!Number.isSafeInteger(pid) || pid <= 0 || String(pid) !== spelled) continue
     let ageMs: number
     // 看不到它的年龄就跳过（刚被别人清掉、或者读不到）—— **跳过是安全的那一边**：
     // 拿不准的文件不删，代价是盘上多留一份；删错的代价是搬走别人正在写的东西
     try { ageMs = Date.now() - statSync(join(dir, name)).mtimeMs } catch { continue }
     // 自己这个 pid 名下的残留不在这里清：写入那一步会把它删掉重建
     if (pid === process.pid) continue
-    if (alive(pid) && ageMs < TMP_MAX_AGE_MS) continue
+    const life = liveness(pid)
+    // 系统答不上来（比如这个数超出它收得下的范围）就不删：拿不准的文件不删（ADR-257）
+    if (life === 'unknown') continue
+    if (life === 'alive' && ageMs < TMP_MAX_AGE_MS) continue
     // 清不掉（比如它是个目录）也不让写回失败：这条要求 D4 写明了
     try { rmSync(join(dir, name), { force: true }) } catch { /* 留着，下次再试 */ }
   }
