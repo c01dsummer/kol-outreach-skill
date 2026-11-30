@@ -41004,6 +41004,18 @@
       "kills": [
         "有不对的时最后一行说只报数、不挡合并，带着一共几处不对"
       ]
+    },
+    {
+      "id": "M-H256-c",
+      "req": "harness",
+      "file": "scripts/check/child-process-use-rule.ts",
+      "why": "都对时交回空的报告：入口什么都不打，读日志的人看不出这一步跑过",
+      "find": "    return { out }\n  }\n  out.push(...faults,",
+      "replace": "    return { out: [] }\n  }\n  out.push(...faults,",
+      "by": "test",
+      "kills": [
+        "都对时打出 ✓ 那一行、没有 ✗ 也没有只报数那一行，挪走的文件列出"
+      ]
     }
   ],
   "exemptions": [
