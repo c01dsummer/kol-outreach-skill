@@ -21398,8 +21398,10 @@ try {
     const result = spawnSync(process.execPath, ['--import', fixtureLoader(collect, kidEnv, cwd), '--import', fakeFetch,
       '--import', pathToFileURL(clock).href, collect, '--config', file], { cwd, env: kidEnv, encoding: 'utf8', timeout: 30_000 })
     eq(`观察失格：${name}：collect 子进程 spawnSync 没有返回 error`, result.error, undefined)
+    // 被信号打断（超时 SIGKILL 等）时下面的产品断言会跳过，这里先单独记一次失败，不让这一例空着过
+    ok(`观察失格：${name}：collect 自己退出（没被信号打断、有退出码）`, result.signal === null && result.status !== null)
     const attempts = existsSync(ledger) ? rf(ledger, 'utf8').split('\n').filter(Boolean) : []
-    return { ...result, cwd, files: taskFiles(cwd), attempts, ran: result.error === undefined && result.signal === null }
+    return { ...result, cwd, files: taskFiles(cwd), attempts, ran: result.error === undefined && result.signal === null && result.status !== null }
   }
   const rejected = (r: ReturnType<typeof newTask>, files: number) =>
     isDeepStrictEqual([r.status, r.files.length, r.attempts.length], [2, files, 0])
