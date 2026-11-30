@@ -181,7 +181,8 @@ export function acquireLock(dir: string, command: string, env: LockEnv): Held {
   const held = (text: string, tookOver?: Holder | null): Held => {
     env.beat.watch(file, text, 'lock', lost)
     mine.set(file, text)
-    const release = () => { if (mine.get(file) === text) mine.delete(file); env.beat.drop(file); removeIfSame(file, text) }
+    // 只放这一次拿到的那一把：已经放过、或者这个进程后来又拿了一把新的，这一次的放锁什么都不做（不停新那把的心跳）
+    const release = () => { if (mine.get(file) !== text) return; mine.delete(file); env.beat.drop(file); removeIfSame(file, text) }
     return tookOver === undefined ? { release } : { release, tookOver }
   }
   const tickets = () => readdirSync(dir).filter(n => n.startsWith(TICKET_PREFIX)).sort()

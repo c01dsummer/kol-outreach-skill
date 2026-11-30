@@ -28544,7 +28544,7 @@
       "find": "if (now === text) { try { unlinkSync(file) }",
       "replace": "if (now !== undefined) { try { unlinkSync(file) }",
       "by": "test",
-      "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁"]
+      "kills": ["放锁不删别人的锁：自己的锁被别人接手换掉以后再放，锁文件还是别人的那一份"]
     },
     {
       "id": "M-D4-ck",
@@ -28554,7 +28554,7 @@
       "find": ", nonce: randomBytes(8).toString('hex') })}\\n`",
       "replace": " })}\\n`",
       "by": "test",
-      "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁"]
+      "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁、也不停新拿那把的心跳"]
     },
     {
       "id": "M-D4-cl",
@@ -28734,7 +28734,7 @@
       "find": "if (w.kind === 'lock') { try { fs.writeSync(2, w.lost) } catch {} process.kill(process.pid, 'SIGKILL') }",
       "replace": "",
       "by": "test",
-      "kills": ["被接手的那一方继续时自己停下：不再写，stderr 说清为什么停；接手的那个照常写完"]
+      "kills": ["被接手的那一方继续时自己停下：锁还在接手的那个手上时，心跳线程发现锁换了主人就结束它、stderr 说清为什么停；接手的那个照常写完"]
     },
     {
       "id": "M-D4-dd",
@@ -28755,6 +28755,16 @@
       "replace": "",
       "by": "test",
       "kills": ["同一个进程又来拿自己拿着的锁：当场报错，不排在自己后面永远等"]
+    },
+    {
+      "id": "M-D4-df",
+      "req": "D4.v",
+      "why": "旧的那次放锁不看自己是不是还拿着就停心跳：同一进程后来新拿的那一把没了心跳，一分钟后被别人接手，而它还在写",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (mine.get(file) !== text) return; mine.delete(file);",
+      "replace": "if (mine.get(file) === text) mine.delete(file);",
+      "by": "test",
+      "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁、也不停新拿那把的心跳"]
     },
     {
       "id": "M-P1-aj",
