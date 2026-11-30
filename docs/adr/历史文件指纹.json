@@ -51,6 +51,10 @@
     "bytes": 32827,
     "sha256": "bf3ec202574aa4a015d3fb20450b2595d3777ebd33ae95c09723232d88f29324"
   },
+  "ADR-259-collect-收尾与新建预算三条验收条款补测试认领.md": {
+    "bytes": 1085,
+    "sha256": "b57031ce8e890009d05fd9db4ed72e42d9fe1dc0ce7065796edfeac7a36bb5c2"
+  },
   "ADR-70-变异可以指定验证者：入口的接线从测不了变成有负片.md": {
     "bytes": 694223,
     "sha256": "adb3f06dbd5f36650cc629935800f703a311d52182431ac5cd7b6b64a55efc72"
