@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { JUDGMENT_EXEMPT, auditBook, deprecatedBlock, judgmentModules, ledger, type AuditSources } from './audit-rule.js'
+import { JUDGMENT_EXEMPT, auditBook, deprecatedBlock, judgmentGaps, judgmentModules, judgmentSummary, ledger, type AuditSources } from './audit-rule.js'
 import {
   CLAIMS_PATH, ENTRY_CLAIMS_PATH, claimInputs, claimsFresh, claimsReadFault, claimsWellFormed,
   fingerprint,
@@ -196,9 +196,7 @@ for (const r of reqs) {
 const judgments = judgmentModules(walk('scripts/check').map(f =>
   ({ path: f, entry: readFileSync(f, 'utf8').startsWith('#!') })))
 const naked = book.naked(judgments)
-for (const f of naked) {
-  gaps.push(`${f} 是判定模块但没有变异守着 —— 它的测试没被证明过会红（process/4-VERIFY.md 的第三拍）；只报数，不挡合并（ADR-256）`)
-}
+gaps.push(...judgmentGaps(naked))
 
 // ---- 4. 需求之间的交点，裁决有没有被证明过 ----
 /**
@@ -304,5 +302,4 @@ if (hard) { console.error(`\n✗ 审计：${hard} 项硬失败`); process.exit(1
 // 交点那一半仍是「测试认领」—— 自检不认领交点，那一栏恒空（`claims.ts` 记着）。
 console.log('\n✓ 审计：红线需求全部有测试且被变异验证；未豁免的红线判据全部有认领（测试或自检）；' +
             '只由自检认领的判据都有一条 by: "selfcheck" 的负片；' +
-            '有红线的交点全部有测试认领' +
-            (naked.length ? `；检查链有 ${naked.length} 个判定模块没有变异守着（只报数，ADR-256）` : '；检查链的判定模块全部有变异守着'))
+            `有红线的交点全部有测试认领；${judgmentSummary(naked)}`)

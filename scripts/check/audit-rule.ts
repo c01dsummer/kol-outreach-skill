@@ -56,6 +56,19 @@ export function judgmentModules(files: CheckFile[]): string[] {
   return files.filter(f => !f.entry && !(f.path in JUDGMENT_EXEMPT)).map(f => f.path).sort()
 }
 
+/**
+ * 没人守的判定模块在审计报告里怎么说：每个一行进待办，**只报数、不挡合并**（ADR-256：ADR-81 改写过的那条退路照字面满了，
+ * 需求所有者 2026-11-30 接受）。入口不再为它们加硬失败；这两句放在这里，是为了「只报数」与总结那句说不说真话有测试够得着。
+ */
+export function judgmentGaps(naked: readonly string[]): string[] {
+  return naked.map(f => `${f} 是判定模块但没有变异守着 —— 它的测试没被证明过会红（process/4-VERIFY.md 的第三拍）；只报数，不挡合并（ADR-256）`)
+}
+
+/** 审计通过时总结那句里讲判定模块的那半句：有没人守的就说出几个，不再写死「全部有变异守着」。 */
+export function judgmentSummary(naked: readonly string[]): string {
+  return naked.length ? `检查链有 ${naked.length} 个判定模块没有变异守着（只报数，ADR-256）` : '检查链的判定模块全部有变异守着'
+}
+
 /** 没有任何变异指向它的判定模块。 */
 export function unguarded(modules: string[], mutations: { file: string }[]): string[] {
   const guarded = new Set(mutations.map(m => m.file))

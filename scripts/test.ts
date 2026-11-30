@@ -58,8 +58,8 @@ import { withRestore, withSpies, withStandIns } from './check/child-process-stan
 import { briefLeaks, implementationLeak } from './check/why-rule.js'
 import { writeAllSync } from './check/sync-write.js'
 import {
-  JUDGMENT_EXEMPT, auditBook, coverageSummary, criterionMutations, deprecatedBlock, judgmentModules,
-  ledger, selfcheckCriterionMutations, unguarded,
+  JUDGMENT_EXEMPT, auditBook, coverageSummary, criterionMutations, deprecatedBlock, judgmentGaps, judgmentModules,
+  judgmentSummary, ledger, selfcheckCriterionMutations, unguarded,
 } from './check/audit-rule.js'
 import { freshBlocks, GATE_LIMIT, iouGate, registersIou, revisitBranch, revisitLedger, roundOf, waitingOf } from './check/iou-gate-rule.js'
 import {
@@ -15871,7 +15871,7 @@ harness('验证基础设施闭包：一条变异改的是不是验证者自己�
     !selfVerifying({ by: 'test', file: 'scripts/check/mutate-rule.ts' }, infra))
 }
 
-harness('审计：检查链自己的判定模块必须有变异守着')
+harness('审计：检查链自己的判定模块该有变异守着，没有的被点名、只报数')
 {
   // 入口（带 shebang）不算：按 CONVENTIONS 第 10 条它不该装判定；其余每个文件都是「有判定要能被测」。
   // 不按文件名后缀认 —— trailer.ts、quoted.ts 都是判定，不叫 rule
@@ -15887,6 +15887,16 @@ harness('审计：检查链自己的判定模块必须有变异守着')
   eq('没有变异指向它的判定模块被点名', unguarded(['a.ts', 'b.ts'], [{ file: 'a.ts' }]), ['b.ts'])
   eq('都有变异 → 无', unguarded(['a.ts'], [{ file: 'a.ts' }, { file: 'a.ts' }]), [])
   eq('变异指向别的文件不算数', unguarded(['a.ts'], [{ file: 'c.ts' }]), ['a.ts'])
+  // ADR-256：没人守的照样一行一条进待办，但只报数、不挡合并；总结那句不再写死「全部有变异守着」
+  const gaps = judgmentGaps(['scripts/check/x-rule.ts', 'scripts/check/y.ts'])
+  ok('没人守的判定模块每个一行，点名文件、说它是判定模块但没有变异守着、只报数不挡合并（ADR-256）',
+    gaps.length === 2 && ['scripts/check/x-rule.ts', 'scripts/check/y.ts'].every((f, i) => gaps[i].includes(f))
+      && gaps.every(l => l.includes('是判定模块但没有变异守着') && l.includes('只报数，不挡合并') && l.includes('ADR-256')))
+  eq('没有没人守的判定模块 → 待办里一行都不加', judgmentGaps([]), [])
+  eq('判定模块都有变异守着时，总结那半句照旧说全部有变异守着', judgmentSummary([]), '检查链的判定模块全部有变异守着')
+  const half = judgmentSummary(['a.ts', 'b.ts'])
+  ok('有没人守的判定模块时，总结那半句说出几个、说只报数，不再说全部有变异守着',
+    half.includes('检查链有 2 个判定模块没有变异守着') && half.includes('只报数') && !half.includes('全部有变异守着'))
 }
 
 harness('审计的计量输入：作废的不参与计量，只参与展示')
@@ -29209,6 +29219,9 @@ await group('h-child-process-judge', () => {
   ok('有不对的时最后一行说只报数、不挡合并，带着一共几处不对',
     branch.out[branch.out.length - 1].includes('只报数、不挡合并') && branch.out[branch.out.length - 1].includes('5 处不对'))
   const clean = useLines(judgeUse(new Map([['a.ts', site]]), reg({ 'a.ts': '理由' }, []), { kind: 'registry', registry: reg({ 'a.ts': '理由' }, ['g.ts']) }), 's', false)
+  const guide = ['scripts/check/start-process.ts', 'scripts/check/git-entry.ts', 'scripts/check/child-process-registry.json']
+  ok('有不对的时带着怎么改的提示：点出通用启动函数、git 入口与登记表的路径；都对时不带这些提示',
+    guide.every(p => branch.out.some(l => !l.startsWith('  ✗ ') && l.includes(p))) && !guide.some(p => clean.out.some(l => l.includes(p))))
   ok('都对时打出 ✓ 那一行、没有 ✗ 也没有只报数那一行，挪走的文件列出',
     clean.out.includes('✓ 起子进程的接口：只有登记过的文件碰它') && !clean.out.some(l => l.includes('✗') || l.includes('不挡合并')) && clean.out.some(l => l.includes('挪走了 g.ts')))
   // 只给测试用的模块：只许「测试文件」里的文件提到（ADR-222）
