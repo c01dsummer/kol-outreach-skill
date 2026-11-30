@@ -79,17 +79,6 @@ export const CONDITIONS: readonly Condition[] = [
   { binds: 'ADR-130 第 110 行', kind: '欠条',
     pin: 'c07fd2c7187f6d33',
     name: 'PR #255（本登记）合入', probe: { judge: 'pr-merged', pr: 255 } },
-  // 原文：「重启条件：#376 已合入」
-  { binds: 'ADR-180 第 62 行', kind: '欠条',
-    pin: 'e1a396b4a574641d',
-    name: 'PR #376 合入', probe: { judge: 'pr-merged', pr: 376 } },
-  // 原文：#417 合入后（D13 缺省预算那一片）
-  { binds: 'ADR-184 第 217 行', kind: '欠条',
-    pin: '826fbf0a0127fa2a',
-    name: 'PR #417 合入', probe: { judge: 'pr-merged', pr: 417 } },
-  { binds: 'ADR-184 第 219 行', kind: '欠条',
-    pin: '8446f7f33346b81a',
-    name: 'PR #417 合入', probe: { judge: 'pr-merged', pr: 417 } },
   // 原文：「还法：台账认得出已还、已重挂、收尾之后（ADR-151「台账不判哪张欠条已还」…）」
   { binds: 'ADR-236「还欠什么那一栏没有机器跟着改」', kind: '欠条', name: 'ADR-151「台账不判哪张欠条已还」已还',
     probe: { judge: 'ledger-status', waits: 'ADR-151「台账不判哪张欠条已还」', status: '已还' } },
