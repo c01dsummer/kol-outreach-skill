@@ -31565,16 +31565,6 @@
       "kills": ["基线上还没有这道闸门：待挪不比基线，登记整份列出"]
     },
     {
-      "id": "M-H217-t",
-      "req": "harness",
-      "file": "scripts/check/child-process-use-rule.ts",
-      "why": "主干上也判红 —— 推送之后 CI 才跑，判红只会让主干变红",
-      "find": "  if (onTrunk) {\n    out.push(...faults",
-      "replace": "  if (false) {\n    out.push(...faults",
-      "by": "test",
-      "kills": ["主干上只报不判：不红，不对的照样列出"]
-    },
-    {
       "id": "M-H217-u",
       "req": "harness",
       "file": "scripts/check/child-process-use-rule.ts",
@@ -31582,7 +31572,7 @@
       "find": "u.sites.map(s => `第 ${s.line} 行（${s.kind}）`).join('、')",
       "replace": "u.sites.length",
       "by": "test",
-      "kills": ["分支上有不对的就红，每一样都点出文件", "入口：没 git add 的新文件碰了也算，以 1 退出、点出文件与行号"]
+      "kills": ["有不对的逐条列出、每条以 ✗ 开头点出文件与行号，报告里只有要打出的行、没有判失败的那一项", "入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出"]
     },
     {
       "id": "M-H217-v",
@@ -31592,7 +31582,7 @@
       "find": "'--cached', '--others', '--exclude-standard'",
       "replace": "'--cached'",
       "by": "test",
-      "kills": ["入口：没 git add 的新文件碰了也算，以 1 退出、点出文件与行号"]
+      "kills": ["入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出"]
     },
     {
       "id": "M-H217-w",
@@ -31612,7 +31602,7 @@
       "find": "() => tryGit('cat-file', 'blob', `${base}:${REGISTRY_PATH}`))",
       "replace": "() => readFileSync(REGISTRY_PATH, 'utf8'))",
       "by": "test",
-      "kills": ["入口：把新文件塞进「待挪」以 1 退出，点出待挪多了它"]
+      "kills": ["入口：把新文件塞进「待挪」照样在标准输出点出待挪多了它，以 0 退出"]
     },
     {
       "id": "M-H217-y",
@@ -31652,7 +31642,7 @@
       "find": "tryGit('ls-tree', '-z', '--full-tree', '--name-only', base, '--', path)",
       "replace": "tryGit('ls-tree', '-z', '--name-only', base, '--', path)",
       "by": "test",
-      "kills": ["入口：在子目录里跑，基线那份登记表照样读得到，待挪多了照样以 1 退出"]
+      "kills": ["入口：在子目录里跑，基线那份登记表照样读得到，待挪多了照样列出"]
     },
     {
       "id": "M-H217-ac",
@@ -32148,18 +32138,6 @@
       "by": "test",
       "kills": [
         "入口：git ls-files 出错时说无从判断、以 1 结束"
-      ]
-    },
-    {
-      "id": "M-H220-q",
-      "req": "harness",
-      "file": "scripts/check/child-process-use.ts",
-      "why": "HEAD 在主干上也照判：主干上的推送一来就红",
-      "find": "  const onTrunk = baseline.kind === 'not-applicable' || baseline.onTrunk",
-      "replace": "  const onTrunk = baseline.kind === 'not-applicable'",
-      "by": "test",
-      "kills": [
-        "入口：HEAD 就在主干上时，待挪多了照样列出、只报不判，以 0 退出"
       ]
     }
 ,
@@ -32691,7 +32669,7 @@
       "replace": "  for (const u of report.outsideTestFiles) {\n    out.push(",
       "by": "test",
       "kills": [
-        "提到了却不在「测试文件」里就红，点出文件与行号；多出的测试文件列给评审看"
+        "提到了却不在「测试文件」里照样以 ✗ 列出、算进不对的处数，点出文件与行号；多出的测试文件列给评审看"
       ]
     },
     {
@@ -32727,7 +32705,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "入口：不在「测试文件」里的文件导入了 git 夹具，以 1 退出、点出文件与行号（基线上还没有这一节）"
+        "入口：不在「测试文件」里的文件导入了 git 夹具，在标准输出点出文件与行号、只报数，以 0 退出（基线上还没有这一节）"
       ]
     },
     {
@@ -41001,6 +40979,30 @@
       "by": "test",
       "kills": [
         "核对：数份数的目录写成 d/、./d、/d、. 或空，目录在也报：按「<目录>/」开头比 git 列出的路径，这几种写法一份都比不上"
+      ]
+    },
+    {
+      "id": "M-H256-a",
+      "req": "harness",
+      "file": "scripts/check/child-process-use.ts",
+      "why": "查出不对又让入口以 1 结束：退成只报数以后，闸门照样挡合并",
+      "find": "  return 0\n}",
+      "replace": "  return useLines(judgeUse(sites, now, base, mentions), scope, base.kind === 'no-gate').out.some(l => l.includes('✗')) ? 1 : 0\n}",
+      "by": "test",
+      "kills": [
+        "入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出"
+      ]
+    },
+    {
+      "id": "M-H256-b",
+      "req": "harness",
+      "file": "scripts/check/child-process-use-rule.ts",
+      "why": "有不对时不说只报数、也不报几处：读日志的人以为没查出东西",
+      "find": ",\n    `✓ 起子进程的接口：${faults.length} 处不对，**只报数、不挡合并**（ADR-256）`)",
+      "replace": ")",
+      "by": "test",
+      "kills": [
+        "有不对的时最后一行说只报数、不挡合并，带着一共几处不对"
       ]
     }
   ],

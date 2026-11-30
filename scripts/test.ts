@@ -29162,7 +29162,7 @@ await group('h-child-process-sites', () => {
 })
 
 await group('h-child-process-judge', () => {
-  harness('起子进程接口闸门的判法：不在登记表里碰了就红，待挪只许减，清掉了还挂着也红，主干上只报不判')
+  harness('起子进程接口闸门的判法：不在登记表里碰了、待挪多了、清掉了还挂着都逐条列出，只报数、不挡合并（ADR-256）')
   const reg = (registered: Record<string, string>, toMove: string[], testFiles: string[] = []): LaunchRegistry =>
     ({ registered: new Map(Object.entries(registered)), toMove, testFiles })
   const text = (o: unknown) => JSON.stringify(o)
@@ -29198,18 +29198,19 @@ await group('h-child-process-judge', () => {
   eq('登记比基线多出的行与待挪少了的文件单列', [r.newRegistered, r.movedOut], [[{ path: 'r.ts', why: '新' }], ['x.ts']])
   const first = judgeUse(sites, reg({ 'a.ts': '理由' }, ['b.ts', 'd.ts']), { kind: 'no-gate' })
   eq('基线上还没有这道闸门：待挪不比基线，登记整份列出', [first.grownToMove, first.newRegistered.length, first.unlisted], [[], 1, []])
-  const firstOut = useLines(first, false, 'origin/main（abc1234）', true).out
+  const firstOut = useLines(first, 'origin/main（abc1234）', true).out
   ok('第一次的报告：首行带着比的是哪个起点，登记整份逐行列出文件与理由，标题说明是整份',
     firstOut[0].includes('相对 origin/main（abc1234）') && firstOut.some(l => l.includes('登记表整份给评审看')) && firstOut.includes('    + a.ts —— 理由'))
-  const laterOut = useLines(r, false, 's', false).out
+  const laterOut = useLines(r, 's', false).out
   ok('之后的报告：只列登记比基线多出的行，标题说明是多出来的', laterOut.some(l => l.includes('「登记」比基线多了')) && laterOut.includes('    + r.ts —— 新') && !laterOut.some(l => l.includes('a.ts —— 理由')))
-  const branch = useLines(r, false, 'origin/main（abc1234）', false)
-  ok('分支上有不对的就红，每一样都点出文件',
-    !branch.ok && ['d.ts 碰了', '多了 n.ts', 'c.ts 已经一处都不碰', 'r.ts 不在仓库里', '第 3 行（模块名）'].every(w => branch.err.some(l => l.includes(w))))
-  const trunk = useLines(r, true, 'main 的上一版', false)
-  ok('主干上只报不判：不红，不对的照样列出', trunk.ok && trunk.err.length === 0 && trunk.out.some(l => l.includes('d.ts 碰了')) && trunk.out.some(l => l.includes('只报不判定')))
-  const clean = useLines(judgeUse(new Map([['a.ts', site]]), reg({ 'a.ts': '理由' }, []), { kind: 'registry', registry: reg({ 'a.ts': '理由' }, ['g.ts']) }), false, 's', false)
-  ok('都对时不红，挪走的文件列出', clean.ok && clean.out.some(l => l.includes('挪走了 g.ts')))
+  const branch = useLines(r, 'origin/main（abc1234）', false)
+  ok('有不对的逐条列出、每条以 ✗ 开头点出文件与行号，报告里只有要打出的行、没有判失败的那一项',
+    Object.keys(branch).join() === 'out' && ['d.ts 碰了', '多了 n.ts', 'c.ts 已经一处都不碰', 'r.ts 不在仓库里', '第 3 行（模块名）'].every(w => branch.out.some(l => l.startsWith('  ✗ ') && l.includes(w))))
+  ok('有不对的时最后一行说只报数、不挡合并，带着一共几处不对',
+    branch.out[branch.out.length - 1].includes('只报数、不挡合并') && branch.out[branch.out.length - 1].includes('5 处不对'))
+  const clean = useLines(judgeUse(new Map([['a.ts', site]]), reg({ 'a.ts': '理由' }, []), { kind: 'registry', registry: reg({ 'a.ts': '理由' }, ['g.ts']) }), 's', false)
+  ok('都对时打出 ✓ 那一行、没有 ✗ 也没有只报数那一行，挪走的文件列出',
+    clean.out.includes('✓ 起子进程的接口：只有登记过的文件碰它') && !clean.out.some(l => l.includes('✗') || l.includes('不挡合并')) && clean.out.some(l => l.includes('挪走了 g.ts')))
   // 只给测试用的模块：只许「测试文件」里的文件提到（ADR-222）
   const said = [{ line: 2, kind: '只给测试用的模块' as const }]
   const files = new Map([['a.ts', site], ['t.ts', []], ['u.ts', []], ['o.ts', []]])
@@ -29218,11 +29219,11 @@ await group('h-child-process-judge', () => {
   eq('不在「测试文件」里却提到只给测试用的模块的记下；在里面的、没提到的不记', tr.outsideTestFiles, [{ path: 'o.ts', sites: said }])
   eq('「测试文件」比基线多出的单列；列了却不在仓库里的算不在仓库里', [tr.newTestFiles, tr.missing], [['m.ts'], ['m.ts']])
   eq('基线上还没有「测试文件」一节时整节都算多出的', judgeUse(files, reg({ 'a.ts': '理由' }, [], ['t.ts']), { kind: 'registry', registry: reg({ 'a.ts': '理由' }, []) }, mentions).newTestFiles, ['t.ts'])
-  const tl = useLines(tr, false, 's', false)
-  ok('提到了却不在「测试文件」里就红，点出文件与行号；多出的测试文件列给评审看',
-    !tl.ok && tl.err.some(l => l.includes('o.ts 提到了只给测试用的模块') && l.includes('第 2 行')) && tl.out.some(l => l.includes('「测试文件」比基线多了')) && tl.out.includes('    + m.ts'))
-  const tok = useLines(judgeUse(files, reg({ 'a.ts': '理由' }, [], ['o.ts', 't.ts']), { kind: 'registry', registry: reg({ 'a.ts': '理由' }, [], ['o.ts', 't.ts']) }, mentions), false, 's', false)
-  ok('提到的都在「测试文件」里、清单没多时不红，也不列', tok.ok && !tok.out.some(l => l.includes('测试文件')))
+  const tl = useLines(tr, 's', false)
+  ok('提到了却不在「测试文件」里照样以 ✗ 列出、算进不对的处数，点出文件与行号；多出的测试文件列给评审看',
+    tl.out.some(l => l.startsWith('  ✗ ') && l.includes('o.ts 提到了只给测试用的模块') && l.includes('第 2 行')) && tl.out[tl.out.length - 1].includes('2 处不对') && tl.out.some(l => l.includes('「测试文件」比基线多了')) && tl.out.includes('    + m.ts'))
+  const tok = useLines(judgeUse(files, reg({ 'a.ts': '理由' }, [], ['o.ts', 't.ts']), { kind: 'registry', registry: reg({ 'a.ts': '理由' }, [], ['o.ts', 't.ts']) }, mentions), 's', false)
+  ok('提到的都在「测试文件」里、清单没多时打出 ✓ 那一行，也不列', tok.out.includes('✓ 起子进程的接口：只有登记过的文件碰它') && !tok.out.some(l => l.includes('测试文件')))
   const said2 = (src: string) => testOnlyMentions('x.ts', src).map(m => m.line)
   eq('认得出：导入说明符、动态导入、普通字符串、模板串的头与中段、纯类型导入、不带插值的反引号串；认不出：注释、拆开拼的名字',
     [said2(`import { a } from './check/git-fixture.js'\n`), said2(`await import('./selfcheck-spawn-notes.js')\n`), said2(`const p = 'scripts/check/git-fixture.ts'\n`),
@@ -29251,16 +29252,17 @@ await group('h-child-process-entry-test-files', () => {
     g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-q', '-m', 'base'); g('checkout', '-q', '-b', 'work'); g('commit', '-q', '--allow-empty', '-m', 'w')
     put('t.ts', `import { fixtureGit } from './scripts/check/git-fixture.js'\n`)
     const outside = run()
-    eq('入口：不在「测试文件」里的文件导入了 git 夹具，以 1 退出、点出文件与行号（基线上还没有这一节）',
-      [outside.status, String(outside.stderr).includes('t.ts 提到了只给测试用的模块') && String(outside.stderr).includes('第 1 行')], [1, true])
+    eq('入口：不在「测试文件」里的文件导入了 git 夹具，在标准输出点出文件与行号、只报数，以 0 退出（基线上还没有这一节）',
+      [outside.status, String(outside.stdout).includes('t.ts 提到了只给测试用的模块') && String(outside.stdout).includes('第 1 行') && String(outside.stdout).includes('只报数、不挡合并')], [0, true])
     registry(['t.ts'])
     const listed = run()
-    eq('入口：列进「测试文件」后以 0 退出，多出的那一行列给评审看', [listed.status, String(listed.stdout).includes('「测试文件」比基线多了') && String(listed.stdout).includes('    + t.ts')], [0, true])
+    eq('入口：列进「测试文件」后不再报它、打出 ✓ 那一行，以 0 退出，多出的那一行列给评审看',
+      [listed.status, String(listed.stdout).includes('✓ 起子进程的接口：只有登记过的文件碰它') && !String(listed.stdout).includes('✗') && String(listed.stdout).includes('「测试文件」比基线多了') && String(listed.stdout).includes('    + t.ts')], [0, true])
   } finally { cxRmSync(root, { recursive: true, force: true }) }
 })
 
 await group('h-child-process-entry', () => {
-  harness('起子进程接口闸门的入口：在玩具仓库里真起，没登记的新文件、待挪多了、基线上没有登记表、不是仓库各情形照说')
+  harness('起子进程接口闸门的入口：在玩具仓库里真起，没登记的新文件、待挪多了只报数以 0 退出；基线上没有登记表、不是仓库说无从判断')
   const root = cxMkdtempSync(cxJoin(cxTmpdir(), 'kol-child-process-'))
   const entry = cxJoin(process.cwd(), 'scripts/check/child-process-use.ts')
   const gitEnv: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CEILING_DIRECTORIES: cxTmpdir() }
@@ -29278,24 +29280,27 @@ await group('h-child-process-entry', () => {
     g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-q', '-m', 'base')
     g('commit', '-q', '--allow-empty', '-m', 'second'); g('checkout', '-q', '-b', 'work'); g('commit', '-q', '--allow-empty', '-m', 'w')
     const clean = run(cxJoin(root, 'scripts'))
-    eq('入口：只有登记过的文件碰时以 0 退出（在子目录里跑也从仓库根扫）', [clean.status, String(clean.stdout).includes('待挪 1 个文件')], [0, true])
+    eq('入口：只有登记过的文件碰时以 0 退出（在子目录里跑也从仓库根扫）',
+      [clean.status, String(clean.stdout).includes('待挪 1 个文件') && String(clean.stdout).includes('✓ 起子进程的接口：只有登记过的文件碰它')], [0, true])
     put('new.ts', `const cp = require('${CP}')\n`)
     const unlisted = run()
-    eq('入口：没 git add 的新文件碰了也算，以 1 退出、点出文件与行号', [unlisted.status, String(unlisted.stderr).includes('new.ts 碰了起子进程的接口，却不在登记表里：第 1 行')], [1, true])
+    eq('入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出',
+      [unlisted.status, String(unlisted.stdout).includes('new.ts 碰了起子进程的接口，却不在登记表里：第 1 行') && String(unlisted.stdout).includes('只报数、不挡合并')], [0, true])
     registry(['new.ts', 'old.ts'])
     const grown = run()
-    eq('入口：把新文件塞进「待挪」以 1 退出，点出待挪多了它', [grown.status, String(grown.stderr).includes('「待挪」比基线多了 new.ts')], [1, true])
+    eq('入口：把新文件塞进「待挪」照样在标准输出点出待挪多了它，以 0 退出', [grown.status, String(grown.stdout).includes('「待挪」比基线多了 new.ts')], [0, true])
     const grownInSub = run(cxJoin(root, 'scripts'))
-    eq('入口：在子目录里跑，基线那份登记表照样读得到，待挪多了照样以 1 退出', [grownInSub.status, String(grownInSub.stderr).includes('「待挪」比基线多了 new.ts')], [1, true])
+    eq('入口：在子目录里跑，基线那份登记表照样读得到，待挪多了照样列出', [grownInSub.status, String(grownInSub.stdout).includes('「待挪」比基线多了 new.ts')], [0, true])
     put('scripts/check/child-process-registry.json', '{')
     const brokenNow = run()
     eq('入口：当前那份登记表解析不了时说无从判断、以 1 结束，不当成空表', [brokenNow.status, String(brokenNow.stderr).includes('读不了或解析不了')], [1, true])
     cxRmSync(cxJoin(root, 'new.ts')); put('old.ts', 'export {}\n'); registry(['old.ts'])
     const stale = run()
-    eq('入口：待挪的文件已经不碰了还挂着，以 1 退出', [stale.status, String(stale.stderr).includes('old.ts 已经一处都不碰了')], [1, true])
+    eq('入口：待挪的文件已经不碰了还挂着，在标准输出列出它，以 0 退出', [stale.status, String(stale.stdout).includes('old.ts 已经一处都不碰了')], [0, true])
     registry([])
     const shrunk = run()
-    eq('入口：挪完删掉那一行以 0 退出，列出挪走了它', [shrunk.status, String(shrunk.stdout).includes('挪走了 old.ts')], [0, true])
+    eq('入口：挪完删掉那一行没有不对的、打出 ✓ 那一行，列出挪走了它',
+      [shrunk.status, String(shrunk.stdout).includes('挪走了 old.ts') && String(shrunk.stdout).includes('✓ 起子进程的接口：只有登记过的文件碰它')], [0, true])
     cxRmSync(cxJoin(root, 'old.ts'))
     const gone = run()
     eq('入口：受控文件从工作区删掉了照常跳过，不算读不了', gone.status, 0)
@@ -29320,9 +29325,9 @@ await group('h-child-process-entry', () => {
   } finally { cxRmSync(root, { recursive: true, force: true }) }
 })
 
-// 与上一组分开（ADR-131）：上一组起入口十几次，变异又多，乘出来的启动数会超上限；这两种走法各配一条变异，放在这里
+// 与上一组分开（ADR-131）：上一组起入口十几次，变异又多，乘出来的启动数会超上限；这一种走法配一条变异，放在这里
 await group('h-child-process-entry-edges', () => {
-  harness('起子进程接口闸门的入口：HEAD 在主干上只报不判，列文件那一问答不上来说无从判断')
+  harness('起子进程接口闸门的入口：列文件那一问答不上来说无从判断')
   const root = cxMkdtempSync(cxJoin(cxTmpdir(), 'kol-child-process-edges-'))
   const entry = cxJoin(process.cwd(), 'scripts/check/child-process-use.ts')
   const gitEnv: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CEILING_DIRECTORIES: cxTmpdir() }
@@ -29336,10 +29341,6 @@ await group('h-child-process-entry-edges', () => {
   try {
     put('scripts/check/child-process-use-rule.ts', `export const N = '${CP}'\n`); put('old.ts', `import { spawn } from '${CP}'\n`); registry(['old.ts'])
     g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-q', '-m', 'base'); g('commit', '-q', '--allow-empty', '-m', 'second')
-    // HEAD 就是 main，和它的上一版比：待挪多了照样列出来，只报不判、以 0 退出
-    put('new.ts', `const cp = require('${CP}')\n`); registry(['new.ts', 'old.ts'])
-    const grownOnTrunk = run()
-    eq('入口：HEAD 就在主干上时，待挪多了照样列出、只报不判，以 0 退出', [grownOnTrunk.status, String(grownOnTrunk.stdout).includes('「待挪」比基线多了 new.ts') && String(grownOnTrunk.stdout).includes('只报不判定')], [0, true])
     // 列文件那一问答不上来（索引文件坏了；起点那几问不碰索引，照样答得上来）：无从判断，不当成一个文件都没有
     cxWriteFileSync(cxJoin(root, '.git', 'index'), '坏了')
     const noList = run()

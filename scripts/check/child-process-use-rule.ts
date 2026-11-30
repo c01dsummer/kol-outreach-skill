@@ -37,7 +37,11 @@
  * - 登记了却不在仓库里的文件，红。
  * - 「登记」比基线多出的行不红，单独列出来给评审看：理由写得对不对是人判的。
  * - 不在「测试文件」里的文件提到了只给测试用的模块，红；「测试文件」里列了却不在仓库里的，红；比基线多出的行不红，列给评审看。
- * 主干上只报不判，与体量闸门同一个理由（CI 跑在推送之后，判红只会让主干变红）。
+ *
+ * **上面说的「红」现在都只报数、不挡合并**（ADR-256）：ADR-217 第五节写的退路照字面满了 ——「待挪」清空以后，
+ * 改过脚本的几十条 PR 里它一次没红、「登记」也没新加一行，需求所有者 2026-11-30 在周回访里接受。分支上、主干上一样，
+ * 不对的照样逐条列出、带着该怎么改的提示，只是以 0 结束；无从判断（git 出错、登记表读不了或解析不了）照旧以 1 结束 ——
+ * 那是闸门自己坏了，不是查出了什么。
  */
 import { createRequire } from 'node:module'
 import type * as Ts from 'typescript'
@@ -265,8 +269,8 @@ export function judgeUse(sites: Map<string, Site[]>, now: Registry, base: Baseli
   return { unlisted, grownToMove, staleToMove, missing, newRegistered, movedOut, toMoveCount: now.toMove.length, outsideTestFiles, newTestFiles }
 }
 
-/** 报告与结论。分支上有一样不对就红；主干上只报不判。 */
-export function useLines(report: UseReport, onTrunk: boolean, scope: string, firstTime: boolean): { ok: boolean; out: string[]; err: string[] } {
+/** 报告与结论。有不对的逐条列出、只报数不挡合并（ADR-256），分支上、主干上一样。 */
+export function useLines(report: UseReport, scope: string, firstTime: boolean): { out: string[] } {
   const out = [`起子进程的接口 · 相对 ${scope}：待挪 ${report.toMoveCount} 个文件（只许减，ADR-217）`]
   for (const p of report.movedOut) out.push(`  ↓ 挪走了 ${p}`)
   if (report.newRegistered.length) {
@@ -289,15 +293,12 @@ export function useLines(report: UseReport, onTrunk: boolean, scope: string, fir
   for (const p of report.missing) faults.push(`  ✗ 登记表里的 ${p} 不在仓库里`)
   if (!faults.length) {
     out.push('✓ 起子进程的接口：只有登记过的文件碰它')
-    return { ok: true, out, err: [] }
+    return { out }
   }
-  if (onTrunk) {
-    out.push(...faults, `✓ 起子进程的接口：HEAD 就在主干上，${faults.length} 处不对，**只报不判定**`)
-    return { ok: true, out, err: [] }
-  }
-  const err = [`✗ 起子进程的接口：${faults.length} 处不对`, ...faults,
+  out.push(...faults,
     `  起进程走通用启动函数 scripts/check/start-process.ts；调 git 走 git 入口 scripts/check/git-entry.ts（只答它表里列的那几问，要问新的先往表里加一行）—— 登记表在 ${REGISTRY_PATH}。`,
     '  「待挪」只许减：挪走了就删掉那一行；新文件要碰，只能进「登记」并写清理由，由评审判（ADR-217）。',
-    `  只给测试用的模块（${TEST_ONLY_MODULES.join('、')}）只许「测试文件」里的文件提到；要加一个文件，由评审判它是不是只有测试用得着（ADR-222、ADR-223）。`]
-  return { ok: false, out, err }
+    `  只给测试用的模块（${TEST_ONLY_MODULES.join('、')}）只许「测试文件」里的文件提到；要加一个文件，由评审判它是不是只有测试用得着（ADR-222、ADR-223）。`,
+    `✓ 起子进程的接口：${faults.length} 处不对，**只报数、不挡合并**（ADR-256）`)
+  return { out }
 }

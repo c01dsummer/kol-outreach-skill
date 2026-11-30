@@ -2,7 +2,7 @@
 /**
  * 起子进程接口闸门的入口（`npm run child-process-use`，检查链里排在外部工单号闸门之后）。
  *
- * 只起 git、读文件、打印、交回退出码；认哪几处、怎么比、什么时候红都在 `child-process-use-rule.ts`（ADR-217）。
+ * 只起 git、读文件、打印、交回退出码；认哪几处、怎么比都在 `child-process-use-rule.ts`（ADR-217）。查出的不对只报数、以 0 结束（ADR-256）。
  * 起点与体量闸门同一个判定（`size-rule.ts` 的 `resolveBaseline`）。扫的是工作区里的受控文件加上没被忽略的新文件
  * （`git ls-files -z`，空字符分隔，路径不加引号）。无从判断时说出来、以 1 结束，不退化成「通过」。
  * git 经 git 入口问（ADR-220）。
@@ -49,13 +49,11 @@ function main(): number {
   try { now = parseRegistry(readFileSync(join(root, REGISTRY_PATH), 'utf8')) } catch (e) { return cannotAnswer(`登记表 ${REGISTRY_PATH} 读不了或解析不了：${(e as Error).message}`) }
   const base: BaselineRegistry | string = baseline.kind === 'not-applicable' ? { kind: 'no-gate' } : baselineRegistry(baseline.base)
   if (typeof base === 'string') return cannotAnswer(base)
-  const onTrunk = baseline.kind === 'not-applicable' || baseline.onTrunk
   const scope = baseline.kind === 'not-applicable' ? `${baseline.trunk}（没有上一版）`
     : `${baseline.onTrunk ? `${baseline.trunk} 的上一版` : baseline.trunk}（${baseline.base.slice(0, 7)}）`
-  const { ok, out, err } = useLines(judgeUse(sites, now, base, mentions), onTrunk, scope, base.kind === 'no-gate')
-  for (const line of out) console.log(line)
-  for (const line of err) console.error(line)
-  return ok ? 0 : 1
+  // 查出的不对只报数、以 0 结束（ADR-256）；上面那几处无从判断才以 1 结束
+  for (const line of useLines(judgeUse(sites, now, base, mentions), scope, base.kind === 'no-gate').out) console.log(line)
+  return 0
 }
 
 process.exitCode = main()
