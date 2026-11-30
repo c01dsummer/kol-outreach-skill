@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   # 同 check.yml 的 main-costs：分份按主干上一跑的实测秒数称每一摞，只挑一次、各份读同一个文件（ADR-254）。
-  # 那是见齐就停的秒数，比这里不提前停的整跑轻，三份之间的比例大致仍在；取不到时按条数分
+  # 那是见齐就停的秒数，比这里不提前停的整跑轻，各份之间的比例大致仍在；取不到时按条数分
   main-costs:
     name: 取主干上一跑的变异实测
     runs-on: ubuntu-latest
@@ -32,7 +32,7 @@ jobs:
       - name: 摘主干上一跑各份变异的成本报告
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/check/main-costs.sh output/main-costs/main-costs.txt 3
+        run: bash scripts/check/main-costs.sh output/main-costs/main-costs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: main-mutation-costs
@@ -41,16 +41,16 @@ jobs:
           retention-days: 3
 
   mutate:
-    name: 不提前停的整跑（第 ${{ matrix.shard }}/3 份）
+    name: 不提前停的整跑（第 ${{ matrix.shard }}/4 份）
     needs: [main-costs]
     runs-on: ubuntu-latest
     # 关了提前停，一条卡住的变异不会再被「见齐就停」截住；本机 4 核不停整跑全部约 31 分钟，这里给足余量，不等满默认的六小时
     timeout-minutes: 120
     strategy:
-      # 一份红了别的照跑完：清单要三份齐了才出
+      # 一份红了别的照跑完：清单要各份齐了才出
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,7 +83,7 @@ jobs:
       # 有变异没被抓到时这一步照实红；记录在判结论之前已经写好，下一步照传
       - run: bash scripts/check/cpu-time.sh 变异 npm run mutate
         env:
-          MUTATE_SHARD: ${{ matrix.shard }}/3
+          MUTATE_SHARD: ${{ matrix.shard }}/4
           MUTATE_JOBS: '6'
           MUTATE_NO_EARLY_STOP: '1'
           MUTATION_MAIN_COSTS: output/main-costs/main-costs.txt
@@ -91,14 +91,14 @@ jobs:
         if: always()
         with:
           name: mutation-reds-${{ matrix.shard }}
-          path: output/mutation-reds/reds-${{ matrix.shard }}-of-3.json
+          path: output/mutation-reds/reds-${{ matrix.shard }}-of-4.json
           if-no-files-found: error
           retention-days: 14
 
   list:
     name: 清单
     needs: [mutate]
-    # 有一份变异红了也要出清单；三份记录缺一份时 never-red 自己以 1 结束、说缺了哪份
+    # 有一份变异红了也要出清单；各份记录缺一份时 never-red 自己以 1 结束、说缺了哪份
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:

@@ -47,7 +47,7 @@ jobs:
       - name: 摘主干上一跑各份变异的成本报告
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/check/main-costs.sh output/main-costs/main-costs.txt 3
+        run: bash scripts/check/main-costs.sh output/main-costs/main-costs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: main-mutation-costs
@@ -146,14 +146,14 @@ jobs:
         continue-on-error: true
 
   mutate:
-    name: 变异（第 ${{ matrix.shard }}/3 份）
+    name: 变异（第 ${{ matrix.shard }}/4 份）
     needs: [main-costs]
     runs-on: ubuntu-latest
     strategy:
       # 一份红了别的照跑完：一次推送看得到全部存活的变异，不用一份一份地修
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -186,14 +186,14 @@ jobs:
       # 本地不写，照旧按核数派。经 cpu-time.sh 跑：跑完打一行这一份的 CPU 时间与墙钟（ADR-254，只报数）
       - run: bash scripts/check/cpu-time.sh 变异 npm run mutate
         env:
-          MUTATE_SHARD: ${{ matrix.shard }}/3
+          MUTATE_SHARD: ${{ matrix.shard }}/4
           MUTATE_JOBS: '6'
           MUTATION_MAIN_COSTS: output/main-costs/main-costs.txt
-      # 每一份只跑自己那几种配置的基线、数它们的启动数，写 launches-k-of-3.json（ADR-200）；三份都交给最后一步拼回整份
+      # 每一份只跑自己那几种配置的基线、数它们的启动数，写 launches-k-of-4.json（ADR-200）；各份都交给最后一步拼回整份
       - uses: actions/upload-artifact@v4
         with:
           name: mutation-launches-${{ matrix.shard }}
-          path: output/mutation-launches/launches-${{ matrix.shard }}-of-3.json
+          path: output/mutation-launches/launches-${{ matrix.shard }}-of-4.json
           if-no-files-found: error
           retention-days: 3
       # 只报数：这台 runner 的 CPU 型号与核数（同 check 那个 job 末尾那一步的理由）
@@ -222,7 +222,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --prefer-offline --no-audit
-      # 三份启动数文件放进同一个目录，`npm run launches` 拼回整份（ADR-200）
+      # 各份启动数文件放进同一个目录，`npm run launches` 拼回整份（ADR-200）
       - uses: actions/download-artifact@v4
         with:
           pattern: mutation-launches-*
@@ -249,7 +249,7 @@ jobs:
       # 截到 80 字：进 `::notice` 的除了数字与固定文案只有它。正文里的 :: 本就起不了新命令（runner 只认行首那组），
       # %0A 一类会被换回换行；过滤是保险，也让正文整洁。tr 那个字符集里 - 必须在最后，往后再加字符就成了区间。
       # 型号之后再带工作量：「变异 N 条（±d） · 摊到每条 X 秒」。N = 本提交 scripts/check/mutations.json 里 mutations 的条数
-      # （本地整份跑时变异一步打的「N 个变异全部被抓到」就是它；CI 上分份后打的是「第 k/3 份 M 个…（整份 N 个…）」里的 N）；±d 比的是对照提交：PR 上是 checkout 出来的合并提交的第一个父提交，
+      # （本地整份跑时变异一步打的「N 个变异全部被抓到」就是它；CI 上分份后打的是「第 k/4 份 M 个…（整份 N 个…）」里的 N）；±d 比的是对照提交：PR 上是 checkout 出来的合并提交的第一个父提交，
       # 就是这次合并用的主干头；推 main 时是这次推送之前主干的头（github.event.before）。
       # X = 「本跑」秒数 ÷ N，两位小数 —— 整跑（含变异以外各步）摊到每条变异上，不是一条变异实际花的秒数。
       # 倍数偏了时三样一起读：型号换没换、N 涨没涨、X 涨没涨（X 也随机器快慢与变异以外各步变），只报，不判是哪一样。

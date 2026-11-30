@@ -8219,9 +8219,9 @@ group('shard-load-entry', [], () => {
   // 判定是纯函数（shardLoadGate、shardPlan、pileSeconds、growthWaivers、mainCostWeights），由需求测试 h-shard-load、h-jobs 断言、
   // M-H203-*、M-H254-* 守着；剩下的那一半是**入口真的读了环境变量指着的主干实测、照变异一步的路由与那份秒数算了每一份、真的从 git 读了
   // PR 基线那份清单与这条分支自己的提交信息、真的读了 check.yml 与 package.json 核接线，照判定退出**。不配负片的理由同 anchor-residue-entry。
-  // 玩具仓库：三组需求测试各一条断言；主干实测里没有这三组（只有别的几种配置），都按默认值（一摞 = 1 + 条数），
-  // 主干上三组各 10 条 —— 三份各 11 秒。
-  // 期望从这几个数手推：PR 上第 1 组加 1 条 → 12 / 11 / 11，总 34 比 33 涨 3.0%；三组各加 1 条 → 36 比 33 涨 9.1%。
+  // 玩具仓库：四组需求测试各一条断言（CI 上分四份，ADR-262）；主干实测里没有这四组（只有别的几种配置），都按默认值（一摞 = 1 + 条数），
+  // 主干上四组各 10 条 —— 四份各 11 秒。
+  // 期望从这几个数手推：PR 上第 1 组加 1 条 → 12 / 11 / 11 / 11，总 45 比 44 涨 2.3%；四组各加 1 条 → 48 比 44 涨 9.1%。
   const git = (cwd: string, ...args: string[]): boolean => {
     const r = fixtureGit(args, { cwd })
     if (r.status === 0) return true
@@ -8237,34 +8237,34 @@ group('shard-load-entry', [], () => {
   const workflow = (jobs: string) => realWorkflow.replace("MUTATE_JOBS: '6'", `MUTATE_JOBS: '${jobs}'`)
   const muts = (per: readonly number[]) => ({ mutations: per.flatMap((n, g) => Array.from({ length: n }, (_unused, i) =>
     ({ id: `M-T-${g + 1}-${i}`, req: 'X', why: 'w', file: 'a.ts', find: 'a', replace: 'b', by: 'test', kills: [`甲${g + 1}`] }))) })
-  // 主干实测（mainCostWeights 认的那种文件）：三份报告各有别的几种配置，需求测试的默认 = 一次基线 1 秒、一条 1 秒，自检的 10 与 10
+  // 主干实测（mainCostWeights 认的那种文件）：取自一跑分三份的主干（份数与这一跑的四份不同也照收，ADR-262），三份报告各有别的几种配置，需求测试的默认 = 一次基线 1 秒、一条 1 秒，自检的 10 与 10
   const costSha = 'a'.repeat(40)
   const costRow = (key: string, by: string, ms: number) =>
     ({ key, route: { by }, baselineTimes: { x: { samples: 1, totalMs: ms } }, mutationTimes: { x: { samples: 1, totalMs: ms } } })
   const costSeg = (rows: unknown[]) => `2026-11-28T00:00:00.0Z MUTATION_COST_JSON ${JSON.stringify({ kind: 'summary', report: { identity: { headSha: costSha, state: 'succeeded' }, complete: true, rows } })}`
   const costs = join(tmp, 'shard-load-costs.txt')
-  writeFileSync(costs, [JSON.stringify({ schema: 'main-mutation-costs/v1', run: 42, headSha: costSha }),
+  writeFileSync(costs, [JSON.stringify({ schema: 'main-mutation-costs/v1', run: 42, headSha: costSha, shards: 3 }),
     costSeg([costRow('["test",["z1"]]', 'test', 1000)]), costSeg([costRow('["test",["z2"]]', 'test', 1000)]),
     costSeg([costRow('["test",["z3"]]', 'test', 1000), costRow('["selfcheck",["s"]]', 'selfcheck', 10000)]), ''].join('\n'), 'utf8')
   const unavailable = join(tmp, 'shard-load-costs-unavailable.txt')
-  writeFileSync(unavailable, `${JSON.stringify({ schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑 3 份变异都绿' })}\n`, 'utf8')
+  writeFileSync(unavailable, `${JSON.stringify({ schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑各份变异齐了、都绿' })}\n`, 'utf8')
   // 起负载闸门：costsAt 是给 MUTATION_MAIN_COSTS 的值，undefined 就是不设（本地）
   const gate = (label: string, cwd: string, costsAt: string | undefined, expect?: { status: number }) =>
     runBoth(label, [S(SELFCHECK_TOOLS['shard-load'])], cwd, expect, { ...mutationFixtureEnv('shard-load', [], cwd), [MAIN_COSTS_ENV]: costsAt })
   const write = (dir: string, per: readonly number[], jobs = '6') => {
     mkdirSync(join(dir, 'scripts', 'check'), { recursive: true })
     mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
-    writeFileSync(join(dir, 'scripts', 'test.ts'), "const GROUPS = [{ id: 'g1', needs: [] }, { id: 'g2', needs: [] }, { id: 'g3', needs: [] }]\n"
-      + [1, 2, 3].map(g => `await group('g${g}', () => { eq('甲${g}', 1, 1) })\n`).join(''), 'utf8')
+    writeFileSync(join(dir, 'scripts', 'test.ts'), "const GROUPS = [{ id: 'g1', needs: [] }, { id: 'g2', needs: [] }, { id: 'g3', needs: [] }, { id: 'g4', needs: [] }]\n"
+      + [1, 2, 3, 4].map(g => `await group('g${g}', () => { eq('甲${g}', 1, 1) })\n`).join(''), 'utf8')
     writeFileSync(join(dir, 'scripts', 'check', 'selfcheck.ts'), "group('s1', [], () => { named('乙', true) })\n", 'utf8')
     writeFileSync(join(dir, 'scripts', 'check', 'mutations.json'), JSON.stringify(muts(per)), 'utf8')
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { check } }), 'utf8')
     writeFileSync(join(dir, '.github', 'workflows', 'check.yml'), workflow(jobs), 'utf8')
   }
   const commit = (dir: string, message: string) => git(dir, 'add', '-A') && git(dir, 'commit', '--quiet', '-m', message)
-  // 主干上三组各 10 条；origin/main 指着它。onBranch 为真时从这里拉一条分支（PR），否则直接在主干上往下提交
+  // 主干上四组各 10 条；origin/main 指着它。onBranch 为真时从这里拉一条分支（PR），否则直接在主干上往下提交
   const repo = (dir: string, onBranch: boolean): boolean => {
-    write(dir, [10, 10, 10])
+    write(dir, [10, 10, 10, 10])
     return git(dir, 'init', '--quiet', '-b', 'main') && git(dir, 'config', 'user.name', 'Shard fixture')
       && git(dir, 'config', 'user.email', 'fixture@example.invalid') && commit(dir, 'base')
       && git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD') && (!onBranch || git(dir, 'switch', '--quiet', '-c', 'topic'))
@@ -8274,12 +8274,12 @@ group('shard-load-entry', [], () => {
   // PR 上加 1 条：三道都没越线，以 0 退出，报数行按手推的数
   const greenTmp = join(tmp, 'shard-load-green')
   if (repo(greenTmp, true)) {
-    write(greenTmp, [11, 10, 10])
+    write(greenTmp, [11, 10, 10, 10])
     if (commit(greenTmp, 'add one')) {
       const green = gate('shard-load PR 上没越线即以退出码 0 结束', greenTmp, costs)
       if (green.ok) {
         named('shard-load 报数行按主干实测与 PR 基线算出每份、涨幅，说出取自哪一跑',
-          report(green.stdout).includes('按主干 run 42、提交 aaaaaaa 的实测') && report(green.stdout).includes('3 份 12 / 11 / 11') && report(green.stdout).includes('总 34 秒，比 PR 基线 +1 秒（+3.0%'), green.stdout)
+          report(green.stdout).includes('按主干 run 42、提交 aaaaaaa 的实测') && report(green.stdout).includes('4 份 12 / 11 / 11 / 11') && report(green.stdout).includes('总 45 秒，比 PR 基线 +1 秒（+2.3%'), green.stdout)
         named('shard-load 没越线时没有一行以 ✗ 开头', !green.stdout.split('\n').some(l => l.startsWith('✗')), green.stdout)
       }
     }
@@ -8287,7 +8287,7 @@ group('shard-load-entry', [], () => {
   // 当前树的变异目录编号重复：读取函数拒，算不出每一份的秒数，以 1 退出（ADR-242）
   const dupTmp = join(tmp, 'shard-load-dup')
   if (repo(dupTmp, true)) {
-    const one = muts([1, 0, 0]).mutations[0]
+    const one = muts([1, 0, 0, 0]).mutations[0]
     writeFileSync(join(dupTmp, 'scripts', 'check', 'mutations.json'), JSON.stringify({ mutations: [one, one] }), 'utf8')
     if (commit(dupTmp, 'dup')) {
       const dup = gate('shard-load 变异目录编号重复即以退出码 1 结束', dupTmp, costs, { status: 1 })
@@ -8295,11 +8295,11 @@ group('shard-load-entry', [], () => {
         dup.stdout.includes('当前树算不出每一份的秒数（变异目录里编号重复：M-T-1-0）'), dup.stdout)
     }
   }
-  // PR 上三组各加 1 条：涨 9.1%，红，点名那一道
+  // PR 上四组各加 1 条：涨 9.1%，红，点名那一道
   const growTmp = join(tmp, 'shard-load-grow')
   if (repo(growTmp, true)) {
-    write(growTmp, [11, 11, 11])
-    if (commit(growTmp, 'add three')) {
+    write(growTmp, [11, 11, 11, 11])
+    if (commit(growTmp, 'add four')) {
       const grow = gate('shard-load PR 上涨过 5% 即以退出码 1 结束', growTmp, costs, { status: 1 })
       if (grow.ok) named('shard-load 涨过 5% 时那一行说涨了多少', grow.stdout.split('\n').some(l => l.startsWith('✗ 一次涨太多') && l.includes('9.1%')), grow.stdout)
     }
@@ -8307,26 +8307,26 @@ group('shard-load-entry', [], () => {
   // 同一个涨法，这条分支自己的提交信息末段写了豁免：以 0 退出，记下理由原文
   const waiveTmp = join(tmp, 'shard-load-waive')
   if (repo(waiveTmp, true)) {
-    write(waiveTmp, [11, 11, 11])
-    if (commit(waiveTmp, 'add three\n\nmutation-growth-ok: 三组各补一条负片')) {
+    write(waiveTmp, [11, 11, 11, 11])
+    if (commit(waiveTmp, 'add four\n\nmutation-growth-ok: 四组各补一条负片')) {
       const waive = gate('shard-load 写了涨幅豁免即以退出码 0 结束', waiveTmp, costs)
-      if (waive.ok) named('shard-load 豁免那一行带着从提交信息读出的理由', waive.stdout.includes('已豁免') && waive.stdout.includes('三组各补一条负片'), waive.stdout)
+      if (waive.ok) named('shard-load 豁免那一行带着从提交信息读出的理由', waive.stdout.includes('已豁免') && waive.stdout.includes('四组各补一条负片'), waive.stdout)
     }
   }
   // 同一个涨法直接提交在主干上（HEAD 就是 origin/main）：只报数，以 0 退出
   const trunkTmp = join(tmp, 'shard-load-trunk')
   if (repo(trunkTmp, false)) {
-    write(trunkTmp, [11, 11, 11])
-    if (commit(trunkTmp, 'add three') && git(trunkTmp, 'update-ref', 'refs/remotes/origin/main', 'HEAD')) {
+    write(trunkTmp, [11, 11, 11, 11])
+    if (commit(trunkTmp, 'add four') && git(trunkTmp, 'update-ref', 'refs/remotes/origin/main', 'HEAD')) {
       const trunk = gate('shard-load 主干上越线只报数、以退出码 0 结束', trunkTmp, costs)
       if (trunk.ok) named('shard-load 主干上报数行说只报数、比的是上一版',
-        report(trunk.stdout).includes('比上一版 +3 秒') && report(trunk.stdout).includes('主干上只报数'), trunk.stdout)
+        report(trunk.stdout).includes('比上一版 +4 秒') && report(trunk.stdout).includes('主干上只报数'), trunk.stdout)
     }
   }
   // 接线对不上（变异那几份派 4 个）：主干上也红，那一行说出是哪一处
   const wiringTmp = join(tmp, 'shard-load-wiring')
   if (repo(wiringTmp, false)) {
-    write(wiringTmp, [10, 10, 10], '4')
+    write(wiringTmp, [10, 10, 10, 10], '4')
     if (commit(wiringTmp, 'fewer jobs') && git(wiringTmp, 'update-ref', 'refs/remotes/origin/main', 'HEAD')) {
       const wiring = gate('shard-load 接线对不上时主干上也以退出码 1 结束', wiringTmp, costs, { status: 1 })
       if (wiring.ok) named('shard-load 接线那一行说出是 MUTATE_JOBS', wiring.stdout.split('\n').some(l => l.startsWith('✗ 变异负载：check.yml 的接线对不上') && l.includes("MUTATE_JOBS: '6'")), wiring.stdout)
@@ -8352,11 +8352,11 @@ group('shard-load-entry', [], () => {
   // 取不到主干实测：PR 上不当成没越线，以 1 退出、说为什么；主干上只报数；环境变量指着的文件不在也算取不到
   const noCostTmp = join(tmp, 'shard-load-no-costs')
   if (repo(noCostTmp, true)) {
-    write(noCostTmp, [11, 10, 10])
+    write(noCostTmp, [11, 10, 10, 10])
     if (commit(noCostTmp, 'add one')) {
       const bad = gate('shard-load PR 上取不到主干实测即以退出码 1 结束', noCostTmp, unavailable, { status: 1 })
       if (bad.ok) named('shard-load 取不到主干实测时那一行带着为什么',
-        bad.stdout.split('\n').some(l => l.startsWith('✗ 变异负载：取不到主干上一跑的实测（主干最近 20 跑里没有一跑 3 份变异都绿）')), bad.stdout)
+        bad.stdout.split('\n').some(l => l.startsWith('✗ 变异负载：取不到主干上一跑的实测（主干最近 20 跑里没有一跑各份变异齐了、都绿）')), bad.stdout)
       const gone = gate('shard-load 主干实测文件不在即以退出码 1 结束', noCostTmp, join(tmp, 'shard-load-costs-gone.txt'), { status: 1 })
       if (gone.ok) named('shard-load 主干实测文件不在时说读不到哪个文件',
         gone.stdout.split('\n').some(l => l.startsWith('✗ 变异负载：取不到主干上一跑的实测（读不到') && l.includes('shard-load-costs-gone.txt')), gone.stdout)
@@ -8365,13 +8365,13 @@ group('shard-load-entry', [], () => {
   const noCostTrunkTmp = join(tmp, 'shard-load-no-costs-trunk')
   if (repo(noCostTrunkTmp, false)) {
     const trunk = gate('shard-load 主干上取不到主干实测只报数、以退出码 0 结束', noCostTrunkTmp, unavailable)
-    if (trunk.ok) named('shard-load 主干上取不到主干实测时那一行说只报数', trunk.stdout.includes('取不到主干上一跑的实测（主干最近 20 跑里没有一跑 3 份变异都绿），三道线没法判 —— 主干上只报数'), trunk.stdout)
+    if (trunk.ok) named('shard-load 主干上取不到主干实测时那一行说只报数', trunk.stdout.includes('取不到主干上一跑的实测（主干最近 20 跑里没有一跑各份变异齐了、都绿），三道线没法判 —— 主干上只报数'), trunk.stdout)
   }
   // 本地（没设那个变量）：三道线不判 —— 涨了 9.1% 也以 0 退出，说只在 CI 上判；接线照核
   const localTmp = join(tmp, 'shard-load-local')
   if (repo(localTmp, true)) {
-    write(localTmp, [11, 11, 11])
-    if (commit(localTmp, 'add three')) {
+    write(localTmp, [11, 11, 11, 11])
+    if (commit(localTmp, 'add four')) {
       const local = gate('shard-load 本地没有主干实测时以退出码 0 结束', localTmp, undefined)
       if (local.ok) named('shard-load 本地没有主干实测时说三道线只在 CI 上判、没有一行以 ✗ 开头',
         local.stdout.includes('本地没有主干上一跑的实测（没设 MUTATION_MAIN_COSTS），三道线只在 CI 上判') && !local.stdout.split('\n').some(l => l.startsWith('✗')), local.stdout)
@@ -8379,7 +8379,7 @@ group('shard-load-entry', [], () => {
   }
   const localWiringTmp = join(tmp, 'shard-load-local-wiring')
   if (repo(localWiringTmp, true)) {
-    write(localWiringTmp, [10, 10, 10], '4')
+    write(localWiringTmp, [10, 10, 10, 10], '4')
     if (commit(localWiringTmp, 'fewer jobs')) {
       const wiring = gate('shard-load 本地接线对不上时以退出码 1 结束', localWiringTmp, undefined, { status: 1 })
       if (wiring.ok) named('shard-load 本地也核接线，那一行说出是 MUTATE_JOBS', wiring.stdout.split('\n').some(l => l.startsWith('✗ 变异负载：check.yml 的接线对不上') && l.includes("MUTATE_JOBS: '6'")), wiring.stdout)
@@ -8390,7 +8390,7 @@ group('shard-load-entry', [], () => {
   if (repo(noBaseTmp, false)) {
     writeFileSync(join(noBaseTmp, 'scripts', 'check', 'mutations.json'), '{ 坏了', 'utf8')
     if (commit(noBaseTmp, 'broken list') && git(noBaseTmp, 'update-ref', 'refs/remotes/origin/main', 'HEAD') && git(noBaseTmp, 'switch', '--quiet', '-c', 'topic')) {
-      write(noBaseTmp, [10, 10, 10])
+      write(noBaseTmp, [10, 10, 10, 10])
       if (commit(noBaseTmp, 'fixed list')) {
         const noBase = gate('shard-load PR 基线清单读不出即以退出码 1 结束', noBaseTmp, costs, { status: 1 })
         if (noBase.ok) named('shard-load PR 基线清单读不出时报数行说读不出来、另有一行 ✗',
@@ -10114,7 +10114,7 @@ group('mutate-shard', [], () => {
     const sha = 'b'.repeat(40)
     const seg = (key: string, by: string, ms: number) => `MUTATION_COST_JSON ${JSON.stringify({ kind: 'summary', report: { identity: { headSha: sha, state: 'succeeded' }, complete: true,
       rows: [{ key, route: { by }, baselineTimes: { x: { samples: 1, totalMs: ms } }, mutationTimes: { x: { samples: 1, totalMs: 1000 } } }] } })}`
-    writeFileSync(shardCosts, [JSON.stringify({ schema: 'main-mutation-costs/v1', run: 7, headSha: sha }),
+    writeFileSync(shardCosts, [JSON.stringify({ schema: 'main-mutation-costs/v1', run: 7, headSha: sha, shards: 3 }),
       seg('["test",["z1"]]', 'test', 3000), seg('["test",["z2"]]', 'test', 4000), seg('["selfcheck",["s"]]', 'selfcheck', 1000), ''].join('\n'), 'utf8')
     writeFileSync(shardNoCosts, `${JSON.stringify({ schema: 'main-mutation-costs/v1', unavailable: '列不出主干上的运行记录' })}\n`, 'utf8')
   } catch (e) {
