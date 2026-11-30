@@ -30060,7 +30060,7 @@
       "find": "  if (na !== nb) return na - nb",
       "replace": "  void 0",
       "by": "test",
-      "kills": ["同一天按编号的数比：ADR-80 排在 ADR-120 前面"]
+      "kills": ["同一天按编号的数比：ADR-80 排在 ADR-121 前面"]
     },
     {
       "id": "M-H211-ar",
