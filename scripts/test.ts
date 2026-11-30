@@ -5186,11 +5186,20 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
     const paired = (ls: string[]) => ls.length % 2 === 0 && ls.every((l, i) => i % 2 === 1 || ls[i + 1] === `out ${l.slice(3)}`)
     // 六个一起起来；谁拿到锁，就停在自己那道门后面，等还没轮到的全都在 stderr 点名过它（「正被另一个命令用着：它」），才开它的门放锁。
     // 先后全由事件推着走，不靠「空转 50 毫秒够不够别人起来」这种定时：机器再慢，第一个拿到的也一定等到其余五个排上队
-    const crowd = async (target: string, tag: string) => {
+    // 给了 stale（盘上预先放好的那把陈旧锁的主人）时，替它跳心跳（每 50 毫秒改一次锁文件的时间），直到至少两个进程在 stderr 点名过它才停：
+    // 「至少两个看见过那把陈旧锁」也由事件推着，不靠六个起来的先后差不过陈旧线（0.4 秒）
+    const crowd = async (target: string, tag: string, stale?: string) => {
       const log = join(dir, `${tag}.log`), at = Date.now() + 1500, go = (name: string) => join(dir, `${tag}-go-${name}`)
       const six = Array.from({ length: 6 }, (_, i) => start(target, log, `${tag}${i}`, `nap-until:${go(`${tag}${i}`)}`, at))
       const nap = () => inTime(new Promise(r => setTimeout(r, 10)), `等六个 ${tag} `)
+      const seen = (who: string) => six.filter(k => k.err.includes(`正被另一个命令用着：${who}`)).length
+      let beat: NodeJS.Timeout | undefined
+      if (stale !== undefined) beat = setInterval(() => {
+        if (seen(stale) >= 2) { clearInterval(beat); return }
+        try { utimesSync(join(target, LOCK_NAME), new Date(), new Date()) } catch { /* 已被接手换掉：下面的断言会看出来 */ }
+      }, 50)
       const order: string[] = []
+      try {
       while (order.length < 6 && six.some(k => k.child.exitCode === null && k.child.signalCode === null)) {
         const ins = lines(log).filter(l => l.startsWith('in ')).map(l => l.slice(3))
         const holder = ins.find(n => !order.includes(n))
@@ -5201,11 +5210,11 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
         while (!lines(log).includes(`out ${holder}`) && six.some(k => k.child.exitCode === null && k.child.signalCode === null)) await nap()
       }
       await inTime(Promise.all(six.map(k => k.done)), `等六个 ${tag} `)
-      // 新锁那组：第一个拿到的放锁之前，其余五个都点名过它。陈旧锁那组另看有几个点名过 killed（看见过那把陈旧锁）：
-      // 这一项靠六个起来的先后差不过陈旧线（0.4 秒）—— 开跑时刻定在 1.5 秒后，六个都在那之前装载好
+      } finally { clearInterval(beat) }
+      // 新锁那组：第一个拿到的放锁之前，其余五个都点名过它。陈旧锁那组另看有几个点名过 killed（看见过那把陈旧锁）
       const first = order[0] ?? ''
       return { ls: lines(log), codes: six.map(k => [k.child.exitCode, k.child.signalCode]), took: six.filter(k => k.out.includes('took')).length,
-        named: (who: string) => six.filter(k => k.err.includes(`正被另一个命令用着：${who}`)).length, first }
+        named: seen, first }
     }
     try {
       const freshDir = join(dir, 'fresh'); mkdirSync(freshDir)
@@ -5214,7 +5223,7 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
         [paired(a.ls), a.ls.length, a.codes, a.took, a.named(a.first)], [true, 12, a.codes.map(() => [0, null]), 0, 5])
       const oldDir = join(dir, 'old'); mkdirSync(oldDir)
       writeFileSync(join(oldDir, LOCK_NAME), `${JSON.stringify({ format: LOCK_FORMAT, command: 'killed', host: 'gone', pid: 1, since: 'old' })}\n`)
-      const b = await crowd(oldDir, 'b')
+      const b = await crowd(oldDir, 'b', 'killed')
       eq('六个进程同时接手同一把陈旧锁：至少两个都看见过那把陈旧锁，恰好一个接手，其余照样排队轮到，进出不交叠，六个都拿到',
         [paired(b.ls), b.ls.length, b.codes, b.took, b.named('killed') >= 2], [true, 12, b.codes.map(() => [0, null]), 1, true])
 
