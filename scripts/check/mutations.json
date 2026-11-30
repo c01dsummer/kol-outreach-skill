@@ -28739,10 +28739,10 @@
     {
       "id": "M-D4-cy",
       "req": "D4.ab",
-      "why": "心跳线程看不到主线记下的「不跳了」：撤掉的排队条又被补回来、挡住后面的人，放掉的锁被当成被人接手、自己把自己结束掉",
+      "why": "心跳线程看不到主线对排队条记下的「不跳了」：撤掉的排队条又被补回来、挡住后面的人（只改排队条这一路：锁那一路也改的话，放掉的锁被当成被人接手、整个测试进程被结束，判成跑不起来而不是被抓到）",
       "file": "scripts/lib/task-lock.ts",
       "find": "const dropped = w => Atomics.load(w.off, 0) === 1",
-      "replace": "const dropped = w => false",
+      "replace": "const dropped = w => w.kind === 'lock' && Atomics.load(w.off, 0) === 1",
       "by": "test",
       "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
     },
