@@ -19772,8 +19772,8 @@
       "req": "harness",
       "why": "多一份成本报告也收（几跑混在一起）",
       "file": "scripts/check/shard-load-rule.ts",
-      "find": "if (reports.length !== SHARD_COUNT) return",
-      "replace": "if (reports.length < SHARD_COUNT) return",
+      "find": "if (reports.length !== shards) return",
+      "replace": "if (reports.length < shards) return",
       "by": "test",
       "kills": [
         "主干实测：多一份成本报告，取不到"
@@ -19998,10 +19998,10 @@
     {
       "id": "M-H254-t",
       "req": "harness",
-      "why": "只要有两份绿就挑它，各份不齐",
+      "why": "份数是 0（各份不齐或不全绿）也不跳过，写出一个空的取自那一跑",
       "file": "scripts/check/main-costs.sh",
-      "find": "  [ \"${#ids[@]}\" = \"$shards\" ] || continue",
-      "replace": "  [ \"${#ids[@]}\" -ge 2 ] || continue",
+      "find": "  [ \"$shards\" -gt 0 ] || continue",
+      "replace": "  :",
       "by": "test",
       "kills": [
         "取数：跳过这一跑自己与只有两份绿的那一跑，挑最新一跑三份变异都绿的，第一行写它的编号与提交"
@@ -20012,8 +20012,8 @@
       "req": "harness",
       "why": "没绿的那一份也算进去",
       "file": "scripts/check/main-costs.sh",
-      "find": "select(.conclusion == \"success\") | ",
-      "replace": "",
+      "find": "if all($m[]; .conclusion == \"success\")",
+      "replace": "if true",
       "by": "test",
       "kills": [
         "取数：跳过这一跑自己与只有两份绿的那一跑，挑最新一跑三份变异都绿的，第一行写它的编号与提交"
@@ -20190,13 +20190,13 @@
     {
       "id": "M-H254-z",
       "req": "harness",
-      "why": "份数写错也照跑",
+      "why": "多给一个参数（旧的份数）也照跑",
       "file": "scripts/check/main-costs.sh",
-      "find": "if [ -z \"$out\" ] || ! [[ $shards =~ ^[1-9][0-9]*$ ]]; then",
+      "find": "if [ -z \"$out\" ] || [ \"$#\" -ne 1 ]; then",
       "replace": "if [ -z \"$out\" ]; then",
       "by": "test",
       "kills": [
-        "取数：少了份数，以 2 退出、不写文件"
+        "取数：少了输出文件、或多给一个参数（旧的份数），以 2 退出、不写文件"
       ]
     },
     {
@@ -20222,6 +20222,56 @@
       "kills": [
         "主干实测：三份对得上，交回取自哪一跑与算好的秒数"
       ]
+    },
+    {
+      "id": "M-H262-a",
+      "req": "harness",
+      "why": "不核变异 job 的名字是不是第 1/n 到第 n/n 份：缺一份、重名的那一跑也挑",
+      "file": "scripts/check/main-costs.sh",
+      "find": "\n                         and ($m | map(.name) | sort) == ([range(1; $n + 1) | \"变异（第 \\(.)/\\($n) 份）\"] | sort)",
+      "replace": "",
+      "by": "test",
+      "kills": ["取数：变异 job 不是第 1/n 到第 n/n 份各一个（缺一份、重名）的那一跑不挑，往旧的挑"]
+    },
+    {
+      "id": "M-H262-b",
+      "req": "harness",
+      "why": "第一行的份数写死成 3，不照挑中那一跑的",
+      "file": "scripts/check/main-costs.sh",
+      "find": "headSha: $sha, shards: $shards}",
+      "replace": "headSha: $sha, shards: 3}",
+      "by": "test",
+      "kills": ["取数：份数从挑中那一跑的 job 名字读，分四份就摘四行、第一行写 4 份"]
+    },
+    {
+      "id": "M-H262-c",
+      "req": "harness",
+      "why": "第一行没说分了几份也照收",
+      "file": "scripts/check/shard-load-rule.ts",
+      "find": "if (typeof shards !== 'number' || !Number.isSafeInteger(shards) || shards <= 0) return",
+      "replace": "if (false) return",
+      "by": "test",
+      "kills": ["主干实测：第一行没说分了几份、或不是正整数，取不到"]
+    },
+    {
+      "id": "M-H262-d",
+      "req": "harness",
+      "why": "份数照这一跑要分几份核：改份数的那条 PR 与合入后第一跑都取不到主干实测",
+      "file": "scripts/check/shard-load-rule.ts",
+      "find": "if (reports.length !== shards) return",
+      "replace": "if (reports.length !== SHARD_COUNT) return",
+      "by": "test",
+      "kills": ["主干实测：那一跑分的份数与这一跑不同（这一跑分 SHARD_COUNT 份），照样按那一跑的份数核、取到"]
+    },
+    {
+      "id": "M-H262-e",
+      "req": "harness",
+      "why": "只核第几份、不核分母：四份里少列了一份的那一跑也当成齐了",
+      "file": "scripts/check/main-costs.sh",
+      "find": "($m | map(.name) | sort)",
+      "replace": "($m | map(.name | sub(\"/[0-9]+ 份）$\"; \"/\\($n) 份）\")) | sort)",
+      "by": "test",
+      "kills": ["取数：分母说的份数比 job 个数多（四份只列了三份）的那一跑不挑，往旧的挑"]
     },
     {
       "id": "M-D20-a",

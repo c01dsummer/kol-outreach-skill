@@ -82,7 +82,7 @@ import {
   billLines, groupShot, handNext, hardStopPlan, jobsWanted, looksLikeReport, missingVerdicts, shardKey, shardOf, shardPlan, shardWanted,
   neverStarted, noStdio, ownGroup, parseReport, processEnded, reportLine, signalTargets, verifierBill, workerLine,
 } from './check/jobs-rule.js'
-import { type ShardWeights, CEILING_MINUTES, CEILING_SECONDS, WALL_PER_VERIFIER_SECOND, growthWaivers, mainCostWeights, pileSeconds, pileWeigher, shardLoadGate, weightsFromReports, pinnedLinesFaults, pinnedWorkflow, workflowWiringFaults } from './check/shard-load-rule.js'
+import { type ShardWeights, CEILING_MINUTES, SHARD_COUNT, CEILING_SECONDS, WALL_PER_VERIFIER_SECOND, growthWaivers, mainCostWeights, pileSeconds, pileWeigher, shardLoadGate, weightsFromReports, pinnedLinesFaults, pinnedWorkflow, workflowWiringFaults } from './check/shard-load-rule.js'
 import {
   active, adrIdsIn, contentHash, criteriaCell, danglingAdrRefs, mutationCell, renderTables,
   requirementVerdict,
@@ -441,6 +441,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-adr-plain-index', needs: [] },
   { id: 'h-jargon', needs: [] },
   { id: 'h-main-costs-entry', needs: [] },
+  { id: 'h-main-costs-shards', needs: [] },
   { id: 'h-main-costs-unavailable', needs: [] },
   { id: 'h-cpu-time-entry', needs: [] },
   { id: 'h-jargon-entry', needs: [] },
@@ -4888,7 +4889,7 @@ suite('P4', '记忆读不出来时不产出名单 —— 已联系的人不得�
 
 })
 
-// D4.v 到 D4.ab（ADR-260 立锁，ADR-262 改选排队一直等、心跳判活）：同一个任务目录同一时刻只许一个命令写。
+// D4.v 到 D4.ab（ADR-260 立锁，ADR-263 改选排队一直等、心跳判活）：同一个任务目录同一时刻只许一个命令写。
 // 期望只出自那几条判据的原话：一次只一个拿到、只放自己那一把；拿不到就排队、按先后、说清在等谁；
 // 在不在只看心跳（文件在不在变），盯满陈旧线没变才接手并说清是谁；死掉的排队条不挡人；被接手的那一方自己停下。
 // 这一组在同一个进程里跑：时间与睡眠是假的（睡一下就把假钟往前拨，到点的「别人的动作」照时刻先后发生），
@@ -15924,13 +15925,14 @@ harness('变异分份的负载闸：每份多重、长了多少、接线对不�
   ok('算权重：报告里有负的毫秒，说算不了', faulted(weightsFromReports([report('aaa', row('T1', 'test', [[1, 1000]], [[1, 1000]]), row('S1', 'selfcheck', [[1, 1000]], [[1, -1000]]))])))
   ok('算权重：自检验证的一条都没有，说算不了', faulted(weightsFromReports([report('aaa', row('T1', 'test', [[1, 1000]], [[1, 1000]]))])))
 
-  // 主干上一跑的实测（mainCostWeights）：main-costs.sh 写的那份文件，第一行说取自哪一跑，后面是从三份变异日志里摘出的成本报告行。
+  // 主干上一跑的实测（mainCostWeights）：main-costs.sh 写的那份文件，第一行说取自哪一跑、那一跑分了几份，后面是从各份变异日志里摘出的成本报告行。
+  // 夹具那一跑分三份；这一跑分几份（SHARD_COUNT）不参与（ADR-262）
   // 手算（秒）：T1 base 4、each 3000/2/1000=1.5；T2 base 10、each 1；S1 base 30、each 20000/4/1000=5
   const H = 'd'.repeat(40)
   const costLine = (rep: unknown) => `2026-11-28T00:00:00.0000000Z MUTATION_COST_JSON ${JSON.stringify({ schema: 'mutation-cost/v1', kind: 'summary', report: rep })}`
   const shardRep = (...rows: unknown[]) => ({ identity: { headSha: H, state: 'succeeded' }, complete: true, rows })
   const three = [shardRep(row('T1', 'test', [[1, 4000]], [[2, 3000]])), shardRep(row('T2', 'test', [[1, 10000]], [[1, 1000]])), shardRep(row('S1', 'selfcheck', [[1, 30000]], [[4, 20000]]))]
-  const costsFile = (reports: readonly unknown[] = three, head: unknown = { schema: 'main-mutation-costs/v1', run: 99, headSha: H }, extra: readonly string[] = []) =>
+  const costsFile = (reports: readonly unknown[] = three, head: unknown = { schema: 'main-mutation-costs/v1', run: 99, headSha: H, shards: 3 }, extra: readonly string[] = []) =>
     [JSON.stringify(head), ...extra, ...reports.map(costLine), ''].join('\n')
   const main = mainCostWeights(costsFile())
   const mw = 'weights' in main ? main.weights : undefined
@@ -15939,9 +15941,13 @@ harness('变异分份的负载闸：每份多重、长了多少、接线对不�
   const why = (text: string): string => { const r = mainCostWeights(text); return 'unavailable' in r ? r.unavailable : '（取到了）' }
   eq('主干实测：文件第一行写着取不到，原样交回为什么', why(costsFile([], { schema: 'main-mutation-costs/v1', unavailable: '列不出主干上的运行记录' })), '列不出主干上的运行记录')
   eq('主干实测：第一行不是一行 JSON，取不到', why(`不是 JSON\n${costLine(three[0])}`), '第一行不是一行 JSON')
-  ok('主干实测：第一行的 schema 不对，取不到', why(costsFile(three, { schema: 'main-mutation-costs/v0', run: 99, headSha: H })).includes('schema'))
-  ok('主干实测：run 不是正整数，取不到', why(costsFile(three, { schema: 'main-mutation-costs/v1', run: 0, headSha: H })).includes('run 不是正整数'))
-  ok('主干实测：headSha 不是 40 位十六进制，取不到', why(costsFile(three, { schema: 'main-mutation-costs/v1', run: 99, headSha: H.slice(1) })).includes('40 位十六进制'))
+  ok('主干实测：第一行的 schema 不对，取不到', why(costsFile(three, { schema: 'main-mutation-costs/v0', run: 99, headSha: H, shards: 3 })).includes('schema'))
+  ok('主干实测：run 不是正整数，取不到', why(costsFile(three, { schema: 'main-mutation-costs/v1', run: 0, headSha: H, shards: 3 })).includes('run 不是正整数'))
+  ok('主干实测：headSha 不是 40 位十六进制，取不到', why(costsFile(three, { schema: 'main-mutation-costs/v1', run: 99, headSha: H.slice(1), shards: 3 })).includes('40 位十六进制'))
+  eq('主干实测：第一行没说分了几份、或不是正整数，取不到', [undefined, 0, 2.5, '3'].map(n => why(costsFile(three, { schema: 'main-mutation-costs/v1', run: 99, headSha: H, shards: n }))),
+    Array(4).fill('第一行没说那一跑分了几份（shards 不是正整数）'))
+  eq('主干实测：那一跑分的份数与这一跑不同（这一跑分 SHARD_COUNT 份），照样按那一跑的份数核、取到',
+    [(SHARD_COUNT as number) !== 2, why(costsFile([three[0], { ...three[1], rows: [...three[1].rows, ...three[2].rows] }], { schema: 'main-mutation-costs/v1', run: 99, headSha: H, shards: 2 }))], [true, '（取到了）'])
   ok('主干实测：少一份成本报告，取不到', why(costsFile(three.slice(0, 2))).includes('摘出 2 份成本报告，应为 3 份'))
   ok('主干实测：多一份成本报告，取不到', why(costsFile([...three, shardRep(row('T9', 'test', [[1, 1000]], [[1, 1000]]))])).includes('摘出 4 份成本报告，应为 3 份'))
   eq('主干实测：不是 summary 的那几段与别的行不算',
@@ -16042,9 +16048,9 @@ harness('变异分份的负载闸：每份多重、长了多少、接线对不�
   const swap = (from: string, to: string): string => { if (!wf.includes(from)) { missing.push(from); return '' } return wf.replace(from, to) }
   const faults = (text: string, script: string | undefined = check) => workflowWiringFaults(text, script)
   const says = (text: string, ...parts: string[]) => { const f = faults(text); return f.length === 1 && parts.every(p => f[0].includes(p)) }
-  ok('接线：钉死的样子按份数、worker 数与 chain 那一串填', pinned.includes('        shard: [1, 2, 3]') && pinned.includes('          MUTATE_SHARD: ${{ matrix.shard }}/3')
+  ok('接线：钉死的样子按份数、worker 数与 chain 那一串填', pinned.includes('        shard: [1, 2, 3, 4]') && pinned.includes('          MUTATE_SHARD: ${{ matrix.shard }}/4')
     && pinned.includes("          MUTATE_JOBS: '6'") && pinned.includes("      - run: bash scripts/check/cpu-time.sh 检查链 bash -c 'npm run a && npm run shard-load && npm run b'")
-    && pinned.includes('          path: output/mutation-launches/launches-${{ matrix.shard }}-of-3.json') && !pinned.some(l => l.includes('«')))
+    && pinned.includes('          path: output/mutation-launches/launches-${{ matrix.shard }}-of-4.json') && !pinned.some(l => l.includes('«')))
   eq('接线：与钉死的样子相同（夹着整行注释与空行），一处都不报', faults(wf), [])
   eq('接线：换行写成 CRLF，不报', faults(wf.replace(/\n/g, '\r\n')), [])
   ok('接线：行尾多了空白，红', says(swap('    needs: [chain, mutate]\n', '    needs: [chain, mutate]  \n'), 'needs: [chain, mutate]'))
@@ -30585,23 +30591,26 @@ function mainCostsToy(toy: Parameters<Parameters<typeof withToyRepo>[0]>[0]) {
   chmodSync(join(toy.dir, 'bin/curl'), 0o755)
   const sha = (c: string) => c.repeat(40)
   const job = (id: number, name: string, conclusion: string) => ({ id, name, conclusion })
-  const mutateJobs = (base: number, conclusions: string[]) => ({ jobs: [job(base, '检查链（变异以外各步）', 'success'),
-    ...conclusions.map((c, i) => job(base + 1 + i, `变异（第 ${i + 1}/3 份）`, c)), job(base + 9, 'check', 'success')] })
+  // 变异那几个 job 的名字照 check.yml：变异（第 k/n 份），n 是给的结论有几个；names 给了就用它当名字（造份数不齐、重名）
+  const mutateJobs = (base: number, conclusions: string[], names?: string[]) => ({ jobs: [job(base, '检查链（变异以外各步）', 'success'),
+    ...conclusions.map((c, i) => job(base + 1 + i, names?.[i] ?? `变异（第 ${i + 1}/${conclusions.length} 份）`, c)), job(base + 9, 'check', 'success')] })
   const mark = (id: number) => `2026-11-28T00:00:00.0000000Z MUTATION_COST_JSON {"kind":"summary","job":${id}}`
   // 四跑，新的在前：500 是这一跑自己；400 只有两份绿；300 三份都绿（要挑的）；200 也三份都绿（更旧，不该问到）。
-  // drop：那一份日志里没有成本报告；nul：那一份日志里成本报告前夹一个 NUL 字节（grep 会当成二进制文件）；gone：删掉的那几个答案文件（假 curl 答 404）；slow：那几问各要多少秒
-  const lay = (name: string, opts: { runs?: boolean; drop?: number; nul?: number; gone?: string[]; slow?: Record<string, number> } = {}) => {
+  // drop：那一份日志里没有成本报告；nul：那一份日志里成本报告前夹一个 NUL 字节（grep 会当成二进制文件）；gone：删掉的那几个答案文件（假 curl 答 404）；slow：那几问各要多少秒；
+  // runIds：运行记录里列哪几跑（默认上面四跑）；at400：400 那一跑换成这几个变异 job（[名字, 结论]），名字给 undefined 就照 check.yml 的样子起
+  const lay = (name: string, opts: { runs?: boolean; runIds?: number[]; at400?: [string | undefined, string][]; drop?: number; nul?: number; gone?: string[]; slow?: Record<string, number> } = {}) => {
     const dir = `gh-${name}`
-    if (opts.runs !== false) toy.write(`${dir}/runs.json`, JSON.stringify({ workflow_runs: [500, 400, 300, 200].map(id => ({ id, head_sha: sha(String(id / 100)) })) }))
-    toy.write(`${dir}/jobs-400.json`, JSON.stringify(mutateJobs(400, ['success', 'failure', 'success'])))
+    if (opts.runs !== false) toy.write(`${dir}/runs.json`, JSON.stringify({ workflow_runs: (opts.runIds ?? [500, 400, 300, 200]).map(id => ({ id, head_sha: sha(String(id / 100)) })) }))
+    const at400 = opts.at400 ?? [[undefined, 'success'], [undefined, 'failure'], [undefined, 'success']]
+    toy.write(`${dir}/jobs-400.json`, JSON.stringify(mutateJobs(400, at400.map(j => j[1]), at400.map((j, i) => j[0] ?? `变异（第 ${i + 1}/${at400.length} 份）`))))
     toy.write(`${dir}/jobs-300.json`, JSON.stringify(mutateJobs(300, ['success', 'success', 'success'])))
     toy.write(`${dir}/jobs-200.json`, JSON.stringify(mutateJobs(200, ['success', 'success', 'success'])))
-    for (const id of [301, 302, 303, 201, 202, 203]) toy.write(`${dir}/log-${id}.txt`, [id === opts.nul ? '别的\0一行' : '别的一行', id === opts.drop ? '没有那一行' : mark(id), 'MUTATION_LAUNCHES_JSON {}', ''].join('\n'))
+    for (const id of [401, 402, 403, 404, 301, 302, 303, 201, 202, 203]) toy.write(`${dir}/log-${id}.txt`, [id === opts.nul ? '别的\0一行' : '别的一行', id === opts.drop ? '没有那一行' : mark(id), 'MUTATION_LAUNCHES_JSON {}', ''].join('\n'))
     for (const f of opts.gone ?? []) rmSync(join(toy.dir, dir, f))
     for (const [f, sec] of Object.entries(opts.slow ?? {})) toy.write(`${dir}/slow-${f}`, `${sec}\n`)
     return join(toy.dir, dir)
   }
-  const run = (dir: string, args: string[] = ['out/main-costs.txt', '3'], extra: Record<string, string> = {}) => {
+  const run = (dir: string, args: string[] = ['out/main-costs.txt'], extra: Record<string, string> = {}) => {
     const r = cxSpawnSync('bash', [script, ...args], { cwd: toy.dir, encoding: 'utf8', timeout: 60_000,
       env: { ...fixtureEnv({}), PATH: `${join(toy.dir, 'bin')}:${process.env.PATH ?? ''}`, FAKE_GH_DIR: dir, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '500', GH_TOKEN: 'tok', GITHUB_API_URL: 'https://api.github.test', MAIN_COSTS_BUDGET: '', ...extra } })
     const out = (() => { try { return rf(join(toy.dir, 'out/main-costs.txt'), 'utf8') } catch { return '' } })()
@@ -30619,7 +30628,7 @@ await group('h-main-costs-entry', () => {
     const { sha, mark, lay, run, head } = mainCostsToy(toy)
     const good = run(lay('good'))
     eq('取数：跳过这一跑自己与只有两份绿的那一跑，挑最新一跑三份变异都绿的，第一行写它的编号与提交',
-      [good.status, head(good.out)], [0, { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3') }])
+      [good.status, head(good.out)], [0, { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3'), shards: 3 }])
     eq('取数：只摘带 MUTATION_COST_JSON 的那几行，三份各一行，照原样', good.out.split('\n').slice(1), [mark(301), mark(302), mark(303), ''])
     eq('取数：挑中之后不再问更旧的那一跑，这一跑自己的 job 也不问', [good.calls.some(c => c.includes('/runs/200/') || c.includes('/jobs/20')), good.calls.some(c => c.includes('/runs/500/'))], [false, false])
     ok('取数：只问主干上 push 触发、已经跑完的 check.yml', good.calls[0]?.includes('actions/workflows/check.yml/runs?branch=main&event=push&status=completed&per_page=20') === true)
@@ -30628,11 +30637,32 @@ await group('h-main-costs-entry', () => {
     ok('取数：说出取自哪一跑', good.stdout.includes('取自 run 300（提交 3333333）的 3 份变异'))
     const nul = run(lay('nul', { nul: 302 }))
     eq('取数：日志里夹着 NUL 字节也照文本摘，三份各一行', nul.out.split('\n').slice(1), [mark(301), mark(302), mark(303), ''])
-    const fewer = run(lay('fewer'), ['out/main-costs.txt', '4'])
-    eq('取数：哪一跑都凑不齐那么多份绿的，写取不到', [fewer.status, head(fewer.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑 4 份变异都绿' }])
+    const fewer = run(lay('fewer', { runIds: [500, 400] }))
+    eq('取数：哪一跑的各份变异都不齐或不全绿，写取不到', [fewer.status, head(fewer.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑各份变异齐了、都绿' }])
     const noRuns = run(lay('no-runs', { runs: false }))
     eq('取数：列不出主干的运行记录，写取不到', [noRuns.status, head(noRuns.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '列不出主干上的运行记录' }])
-    eq('取数：少了份数，以 2 退出、不写文件', [run(lay('usage'), ['out/main-costs.txt']).status, run(lay('usage2'), ['out/main-costs.txt', 'x']).out], [2, ''])
+    const extra = run(lay('usage2'), ['out/main-costs.txt', '3'])
+    eq('取数：少了输出文件、或多给一个参数（旧的份数），以 2 退出、不写文件', [run(lay('usage'), []).status, extra.status, extra.out], [2, 2, ''])
+  })
+})
+
+// 份数从挑中那一跑的 job 名字读（ADR-262）：单开一组，入口那一组的启动数乘条数不过线
+await group('h-main-costs-shards', () => {
+  harness('取主干上一跑变异实测的脚本：份数从那一跑的 job 名字读，变异 job 不是第 1/n 到第 n/n 份各一个、都绿的那一跑不挑')
+  withToyRepo(toy => {
+    const { sha, mark, lay, run, head } = mainCostsToy(toy)
+    // 份数从那一跑的 job 名字读，不跟这一跑要分几份比（ADR-262）：400 那一跑分四份、都绿，就挑它，第一行写 4 份
+    const S = 'success'
+    const four = run(lay('four', { at400: [[undefined, S], [undefined, S], [undefined, S], [undefined, S]] }))
+    eq('取数：份数从挑中那一跑的 job 名字读，分四份就摘四行、第一行写 4 份',
+      [four.status, head(four.out), four.out.split('\n').slice(1)], [0, { schema: 'main-mutation-costs/v1', run: 400, headSha: sha('4'), shards: 4 }, [mark(401), mark(402), mark(403), mark(404), '']])
+    const gap = run(lay('gap', { at400: [[undefined, S], [undefined, S], [undefined, S], ['变异（第 5/4 份）', S]] }))
+    const dup = run(lay('dup', { at400: [['变异（第 1/3 份）', S], ['变异（第 1/3 份）', S], ['变异（第 3/3 份）', S]] }))
+    // 个数对得上「第几份」、分母却说还有一份：三个 job 叫第 1/4、2/4、3/4 份，是四份里少列了一份
+    const short = run(lay('short', { at400: [['变异（第 1/4 份）', S], ['变异（第 2/4 份）', S], ['变异（第 3/4 份）', S]] }))
+    const at300 = { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3'), shards: 3 }
+    eq('取数：变异 job 不是第 1/n 到第 n/n 份各一个（缺一份、重名）的那一跑不挑，往旧的挑', [gap.status, head(gap.out), dup.status, head(dup.out)], [0, at300, 0, at300])
+    eq('取数：分母说的份数比 job 个数多（四份只列了三份）的那一跑不挑，往旧的挑', [short.status, head(short.out)], [0, at300])
   })
 })
 

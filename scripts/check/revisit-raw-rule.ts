@@ -373,7 +373,7 @@ export function readNeverRed(log: string): NeverRedRead {
   return { data: d as unknown as NeverRed }
 }
 
-/** 整跑那几份 job 的名字（`never-red.yml` 里 `不提前停的整跑（第 k/3 份）`）与结论 */
+/** 整跑那几份 job 的名字（`never-red.yml` 里 `不提前停的整跑（第 k/n 份）`）与结论 */
 export interface ApiJob {
   run_id: number // 字段不入断言：接口原样的字段；jobs 那一例核它与 --run-id 给的是同一跑
   name: string // 字段不入断言：接口原样的字段；jobs 那一例核形状，打行那一例按名字与结论挑红的份
