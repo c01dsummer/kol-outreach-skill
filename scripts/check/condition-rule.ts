@@ -75,10 +75,6 @@ export const CONDITIONS: readonly Condition[] = [
   { binds: 'ADR-69 第 20 行', kind: '欠条',
     pin: '7e71ac9548ca4913',
     name: 'PR #73 合入', probe: { judge: 'pr-merged', pr: 73 } },
-  // 原文：「本登记合入 main 后」，本登记就是 #255；若原意是等另一条改动，就是多报，越线时由人判
-  { binds: 'ADR-130 第 110 行', kind: '欠条',
-    pin: 'c07fd2c7187f6d33',
-    name: 'PR #255（本登记）合入', probe: { judge: 'pr-merged', pr: 255 } },
   // 原文：「还法：台账认得出已还、已重挂、收尾之后（ADR-151「台账不判哪张欠条已还」…）」
   { binds: 'ADR-236「还欠什么那一栏没有机器跟着改」', kind: '欠条', name: 'ADR-151「台账不判哪张欠条已还」已还',
     probe: { judge: 'ledger-status', waits: 'ADR-151「台账不判哪张欠条已还」', status: '已还' } },
