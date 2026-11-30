@@ -21187,13 +21187,14 @@ try {
   writeFileSync(control, `process.stderr.write(${JSON.stringify(beforeHttp)}); await fetch(${JSON.stringify(url)});\n`
     + `process.stderr.write(${JSON.stringify(afterHttp)}); await fetch(${JSON.stringify(url)});\n`)
   let runNumber = 0
-  const run = (entry: string, args: string[], cwd: string) => {
+  const run = (entry: string, args: string[], cwd: string, imports: string[] = []) => {
     const eventsFile = join(root, `events-${++runNumber}.ndjson`), attemptsFile = join(root, `attempts-${runNumber}.tsv`)
     const kidEnv: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: '', TIKHUB_API_KEY: 'fake-key-for-d13-default' }
     for (const key of Object.keys(kidEnv)) if (key.startsWith('FAKE_FETCH_')) delete kidEnv[key]
     Object.assign(kidEnv, { D13_ORDER_EVENTS: eventsFile, FAKE_FETCH_LEDGER: attemptsFile, FAKE_FETCH_NO_429: '1' })
     const result = spawnSync(process.execPath, ['--import', fixtureLoader(entry, kidEnv, cwd), '--import', fakeFetch,
-      '--import', pathToFileURL(observer).href, entry, ...args], { cwd, env: kidEnv, encoding: 'utf8', timeout: 30_000 })
+      '--import', pathToFileURL(observer).href, ...imports.flatMap(file => ['--import', pathToFileURL(file).href]), entry, ...args],
+      { cwd, env: kidEnv, encoding: 'utf8', timeout: 30_000 })
     const events: Event[] = existsSync(eventsFile) ? rf(eventsFile, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
     const attempts = existsSync(attemptsFile) ? rf(attemptsFile, 'utf8').split('\n').filter(Boolean) : []
     const http = events.filter(event => event.kind === 'http')
@@ -21247,12 +21248,13 @@ try {
     const output = join(cwd, 'output')
     return existsSync(output) ? readdirSync(output).map(name => join(output, name, 'task.json')).filter(file => existsSync(file)) : []
   }
-  const newTask = (name: string, config: object) => {
+  const newTask = (name: string, config: object, prepare?: (cwd: string) => void, imports: string[] = []) => {
     const cwd = join(root, name), file = join(cwd, 'config.json')
     mkdirSync(cwd)
+    prepare?.(cwd)
     const text = JSON.stringify(config, null, 2) + '\n'
     writeFileSync(file, text)
-    const result = run(collect, ['--config', file], cwd), observed = observeCollect(result), files = taskFiles(cwd)
+    const result = run(collect, ['--config', file], cwd, imports), observed = observeCollect(result), files = taskFiles(cwd)
     const task = files.length === 1 ? JSON.parse(rf(files[0], 'utf8')) : undefined
     return { ...result, observed, cwd, file, text, files, task }
   }
@@ -21347,7 +21349,59 @@ try {
     }
   }
   criterion('D13.w')
-  // v 还缺字段/列表、已有目标、评审正本/人工表等前置拒绝；不认领 D13.v 或 D13.u。
+
+  // D13.v 的其余前置拒绝：配置根上没有 budget_usd、也没给 --budget，按 D13.v 本该套 $2，但字段校验、任务列表、
+  // 目标 task.json 已存在（D13.d）、评审正本、人工表任一处拒绝时都以退出码 2 结束，不建（不改）task.json、不发 HTTP。
+  // 期待值只取 D13.v 原文与 D13.d；评审正本、人工表的文件名取自公开的 skill/references/output-format.md。
+  // 新建的任务目录名带当前时间（output/<product>-<年月日时分>），要事先放东西进去就把时钟钉在一刻（预加载只换 Date）。
+  const clock = join(root, 'fixed-clock.mjs')
+  writeFileSync(clock, `const D = Date; globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : ['2026-01-02T03:04:05.000Z'])) } static now() { return 1767323045000 } };`)
+  const fixedDir = (cwd: string, product: string) => join(cwd, 'output', `${product}-202601020304`)
+  // 断言名写成字面量：变异的 kills 按名字点它们
+  const seen = (r: ReturnType<typeof newTask>) => r.observed && r.connected
+  const noTaskNoHttp = (r: ReturnType<typeof newTask>, files: number) =>
+    isDeepStrictEqual([r.status, r.files.length, r.http.length, r.attempts.length], [2, files, 0, 0])
+  {
+    const r = newTask('缺预算字段不合规', { ...base, market: '' })
+    ok('观察失格：缺预算且 market 不合规：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
+  }
+  {
+    const r = newTask('缺预算任务列表为空', { ...base, tasks: [] })
+    ok('观察失格：缺预算且任务列表为空：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
+  }
+  {
+    const product = 'd13-v-exists', existing = '{"product":"d13-v-exists","note":"原有任务，不许改"}\n'
+    const r = newTask('缺预算目标已存在', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'task.json'), existing)
+    }, [clock])
+    ok('观察失格：缺预算且目标 task.json 已存在：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且目标 task.json 已存在：不套 $2，以退出码 2 拒绝，原 task.json 一个字节都不改、不发 HTTP',
+      noTaskNoHttp(r, 1) && rf(join(fixedDir(r.cwd, product), 'task.json'), 'utf8') === existing)
+  }
+  {
+    const product = 'd13-v-review'
+    const r = newTask('缺预算评审正本坏', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'agent-review.json'), '{这不是 JSON')
+    }, [clock])
+    ok('观察失格：缺预算且评审正本读不出：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
+  }
+  {
+    const product = 'd13-v-manual'
+    const r = newTask('缺预算人工表坏', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'manual-feedback.csv'), '这一行不是人工表的表头\n')
+    }, [clock])
+    ok('观察失格：缺预算且人工表读不出：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
+  }
+  // 缺预算按 $2 落盘两处（上面 fresh）、显式非法预算拒绝、只缺 product、续跑不借默认、不回写配置（上面几块），加这几处前置拒绝，
+  // 合起来是 D13.v 每一句。负片 M-D13-ad（默认额度改大）与 M-D13-aw、M-D13-ax、M-D13-ay（拒绝之前先写了或覆盖了 task.json）
+  criterion('D13.v')
 } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

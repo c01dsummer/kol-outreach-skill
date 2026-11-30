@@ -1123,6 +1123,11 @@ group('cost-input', [], () => {
       result.status === 3 && costViewMatches(summaryOf(result.stdout), { budget_usd: 0.003, cost_scope: 'task', cost_status: 'known' })
         && !/默认/.test(result.stderr) && fetchAttempts(log).length > 0,
       `${result.stdout}\n${result.stderr}`)
+    // D13.u 原文：建出的 task.json 根 budget_usd 为 --budget 所给金额的美元 JSON 数值，费用账总上限为该金额的整数微美元（0.003 → 3000）
+    const dir = onlyDir(cwd, 'smallbudget'), task = dir === undefined ? '' : fileText(join(cwd, dir, 'task.json'))
+    if (result.ok) named('新建任务给了 --budget 时 task.json 根 budget_usd 与费用账总上限都取该金额',
+      rootToken(task, 'budget_usd') === '0.003' && jsonFile(join(cwd, dir ?? '', 'task.json'))?.cost_ledger?.limit_micro_usd === 3000,
+      `目录 ${dir}，task.json 根 budget_usd=${rootToken(task, 'budget_usd')}，limit_micro_usd=${jsonFile(join(cwd, dir ?? '', 'task.json'))?.cost_ledger?.limit_micro_usd}`)
     criterion('D13.u')
   }
 
@@ -4274,6 +4279,148 @@ group('profile-402-stop', [], () => {
   // ①–⑧ 合起来是 D6.ab 的每一半：停与提示、零请求（含 IG 不降级）、profile_failed 只数 402 之前非 402 的失败、
   // 待补与续跑提示、402 之前补成的落盘、非 402 不停（④⑥）、达标与否都一样（①③）。负片 M-D6-bm、M-D6-bn
   criterion('D6.ab')
+})
+
+// ---- D6.aa：collect 的收尾标签与退出码，一种收尾一跑 ----
+// 期待值只出自 D6.aa 原文（docs/requirements.json），没有照实现打印的值抄：每种收尾的 `stopped`、退出码、
+// 有没有汇总 JSON。402 那一句的原文与 profile-402-stop 组同一处出处（skill/references/providers/tikhub.md 与 D6.ab）。
+// 夹具只用公开的触发方式：假 fetch 的关键词与环境变量（fake-fetch.ts 文件头）、缺 API key、
+// 公开契约 kol-test-observer/v1 的保存失败注入（skill/references/output-format.md 末节）、写坏的记忆文件。
+// profile 补全阶段的 402 那一路归 D6.ab（profile-402-stop 组）；收尾时评审文件有问题退 2、收尾保存评审正本或名单失败退 6
+// 由 review-cli-entry-collect-exit、review-cli-entry-collect-wrapup 两组判。三组都跑完了，D6.aa 由下面的 collect-wrap-up-claim 组认领。
+const collectWrapUpDone = { scenarios: false, reviewExit: false, reviewWrapup: false }
+group('collect-wrap-up-mapping', [], () => {
+  const root = join(tmp, 'collect-wrap-up-mapping')
+  const MSG_402 = 'TikHub 余额不足，请充值后重试'
+  const TT = (keyword: string) => ({ keyword, dimension: 'category', platform: 'tiktok' })
+  type Run = { cwd: string; status: number | null; stdout: string; stderr: string; sum: any; lines: string[]; taskDir?: string }
+  /** 起一次 collect：新建任务（`config`）或续跑（`resume` 给目录）；`prepare` 在起之前往当前目录里放东西 */
+  const collect = (name: string, label: string, want: number,
+    o: { config?: Record<string, unknown>; resume?: string; cwd?: string; prepare?: (cwd: string) => void; env?: NodeJS.ProcessEnv }): Run | undefined => {
+    const cwd = o.cwd ?? join(root, name)
+    mkdirSync(join(cwd, 'memory'), { recursive: true })
+    const log = join(cwd, `attempts-${name}.tsv`)
+    o.prepare?.(cwd)
+    let args: string[]
+    if (o.resume !== undefined) args = [S('collect.ts'), '--resume', o.resume]
+    else {
+      const cfg = join(cwd, 'config.json')
+      writeFileSync(cfg, JSON.stringify({ product: name, market: 'US', ...o.config }))
+      args = [S('collect.ts'), '--config', cfg]
+    }
+    const r = runBoth(label, args, cwd, { status: want, soft: [0, 1, 2, 3, 4, 5, 6, 7].filter(s => s !== want) }, costEnv(log, o.env ?? {}))
+    if (!r.ok) return undefined
+    let sum: any
+    try { sum = JSON.parse(r.stdout) } catch { sum = undefined }
+    const dir = onlyDir(cwd, name)
+    return { cwd, status: r.status, stdout: r.stdout, stderr: r.stderr, sum, lines: fetchAttempts(log),
+      ...(dir === undefined ? {} : { taskDir: join(cwd, dir) }) }
+  }
+  const how = (r: Run) => `退出码 ${r.status}、stdout ${JSON.stringify(r.stdout.slice(0, 160))}、账本 ${JSON.stringify(r.lines)}，stderr 末几行 ${stderrTail(r.stderr)}`
+  const isSummary = (r: Run, stopped: string) => r.sum !== undefined && r.sum.stopped === stopped
+  const noSummary = (r: Run) => r.stdout.trim() === ''
+  const badMemory = (cwd: string) => writeFileSync(join(cwd, 'memory', 'creators.json'), '{这不是 JSON')
+  const saveFault = (cwd: string) => writeFileSync(join(cwd, '.kol-save-fault.json'),
+    JSON.stringify({ schema: 'kol-save-fault/v1', point: 'SP-200', occurrence: 1 }))
+  const observed = (name: string) => ({ KOL_TEST_OBSERVER_EVENTS: join(root, name, 'observer-events.ndjson') })
+  const searches = (r: Run) => r.lines.filter(l => l.endsWith(`\t${TT_SEARCH}`)).length
+
+  // 关键词跑完：三个人凑不够 9999，搜索那页说没有下一页（`profile-halt`）—— done、退 0、有汇总
+  const done = collect('wrap-done', 'collect 关键词跑完', 0,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] } })
+  if (done !== undefined) named('collect 关键词跑完：stdout 出汇总 JSON，stopped 为 done，退出码 0',
+    done.status === 0 && isSummary(done, 'done') && searches(done) > 0, how(done))
+
+  // 分页记录表整张缺失（F9.e）：拿上一跑的任务，done 清空、offsets 删掉再续跑 —— 不发关键词搜索请求，照样 done、退 0，
+  // 汇总里 keywords_done 与 pending_keywords 照实说进度（关键词没记进 done，所以仍在待办里）
+  if (done !== undefined && done.taskDir === undefined) {
+    failed++; console.error(`  ✗ wrap-offsets 夹具${SELFCHECK_FIXTURE_MARK}：上一跑找不到唯一的任务目录，续跑这一种没法验`)
+  } else if (done?.taskDir !== undefined) {
+    const file = join(done.taskDir, 'task.json'), task = jsonFile(file)
+    if (task === undefined) { failed++; console.error(`  ✗ wrap-offsets 夹具${SELFCHECK_FIXTURE_MARK}：上一跑没留下可读的 task.json`) }
+    else {
+      delete task.offsets; task.done = []
+      writeFileSync(file, JSON.stringify(task))
+      const resumed = collect('wrap-offsets', 'collect 续跑没有分页记录表的任务', 0, { cwd: done.cwd, resume: done.taskDir })
+      if (resumed !== undefined) named('collect 续跑整张分页记录表缺失的任务：不发关键词搜索请求，照样 done、退出码 0，汇总的 keywords_done 与 pending_keywords 照实说进度',
+        resumed.status === 0 && isSummary(resumed, 'done') && searches(resumed) === 0
+          && resumed.sum.keywords_done === 0 && Array.isArray(resumed.sum.pending_keywords) && resumed.sum.pending_keywords.length === 1,
+        how(resumed))
+    }
+  }
+
+  // 达标：第一页三个人就够目标 1 人，搜索那页说还有下一页（`profile-halt-more`）—— target、退 4
+  const target = collect('wrap-target', 'collect 达标', 4,
+    { config: { target_count: 1, budget_usd: 1, tasks: [TT('profile-halt-more')] } })
+  if (target !== undefined) named('collect 达标：stdout 出汇总 JSON，stopped 为 target，退出码 4',
+    target.status === 4 && isSummary(target, 'target'), how(target))
+
+  // 预算 0：付不起第一个请求 —— budget、退 3，断点存下了
+  const budget = collect('wrap-budget', 'collect 预算不够付下一个请求', 3,
+    { config: { target_count: 9999, budget_usd: 0, tasks: [TT('profile-halt')] } })
+  if (budget !== undefined) named('collect 余额不足以支付下一请求：断点存下，stdout 出汇总 JSON，stopped 为 budget，退出码 3',
+    budget.status === 3 && isSummary(budget, 'budget') && budget.taskDir !== undefined
+      && jsonFile(join(budget.taskDir, 'task.json'))?.budget_usd === 0 && budget.lines.length === 0, how(budget))
+
+  // 搜索阶段 402：第一个关键词就 402，第二个关键词不再请求
+  const s402 = collect('wrap-402', 'collect 搜索阶段遇 402', 5,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('force-402-wrap'), TT('profile-halt')] } })
+  if (s402 !== undefined) named('collect 搜索阶段遇供应商余额不足（402）：汇总 stopped 为 error、error 为余额不足的提示，退出码 5，之后不再发任何请求',
+    s402.status === 5 && isSummary(s402, 'error') && s402.sum.error === MSG_402
+      && JSON.stringify(s402.lines) === JSON.stringify([`402\t${TT_SEARCH}`]), how(s402))
+
+  // 运行中才查出的费用输入问题：缺 API key，发第一个请求时才发现 —— error、退 2、有汇总
+  const nokey = collect('wrap-nokey', 'collect 缺 API key', 2,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] }, env: { TIKHUB_API_KEY: '' } })
+  if (nokey !== undefined) named('collect 运行中才查出缺 API key：stdout 出汇总 JSON，stopped 为 error，退出码 2',
+    nokey.status === 2 && isSummary(nokey, 'error') && nokey.lines.length === 0, how(nokey))
+
+  // 其余运行中出错：搜索请求没拿到 HTTP 状态就断了 —— error、退 1、有汇总
+  const lost = collect('wrap-lost', 'collect 搜索请求断在拿到状态之前', 1,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] },
+      env: { FAKE_FETCH_FAULT: 'no-http-status', FAKE_FETCH_FAULT_PATH: TT_SEARCH } })
+  if (lost !== undefined) named('collect 运行中其余出错（请求断在拿到 HTTP 状态之前）：stdout 出汇总 JSON，stopped 为 error，退出码 1',
+    lost.status === 1 && isSummary(lost, 'error') && lost.lines.length === 1, how(lost))
+
+  // 保存失败：第一次 HTTP 200 之后那次保存注入失败 —— 退 6、不出汇总
+  const save = collect('wrap-save', 'collect 运行中保存费用失败', 6,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] }, prepare: saveFault, env: observed('wrap-save') })
+  if (save !== undefined) named('collect 运行中保存失败：退出码 6，不出汇总 JSON',
+    save.status === 6 && noSummary(save) && save.lines.length === 1, how(save))
+
+  // 保存失败之后又读不出记忆：仍退 6
+  const saveMem = collect('wrap-save-mem', 'collect 保存失败且记忆读不出', 6,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] },
+      prepare: cwd => { saveFault(cwd); badMemory(cwd) }, env: observed('wrap-save-mem') })
+  if (saveMem !== undefined) named('collect 保存失败之后又读不出记忆：仍退出码 6，不出汇总 JSON',
+    saveMem.status === 6 && noSummary(saveMem), how(saveMem))
+
+  // 采集跑完、断点已存之后读不出记忆：退 7、不出汇总
+  const mem = collect('wrap-mem', 'collect 跑完后读不出记忆', 7,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] }, prepare: badMemory })
+  if (mem !== undefined) named('collect 采集结束、断点已存之后读不出记忆：退出码 7，不出汇总 JSON',
+    mem.status === 7 && noSummary(mem) && mem.taskDir !== undefined && existsSync(join(mem.taskDir, 'task.json')), how(mem))
+
+  // 402 之后本地收尾失败（读不出记忆）：按失败的那一种取值（7），不出汇总
+  const s402Mem = collect('wrap-402-mem', 'collect 搜索阶段 402 之后读不出记忆', 7,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('force-402-wrap')] }, prepare: badMemory })
+  if (s402Mem !== undefined) named('collect 402 之后本地收尾失败（读不出记忆）：按失败的那一种退出码 7，不出汇总 JSON',
+    s402Mem.status === 7 && noSummary(s402Mem), how(s402Mem))
+
+  // 开跑前查出的输入问题：任务列表是空的 —— 退 2、不出汇总、一个请求都不发
+  const input = collect('wrap-input', 'collect 开跑前查出任务列表不合规', 2,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [] } })
+  if (input !== undefined) named('collect 开跑前查出输入问题：退出码 2，不出汇总 JSON',
+    input.status === 2 && noSummary(input) && input.lines.length === 0, how(input))
+
+  // 其余意外异常：测试观察记录文件开不了（目录不在）—— 退 1、不出汇总
+  const odd = collect('wrap-odd', 'collect 遇到意料之外的异常', 1,
+    { config: { target_count: 9999, budget_usd: 1, tasks: [TT('profile-halt')] },
+      env: { KOL_TEST_OBSERVER_EVENTS: join(root, 'wrap-odd', '没有这个目录', 'events.ndjson') } })
+  if (odd !== undefined) named('collect 遇到其余意外异常：退出码 1，不出汇总 JSON',
+    odd.status === 1 && noSummary(odd), how(odd))
+
+  collectWrapUpDone.scenarios = true
 })
 
 // ---- D6.j：上一版留下的目录，两张表缺着就一直缺着 ----
@@ -11839,6 +11986,7 @@ group('review-cli-entry-collect-exit', ['review-cli-entry-positive'], () => {
     jsonFile(stop.task)?.requests === 0 && fetchAttempts(stop.log).length === 0 && fileText(stop.armed).includes('armed') && positive,
     '预算状态被输入或保存错误掩盖、或请求提前发出')
   reviewCliEntryCompleted.exit = true
+  collectWrapUpDone.reviewExit = true
 })
 
 // 402 收尾修复第 2 项：收尾那一路（冻结候选、投影、保存评审正本、写名单）抛出时不出汇总，退出码按评审输入 2、
@@ -11883,6 +12031,8 @@ group('review-cli-entry-collect-wrapup', ['review-cli-entry-positive'], () => {
     ls!.ok && fileText(join(list.taskDir, agentName)) !== listAgent &&
     fileText(join(list.taskDir, agentName)).includes('tiktok:wrapup_new') &&
     fileText(join(list.taskDir, 'creators.json')) === listList, '失败不在写名单那一步')
+
+  collectWrapUpDone.reviewWrapup = true
 })
 
 group('review-cli-entry-render', [], () => {
@@ -12068,6 +12218,12 @@ named('CLI render 阳性合法关联字段按账号契约规范化', rr.ok && by
 group('review-cli-entry', ['review-cli-entry-positive', 'review-cli-entry-reject', 'review-cli-entry-collect',
   'review-cli-entry-enrich', 'review-cli-entry-collect-exit', 'review-cli-entry-render'], () => {
   if (Object.values(reviewCliEntryCompleted).every(Boolean)) criterion('U9.j')
+})
+
+// D6.aa 整条映射：一种收尾一跑的那组，加上收尾时评审文件有问题（退 2）、收尾保存评审正本或名单失败（退 6）那两组，
+// 都跑完才认领（ADR-259）。负片 by: selfcheck 的 M-D6-bo 起那几条点着这三组里的具名断言
+group('collect-wrap-up-claim', ['collect-wrap-up-mapping', 'review-cli-entry-collect-exit', 'review-cli-entry-collect-wrapup'], () => {
+  if (Object.values(collectWrapUpDone).every(Boolean)) criterion('D6.aa')
 })
 
 group('render-raw-memory', [], () => {
@@ -13307,7 +13463,7 @@ group('independent-blackbox-tests', [], () => {
   if (settled(D13U)) criterion('D13.u')
   const unsettled = ([['D6.aa', D6Y], ['D13.v', D13V], ['D13.u', D13U]] as const).filter(([, ids]) => !settled(ids))
     .map(([id, ids]) => `${id}（${ids.filter(c => !settled([c])).length}/${ids.length} 例没有全数判过）`)
-  if (unsettled.length) console.log(`  · 这一跑认领不下：${unsettled.join('、')} —— 没认领的照旧是缺口，不在这里补`)
+  if (unsettled.length) console.log(`  · 本组这一跑认领不下：${unsettled.join('、')} —— 这三条另有自检组 collect-wrap-up-claim、cost-input 与需求测试 d13-default-budget-entry 认领，这里只是独立测试包这一路没认上`)
 })
 
 // 拆不拆、拆几个是判定（`shardJobs`）：只有完整、非变异的整跑才拆；`SELFCHECK_JOBS=1` 照旧单进程。
