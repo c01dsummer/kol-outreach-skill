@@ -77,3 +77,43 @@ export function attributionFault(
   const entries = orphanAttributions(attributed, known)
   return entries.length ? { kind: 'orphan', entries } : undefined
 }
+
+/**
+ * 豁免的范围写的是不是**整条判据**：`整条` 本身，或 `整条（…）` 后面带一句说明。
+ * 别的写法（「只在……时」「……那一半」）都是只豁免判据的一部分。
+ *
+ * 认的是一个写法约定，不是猜意思：变异目录开头的说明写着这个约定，范围栏照它写（ADR-261）。
+ * 不照约定写的（半角括号、「整条」后面带空格或冒号）一律算只豁免一部分、放行不报 —— 已知的口子，记在 ADR-261。
+ */
+export const wholeScope = (scope: string): boolean => scope === '整条' || scope.startsWith('整条（')
+
+/** 一条整条豁免撞上的负片：哪条判据，名下哪几条变异（照目录里的先后） */
+export interface ExemptionClash {
+  req: string
+  ids: string[]
+}
+
+/**
+ * 整条豁免了、名下又有负片的判据，`{ req, ids }`（`ids` 是那条判据名下的变异编号，照目录里的先后）；没有返回空数组。
+ *
+ * 两句话不能都真：豁免说「这条判据整条没有机器能认领的判定」，负片说「改坏这条判据，有一条断言会红」。
+ * 留着不拦，审计报告里这一条同时印成「部分豁免」与「有负片守着」，读的人分不出哪句是真的（ADR-261）。
+ *
+ * 只拦整条豁免的：变异只记到判据为止、不带范围，豁免只豁免判据的一部分时，名下有负片可能守的是另一半 ——
+ * 按判据号一相交就拦，会逼人删掉这一半唯一的缓解记录（#88 照这个坏法造过一次又撤掉）。
+ * 没写范围的豁免不算整条（`scope` 不是字符串就不认）。记在需求号名下的变异（比如 `P3`）不算记在它下面某条判据名下：
+ * 变异没说它守的是哪一条判据。
+ */
+export function exemptionClashes(
+  exemptions: readonly { req: string; scope?: unknown }[],
+  muts: readonly { id: string; req: string }[],
+): ExemptionClash[] {
+  return exemptions.flatMap((e): ExemptionClash[] => {
+    if (typeof e.scope !== 'string' || !wholeScope(e.scope)) return []
+    const ids = muts.filter(m => m.req === e.req).map(m => m.id)
+    if (ids.length === 0) return []
+    // 两项都写成「名: 值」、不用简写：字段断言闸门要认得出变异改的是哪一项（ADR-198）
+    const clash: ExemptionClash = { req: e.req, ids: ids }
+    return [clash]
+  })
+}
