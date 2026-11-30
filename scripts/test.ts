@@ -322,6 +322,7 @@ const GROUPS: readonly Group[] = [
   { id: 'd12-ledger', needs: [] },
   { id: 'p3-budget-token', needs: [] },
   { id: 'd13-default-budget-entry', needs: [] },
+  { id: 'd13-prereject-entry', needs: [] },
   { id: 'd14-cost-persistence', needs: [] },
   { id: 'd14-exit-codes', needs: [] },
   { id: 'p4-render-recheck', needs: [] },
@@ -21359,7 +21360,91 @@ try {
     }
   }
   criterion('D13.w')
-  // v 还缺字段/列表、已有目标、评审正本/人工表等前置拒绝；不认领 D13.v 或 D13.u。
+
+  // 缺预算按 $2 落盘两处（上面 fresh）、显式非法预算拒绝、只缺 product、续跑不借默认、不回写配置（上面几块），
+  // 加紧跟着的 d13-prereject-entry 组那五处前置拒绝，合起来是 D13.v 每一句（完整跑两组都跑；只选这一组时不认领全量审计）。
+  // 负片 M-D13-ad（默认额度改大）；前置拒绝那几处的负片点名在下一组
+  criterion('D13.v')
+} finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+await group('d13-prereject-entry', () => {
+suite('D13', '新建任务缺预算、前置检查拒绝时不建任务')
+// D13.v 的其余前置拒绝：配置根上没有 budget_usd、也没给 --budget，按 D13.v 本该套 $2，但字段校验、任务列表、
+// 目标 task.json 已存在（D13.d）、评审正本、人工表任一处拒绝时都以退出码 2 结束，不建（不改）task.json、不发 HTTP。
+// 一例只坏一处：几处同时坏时，拿掉其中一处的拒绝，另一处照样拒，那一例测不出来。
+// 期待值只取 D13.v 原文与 D13.d；评审正本、人工表的文件名取自公开的 skill/references/output-format.md。
+// 与上一组分开：放在一起时那一组「启动次数 × 变异条数」超过启动数闸门的线。
+const root = mkdtempSync(join(tmpdir(), 'kol-d13-prereject-'))
+try {
+  const collect = fileURLToPath(new URL('./collect.ts', import.meta.url))
+  const fakeFetch = new URL('./check/fake-fetch.ts', import.meta.url).href
+  // 新建的任务目录名带当前时间（output/<product>-<年月日时分>），要事先放东西进去就把时钟钉在一刻（预加载只换 Date）
+  const clock = join(root, 'fixed-clock.mjs')
+  writeFileSync(clock, `const D = Date; globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : ['2026-01-02T03:04:05.000Z'])) } static now() { return 1767323045000 } };`)
+  const fixedDir = (cwd: string, product: string) => join(cwd, 'output', `${product}-202601020304`)
+  const base = { product: 'd13-prereject', market: 'US', target_count: 1,
+    tasks: [{ keyword: 'local', dimension: 'category', platform: 'tiktok' }] }
+  const taskFiles = (cwd: string) => {
+    const output = join(cwd, 'output')
+    return existsSync(output) ? readdirSync(output).map(name => join(output, name, 'task.json')).filter(file => existsSync(file)) : []
+  }
+  const newTask = (name: string, config: object, prepare?: (cwd: string) => void) => {
+    const cwd = join(root, name), file = join(cwd, 'config.json'), ledger = join(root, `${name}.tsv`)
+    mkdirSync(cwd)
+    prepare?.(cwd)
+    writeFileSync(file, JSON.stringify(config, null, 2) + '\n')
+    const kidEnv: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: '', TIKHUB_API_KEY: 'fake-key-for-d13-prereject' }
+    for (const key of Object.keys(kidEnv)) if (key.startsWith('FAKE_FETCH_')) delete kidEnv[key]
+    Object.assign(kidEnv, { FAKE_FETCH_LEDGER: ledger, FAKE_FETCH_NO_429: '1' })
+    const result = spawnSync(process.execPath, ['--import', fixtureLoader(collect, kidEnv, cwd), '--import', fakeFetch,
+      '--import', pathToFileURL(clock).href, collect, '--config', file], { cwd, env: kidEnv, encoding: 'utf8', timeout: 30_000 })
+    eq(`观察失格：${name}：collect 子进程 spawnSync 没有返回 error`, result.error, undefined)
+    // 被信号打断（超时 SIGKILL 等）时下面的产品断言会跳过，这里先单独记一次失败，不让这一例空着过
+    ok(`观察失格：${name}：collect 自己退出（没被信号打断、有退出码）`, result.signal === null && result.status !== null)
+    const attempts = existsSync(ledger) ? rf(ledger, 'utf8').split('\n').filter(Boolean) : []
+    return { ...result, cwd, files: taskFiles(cwd), attempts, ran: result.error === undefined && result.signal === null && result.status !== null }
+  }
+  const rejected = (r: ReturnType<typeof newTask>, files: number) =>
+    isDeepStrictEqual([r.status, r.files.length, r.attempts.length], [2, files, 0])
+  const how = (r: ReturnType<typeof newTask>) => console.log(`     ${JSON.stringify({ status: r.status, files: r.files.length, attempts: r.attempts.length, stderr: r.stderr?.slice(-400) })}`)
+  // 断言名写成字面量：变异的 kills 按名字点它们
+  {
+    const r = newTask('只坏market', { ...base, market: '' })
+    if (r.ran) { ok('缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
+  {
+    const r = newTask('只坏任务列表', { ...base, tasks: [] })
+    if (r.ran) { ok('缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
+  {
+    const product = 'd13-v-exists', existing = '{"product":"d13-v-exists","note":"原有任务，不许改"}\n'
+    const r = newTask('目标已存在', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'task.json'), existing)
+    })
+    if (r.ran) {
+      const kept = rejected(r, 1) && rf(join(fixedDir(r.cwd, product), 'task.json'), 'utf8') === existing
+      ok('缺预算且目标 task.json 已存在：不套 $2，以退出码 2 拒绝，原 task.json 一个字节都不改、不发 HTTP', kept)
+      if (!kept) how(r)
+    }
+  }
+  {
+    const product = 'd13-v-review'
+    const r = newTask('只坏评审正本', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'agent-review.json'), '{这不是 JSON')
+    })
+    if (r.ran) { ok('缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
+  {
+    const product = 'd13-v-manual'
+    const r = newTask('只坏人工表', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'manual-feedback.csv'), '这一行不是人工表的表头\n')
+    })
+    if (r.ran) { ok('缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
 } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

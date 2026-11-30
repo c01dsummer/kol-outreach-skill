@@ -71,16 +71,6 @@ export interface Condition {
  * 参数填错（PR 号写错）检查链拦不住，只能靠评审对着原文看 —— 每行后面写着原文怎么说的。
  */
 export const CONDITIONS: readonly Condition[] = [
-  // 原文写的是「独立测试包」那条分支合入（记录里写着分支名）；那条分支开的 PR 是 #425，合入时压成一个提交，标题末尾「 (#425)」
-  { binds: 'ADR-183 第 118 行', kind: '欠条',
-    pin: 'fdd46bca636fcb0f',
-    name: '独立测试包那条分支（PR #425）合入', probe: { judge: 'pr-merged', pr: 425 } },
-  { binds: 'ADR-184 第 193 行', kind: '欠条',
-    pin: '61e383f66e434dfd',
-    name: '独立测试包那条分支（PR #425）合入', probe: { judge: 'pr-merged', pr: 425 } },
-  { binds: 'ADR-184 第 272 行', kind: '欠条',
-    pin: '38d4411f83b5cc85',
-    name: '独立测试包那条分支（PR #425）合入', probe: { judge: 'pr-merged', pr: 425 } },
   // 原文：「还法：台账认得出已还、已重挂、收尾之后（ADR-151「台账不判哪张欠条已还」…）」
   { binds: 'ADR-236「还欠什么那一栏没有机器跟着改」', kind: '欠条', name: 'ADR-151「台账不判哪张欠条已还」已还',
     probe: { judge: 'ledger-status', waits: 'ADR-151「台账不判哪张欠条已还」', status: '已还' } },
