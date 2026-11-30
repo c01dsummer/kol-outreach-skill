@@ -1,8 +1,8 @@
 /**
  * 变异负载闸门（ADR-203）—— 新增的变异不让 CI 悄悄变慢。纯判定：不起进程、不读文件，量由入口数好交进来。
  *
- * CI 上变异一步分成三份并行跑（ADR-197、ADR-200），整跑要等最重的那一份。会让它变慢的有三种涨法，各守一道：
- * - **三份不均**：同一种配置的变异必须在同一份里（那种配置的基线只跑一次），某种配置越长越大，那一份就越拖越慢；
+ * CI 上变异一步分成几份并行跑（ADR-197、ADR-200；份数见 `SHARD_COUNT`），整跑要等最重的那一份。会让它变慢的有三种涨法，各守一道：
+ * - **各份不均**：同一种配置的变异必须在同一份里（那种配置的基线只跑一次），某种配置越长越大，那一份就越拖越慢；
  * - **一次涨一大截**：一个 PR 加了一大批变异；
  * - **一次涨一点、涨了很多次**：每次都不显眼，十月和十一月那两轮变慢都是这么涨上去的 ——
  *   跟上一次比永远「差不多」，所以第三道不跟谁比，看的是最重的那一份离上限还有多远。
@@ -22,8 +22,11 @@
  * 读不到就红：主干上算不出、PR 基线的清单读不出来、PR 上取不到主干上一跑的实测，都不当成「没涨」。
  */
 
-/** CI 上变异一步分几份。`.github/workflows/check.yml` 里写死的几处与它对不对得上由 `workflowWiringFaults` 核（ADR-203 第八节） */
-export const SHARD_COUNT = 3
+/**
+ * CI 上变异一步分几份。`.github/workflows/check.yml` 里写死的几处与它对不对得上由 `workflowWiringFaults` 核（ADR-203 第八节）。
+ * 2026-11-30 由 3 改 4（ADR-262）：最重一份预计约 14.8 分钟、过了 14 分钟那条线，需求所有者选加一台 runner；那条线不动
+ */
+export const SHARD_COUNT = 4
 /** CI 上每一份变异派几个 worker（ADR-200：4 核的 runner 上派 6 个）。与 `check.yml` 对得上由 `workflowWiringFaults` 核 */
 export const CI_MUTATE_JOBS = 6
 
@@ -167,7 +170,7 @@ export type MainCosts =
 /**
  * 认 `scripts/check/main-costs.sh` 写的那份文件，算成秒数（ADR-254）。第一行是说明取自哪一跑（或取不到、为什么）的一行 JSON，
  * 后面每行是从那几份变异日志里摘出的、带 `MUTATION_COST_JSON ` 的行。只收 `kind` 为 summary 的那几段，要：
- * 恰好 `SHARD_COUNT` 份（每份变异一份）；每份的 `identity.headSha` 都是第一行说的那个提交、`identity.state` 是 succeeded、成本观测齐（`costsWhole`：`complete` 为 true，或只缺整跑那几行的正常基线）；
+ * 恰好第一行 `shards` 说的那么多份（那一跑每份变异一份；那一跑分几份从它的 job 名字读，不必与这一跑的 `SHARD_COUNT` 相同 —— 每种配置几秒与分几份无关，ADR-262）；每份的 `identity.headSha` 都是第一行说的那个提交、`identity.state` 是 succeeded、成本观测齐（`costsWhole`：`complete` 为 true，或只缺整跑那几行的正常基线）；
  * 同一种带子集的配置只出现在一份里（份与份不重叠 —— 同一份日志摘了两遍、或几跑混在一起，就会重叠；整跑的各自成摞、本来就散在几份里，不算）。
  * 都对上了交给 `weightsFromReports` 算；算出来每种配置的秒数全是 0（计时坏了）也算取不到。
  * 哪一样对不上都交回 `unavailable` 与为什么，不拿一份残缺的数顶上。
@@ -181,6 +184,8 @@ export function mainCostWeights(text: string): MainCosts {
   const { run, headSha } = head
   if (typeof run !== 'number' || !Number.isSafeInteger(run) || run <= 0) return { unavailable: '第一行没说取自哪一跑（run 不是正整数）' }
   if (typeof headSha !== 'string' || !/^[0-9a-f]{40}$/.test(headSha)) return { unavailable: '第一行没说取自哪个提交（headSha 不是 40 位十六进制）' }
+  const { shards } = head
+  if (typeof shards !== 'number' || !Number.isSafeInteger(shards) || shards <= 0) return { unavailable: '第一行没说那一跑分了几份（shards 不是正整数）' }
   const reports: Record<string, unknown>[] = []
   for (const [i, line] of rest.entries()) {
     const at = line.indexOf(COST_MARK)
@@ -191,7 +196,7 @@ export function mainCostWeights(text: string): MainCosts {
     if (!isObject(seg.report)) return { unavailable: `第 ${i + 2} 行的成本报告没有 report` }
     reports.push(seg.report)
   }
-  if (reports.length !== SHARD_COUNT) return { unavailable: `run ${run} 摘出 ${reports.length} 份成本报告，应为 ${SHARD_COUNT} 份` }
+  if (reports.length !== shards) return { unavailable: `run ${run} 摘出 ${reports.length} 份成本报告，应为 ${shards} 份` }
   const seen = new Set<string>()
   for (const [i, r] of reports.entries()) {
     const id = isObject(r.identity) ? r.identity : {}
@@ -254,7 +259,7 @@ const WORKFLOW_PIN: readonly string[] = [
   "      - name: 摘主干上一跑各份变异的成本报告",
   "        env:",
   "          GH_TOKEN: ${{ github.token }}",
-  "        run: bash scripts/check/main-costs.sh output/main-costs/main-costs.txt «N»",
+  "        run: bash scripts/check/main-costs.sh output/main-costs/main-costs.txt",
   "      - uses: actions/upload-artifact@v4",
   "        with:",
   "          name: main-mutation-costs",
@@ -559,7 +564,7 @@ export function shardLoadGate(input: ShardLoadInput): ShardLoadGate {
     + `预计约 ${minutes(heaviest)} 分钟（线 ${CEILING_MINUTES} 分钟）；总 ${Math.round(total)} 秒，${delta}`
     + (onTrunk ? ' —— 主干上只报数' : ''))
   const findings: string[] = []
-  if (over > BALANCE_LIMIT) findings.push(`✗ 三份不均：最重一份 ${Math.round(heaviest)} 秒，比平均 ${Math.round(mean)} 秒高 ${pct(over)}，过了 ${pct(BALANCE_LIMIT)} 那条线 —— `
+  if (over > BALANCE_LIMIT) findings.push(`✗ 各份不均：最重一份 ${Math.round(heaviest)} 秒，比平均 ${Math.round(mean)} 秒高 ${pct(over)}，过了 ${pct(BALANCE_LIMIT)} 那条线 —— `
     + '多半是某一种配置的变异太多、一摞压在一份里；把那组用例拆成两组、或删掉重复的变异。不设豁免')
   if (heaviest > CEILING_SECONDS) findings.push(`✗ 最重一份太重：${Math.round(heaviest)} 秒，预计约 ${minutes(heaviest)} 分钟，过了 ${CEILING_MINUTES} 分钟（${CEILING_SECONDS} 秒）那条线 —— `
     + '变异总量涨到头了：删掉重复的变异，或由需求所有者决定加一台 runner（改份数）。不设豁免')
