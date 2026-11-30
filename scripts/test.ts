@@ -90,7 +90,7 @@ import {
   validateRegistry,
   type Evidence, type Req, type TensionEvidence,
 } from './check/spec-rule.js'
-import { HARNESS, attributionFault, duplicateIds, orphanAttributions } from './check/attribution-rule.js'
+import { HARNESS, attributionFault, duplicateIds, exemptionClashes, orphanAttributions, wholeScope } from './check/attribution-rule.js'
 import { orderBindingFaults, type OrderFault, type OrderMutation } from './check/order-rule.js'
 import { skillFaults, type IndexEntry, type SkillDoc, type SkillFault, type SkillFaultKind, type SkillInput } from './check/skill-rule.js'
 import { briefSheet, declarationFindings, entryScripts, entrySheet, insideRoot, requirementSheet } from './check/admission-rule.js'
@@ -201,7 +201,7 @@ import {
   readdirSync, chmodSync, statSync, symlinkSync, lstatSync, utimesSync, cpSync, realpathSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   AccountAssessment, AudienceRiskAssessment, CollaborationQuote, Creator, DiscoverySource, EnrichmentState, MetricSource, NormalizedPublicPost, RecentPost, SearchTask, TaskState,
 } from './lib/types.js'
@@ -278,6 +278,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-launch-entry', needs: [] },
   { id: 'h-iou-gate', needs: [] },
   { id: 'h-iou-gate-entry', needs: [] },
+  { id: 'h-mutate-git-errors', needs: [] },
   { id: 'h-launch-preload', needs: [] },
   { id: 'h-launch-preload-edge', needs: [] },
   { id: 'h-prebuilt', needs: [] },
@@ -321,6 +322,7 @@ const GROUPS: readonly Group[] = [
   { id: 'd12-ledger', needs: [] },
   { id: 'p3-budget-token', needs: [] },
   { id: 'd13-default-budget-entry', needs: [] },
+  { id: 'd13-prereject-entry', needs: [] },
   { id: 'd14-cost-persistence', needs: [] },
   { id: 'd14-exit-codes', needs: [] },
   { id: 'p4-render-recheck', needs: [] },
@@ -386,6 +388,8 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-rule', needs: [] },
   { id: 'h-observer-preload', needs: [] },
   { id: 'h-observer-run', needs: [] },
+  { id: 'h-observer-spawn-cert', needs: [] },
+  { id: 'h-observer-spawn-run', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
   { id: 'h-blackbox-many-task-files', needs: [] },
@@ -6465,6 +6469,25 @@ harness('需求登记表的完整性判定')
   // 显式豁免也走记错名下这一关，但不参与编号唯一 —— 两份名单不是同一份
   eq('豁免记错名下也抓得到', attributionFault(
     [{ id: 'M-a' }], [{ id: '豁免 H4', req: 'H4' }], known)?.kind, 'orphan')
+
+  // 整条豁免了、名下又有负片：两句话不能都真（ADR-261）。只拦范围写成整条的 ——
+  // 只豁免一部分时，名下的负片可能守的是另一半，按判据号一相交就拦会逼人删掉这一半唯一的缓解记录
+  eq('范围写法：「整条」本身算整条', wholeScope('整条'), true)
+  eq('范围写法：「整条（说明）」算整条', wholeScope('整条（预算账的适用范围）'), true)
+  eq('范围写法：只写一部分的不算整条', wholeScope('「任何位置」这个全称'), false)
+  eq('范围写法：「整条」后面不是全角括号的不算整条', wholeScope('整条里机器标不出的那几样'), false)
+  eq('范围写法：「整条」不在开头的不算整条', [wholeScope('不是整条'), wholeScope('只豁免一半，不是整条（见上）')], [false, false])
+  const clashMuts = [{ id: 'M-a', req: 'P4.a' }, { id: 'M-b', req: 'P4.b' }, { id: 'M-c', req: 'P4.a' }, { id: 'M-d', req: 'P4' }]
+  eq('整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后',
+    exemptionClashes([{ req: 'P4.a', scope: '整条（说明）' }], clashMuts), [{ req: 'P4.a', ids: ['M-a', 'M-c'] }])
+  eq('只豁免一部分、名下有负片 —— 放行', exemptionClashes([{ req: 'P4.a', scope: '只在额度用完时' }], clashMuts), [])
+  eq('整条豁免、名下没有变异 —— 放行', exemptionClashes([{ req: 'P4.e', scope: '整条' }], clashMuts), [])
+  eq('整条豁免了判据、变异只记在它的需求名下 —— 放行，变异没说它守的是哪一条判据',
+    exemptionClashes([{ req: 'P4.e', scope: '整条' }], [{ id: 'M-d', req: 'P4' }]), [])
+  eq('没写范围的豁免不算整条 —— 放行', exemptionClashes([{ req: 'P4.a' }], clashMuts), [])
+  eq('几条豁免各自判，抓到的按豁免的先后列',
+    exemptionClashes([{ req: 'P4.b', scope: '整条' }, { req: 'P4.e', scope: '整条' }, { req: 'P4.a', scope: '整条' }], clashMuts),
+    [{ req: 'P4.b', ids: ['M-b'] }, { req: 'P4.a', ids: ['M-a', 'M-c'] }])
 
   // 反向：决策记录提到的编号必须真实存在 —— 「编号不回收复用」查得了的那一半
   const doc = '## ADR-07 标题\n\n- 冲击的需求：D1 · D9\n'
@@ -13976,6 +13999,44 @@ await group('h-iou-gate-entry', () => {
   })
 })
 
+// ADR-221「变异派工问 git 的出错分支没有变异」：变异一步问 git 答不上来时照规矩停下、说出是哪一步。
+// 在玩具仓库里真起变异入口，PATH 前面放一个假 git：碰到指定的那一问就以 128 退出，其余交给真 git。两处都在派任何验证者之前退出，
+// 所以只起变异入口自己、不起验证者，也没有见齐就停或派工的时序（与 ADR-70「见齐就停与派工硬来那两刀没有负片」那种夹具不同）
+await group('h-mutate-git-errors', () => {
+  harness('变异一步问 git 出错：派工前问不出要带哪些文件以 1 退出、说是哪一问；维护基线问不出来照「没有共同祖先」停下（在玩具仓库里真起，假 git 只拒一问）')
+  const entry = join(process.cwd(), 'scripts/check/mutate.ts')
+  withToyRepo((toy, more) => {
+    const q = "'"
+    toy.write('docs/requirements.json', JSON.stringify({ requirements: [{ id: 'X1', accept: [{ id: 'X1.a' }] }] }))
+    toy.write('docs/ARCHITECTURE.md', '<!-- BEGIN:ORDER -->\n| 位置 | 守它的变异 |\n|---|---|\n<!-- END:ORDER -->\n')
+    toy.write('scripts/check/a.ts', "export const v = 'keep'\nexport const w = 'hold'\n")
+    toy.write('scripts/test.ts', [`import { v, w } from ${q}./check/a.js${q}`,
+      `if (v !== ${q}keep${q} || w !== ${q}hold${q}) { console.log(${q}\\n1 个失败\\n${q}); process.exitCode = 1 }`].join('\n') + '\n')
+    // 两条变异：只有一条时派不出两个 worker、走串行那一路，问不到要带哪些文件
+    const mut = (id: string, find: string, replace: string) => ({ id, req: 'X1.a', why: '把那个值改掉，测试该红', file: 'scripts/check/a.ts', find, replace })
+    toy.write('scripts/check/mutations.json', JSON.stringify({ mutations: [mut('M-J-a', 'keep', 'gone'), mut('M-J-b', 'hold', 'lost')], exemptions: [] }))
+    toy.git('init', '-q', '-b', 'main')
+    toy.git('add', '--', 'scripts', 'docs'); toy.git('commit', '-qm', 'base'); toy.git('commit', '-q', '--allow-empty', '-m', 'head')
+    const base = toy.git('rev-parse', 'HEAD^1')
+    const bin = more('bin')
+    const realGit = cxSpawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+    const run = (refuse: string, extra: Record<string, string>) => {
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "${refuse}" ] && { echo "假 git 不答 $a" >&2; exit 128; }; done\nexec "${realGit}" "$@"\n`)
+      chmodSync(join(bin, 'git'), 0o755)
+      const env: NodeJS.ProcessEnv = { ...fixtureEnv({}), PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`, SIZE_PR_BASE: '' }
+      for (const k of Object.keys(env)) if (k.startsWith('MUTATE_') || k.startsWith('GITHUB_')) delete env[k]
+      return cxSpawnSync(...tsxCommand([entry, '--jobs=2']), { cwd: toy.dir, encoding: 'utf8', timeout: 120_000, env: { ...env, ...extra } })
+    }
+    const copy = run('--show-prefix', { MUTATE_BASE_SHA: base })
+    eq('派工前问 git 要带哪些文件、git 答不上来：以 1 退出，说是哪一问、git 的原话，没建隔离目录也没施加变异',
+      [copy.status, /没法问 git 哪些文件要带进 worker 的副本（git rev-parse --show-prefix）—— 假 git 不答 --show-prefix；没有建任何隔离目录，也没施加任何变异/.test(copy.stderr ?? '')],
+      [1, true])
+    const trunk = run('merge-base', {})
+    eq('维护基线要问主干与当前提交的共同祖先、git 答不上来：当成没有共同祖先、以 1 退出，不当成答了个空',
+      [trunk.status, (trunk.stderr ?? '').trim().split('\n').at(-1)], [1, '✗ 维护基线：HEAD 与 main 没有共同祖先；未施加任何变异'])
+  })
+})
+
 const printsOf = (b: BaselineLaunches | undefined) => b?.prints.map(p => [p.body, p.launched])
 
 await group('h-launch-preload', () => {
@@ -21380,7 +21441,91 @@ try {
     }
   }
   criterion('D13.w')
-  // v 还缺字段/列表、已有目标、评审正本/人工表等前置拒绝；不认领 D13.v 或 D13.u。
+
+  // 缺预算按 $2 落盘两处（上面 fresh）、显式非法预算拒绝、只缺 product、续跑不借默认、不回写配置（上面几块），
+  // 加紧跟着的 d13-prereject-entry 组那五处前置拒绝，合起来是 D13.v 每一句（完整跑两组都跑；只选这一组时不认领全量审计）。
+  // 负片 M-D13-ad（默认额度改大）；前置拒绝那几处的负片点名在下一组
+  criterion('D13.v')
+} finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+await group('d13-prereject-entry', () => {
+suite('D13', '新建任务缺预算、前置检查拒绝时不建任务')
+// D13.v 的其余前置拒绝：配置根上没有 budget_usd、也没给 --budget，按 D13.v 本该套 $2，但字段校验、任务列表、
+// 目标 task.json 已存在（D13.d）、评审正本、人工表任一处拒绝时都以退出码 2 结束，不建（不改）task.json、不发 HTTP。
+// 一例只坏一处：几处同时坏时，拿掉其中一处的拒绝，另一处照样拒，那一例测不出来。
+// 期待值只取 D13.v 原文与 D13.d；评审正本、人工表的文件名取自公开的 skill/references/output-format.md。
+// 与上一组分开：放在一起时那一组「启动次数 × 变异条数」超过启动数闸门的线。
+const root = mkdtempSync(join(tmpdir(), 'kol-d13-prereject-'))
+try {
+  const collect = fileURLToPath(new URL('./collect.ts', import.meta.url))
+  const fakeFetch = new URL('./check/fake-fetch.ts', import.meta.url).href
+  // 新建的任务目录名带当前时间（output/<product>-<年月日时分>），要事先放东西进去就把时钟钉在一刻（预加载只换 Date）
+  const clock = join(root, 'fixed-clock.mjs')
+  writeFileSync(clock, `const D = Date; globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : ['2026-01-02T03:04:05.000Z'])) } static now() { return 1767323045000 } };`)
+  const fixedDir = (cwd: string, product: string) => join(cwd, 'output', `${product}-202601020304`)
+  const base = { product: 'd13-prereject', market: 'US', target_count: 1,
+    tasks: [{ keyword: 'local', dimension: 'category', platform: 'tiktok' }] }
+  const taskFiles = (cwd: string) => {
+    const output = join(cwd, 'output')
+    return existsSync(output) ? readdirSync(output).map(name => join(output, name, 'task.json')).filter(file => existsSync(file)) : []
+  }
+  const newTask = (name: string, config: object, prepare?: (cwd: string) => void) => {
+    const cwd = join(root, name), file = join(cwd, 'config.json'), ledger = join(root, `${name}.tsv`)
+    mkdirSync(cwd)
+    prepare?.(cwd)
+    writeFileSync(file, JSON.stringify(config, null, 2) + '\n')
+    const kidEnv: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: '', TIKHUB_API_KEY: 'fake-key-for-d13-prereject' }
+    for (const key of Object.keys(kidEnv)) if (key.startsWith('FAKE_FETCH_')) delete kidEnv[key]
+    Object.assign(kidEnv, { FAKE_FETCH_LEDGER: ledger, FAKE_FETCH_NO_429: '1' })
+    const result = spawnSync(process.execPath, ['--import', fixtureLoader(collect, kidEnv, cwd), '--import', fakeFetch,
+      '--import', pathToFileURL(clock).href, collect, '--config', file], { cwd, env: kidEnv, encoding: 'utf8', timeout: 30_000 })
+    eq(`观察失格：${name}：collect 子进程 spawnSync 没有返回 error`, result.error, undefined)
+    // 被信号打断（超时 SIGKILL 等）时下面的产品断言会跳过，这里先单独记一次失败，不让这一例空着过
+    ok(`观察失格：${name}：collect 自己退出（没被信号打断、有退出码）`, result.signal === null && result.status !== null)
+    const attempts = existsSync(ledger) ? rf(ledger, 'utf8').split('\n').filter(Boolean) : []
+    return { ...result, cwd, files: taskFiles(cwd), attempts, ran: result.error === undefined && result.signal === null && result.status !== null }
+  }
+  const rejected = (r: ReturnType<typeof newTask>, files: number) =>
+    isDeepStrictEqual([r.status, r.files.length, r.attempts.length], [2, files, 0])
+  const how = (r: ReturnType<typeof newTask>) => console.log(`     ${JSON.stringify({ status: r.status, files: r.files.length, attempts: r.attempts.length, stderr: r.stderr?.slice(-400) })}`)
+  // 断言名写成字面量：变异的 kills 按名字点它们
+  {
+    const r = newTask('只坏market', { ...base, market: '' })
+    if (r.ran) { ok('缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
+  {
+    const r = newTask('只坏任务列表', { ...base, tasks: [] })
+    if (r.ran) { ok('缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
+  {
+    const product = 'd13-v-exists', existing = '{"product":"d13-v-exists","note":"原有任务，不许改"}\n'
+    const r = newTask('目标已存在', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'task.json'), existing)
+    })
+    if (r.ran) {
+      const kept = rejected(r, 1) && rf(join(fixedDir(r.cwd, product), 'task.json'), 'utf8') === existing
+      ok('缺预算且目标 task.json 已存在：不套 $2，以退出码 2 拒绝，原 task.json 一个字节都不改、不发 HTTP', kept)
+      if (!kept) how(r)
+    }
+  }
+  {
+    const product = 'd13-v-review'
+    const r = newTask('只坏评审正本', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'agent-review.json'), '{这不是 JSON')
+    })
+    if (r.ran) { ok('缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
+  {
+    const product = 'd13-v-manual'
+    const r = newTask('只坏人工表', { ...base, product }, cwd => {
+      mkdirSync(fixedDir(cwd, product), { recursive: true })
+      writeFileSync(join(fixedDir(cwd, product), 'manual-feedback.csv'), '这一行不是人工表的表头\n')
+    })
+    if (r.ran) { ok('缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', rejected(r, 0)); if (!rejected(r, 0)) how(r) }
+  }
 } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -27783,6 +27928,132 @@ await group('h-observer-run', async () => {
     try { loader = String(JSON.parse(got.stdout)[1]) } catch { loader = `读不出加载顺序（退出码 ${got.status}）：${(got.stderr ?? '').slice(0, 300)}` }
     eq('观察器运行器：node_modules 是指向别处的软链时，加载器地址落在仓库根下的 node_modules 里（沙箱照搬的那一处），不是软链目标的真实路径',
       [realpathSync(modules) !== modules, loader.startsWith(`${pathToFileURL(modules).href}/`) ? '落在仓库根下的 node_modules 里' : loader], [true, '落在仓库根下的 node_modules 里'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ADR-221「观察器运行器起进程那一半没有变异」：认证时起受控目标与两个探针、起入口时拼沙箱参数与环境、收证据。
+// 换一个假的 bwrap 进来（不要真 bwrap，Mac 上也跑）：它把自己收到的参数、环境变量名与当前目录记一行；参数里有断网那一项时，
+// 认证的断网里那个探针不真连，照参数里盖住的路径交回「被拒、只有 lo、盖住的都是空的」；其余一律在 --chdir 那一处
+// 把 -- 后面那条命令当自己的子进程起（入口的上一级进程就是运行器起的那一个），没有断网那一项就原样起、不装
+// 两组共用的假 bwrap：它把自己收到的参数、环境变量名与当前目录记一行；参数里有断网那一项时，认证的断网里那个探针不真连，
+// 照参数里盖住的路径交回「被拒、只有 lo、盖住的都是空的」；其余一律在 --chdir 那一处把 -- 后面那条命令当自己的子进程起
+// （入口的上一级进程就是运行器起的那一个）。拆两组是因为一组起十次进程乘十九条变异超了启动数上限（ADR-145、ADR-131 拆组）
+const fakeBwrapIn = (dir: string) => {
+  const log = join(dir, 'fake-bwrap.jsonl'), fake = join(dir, 'fake-bwrap')
+  writeFileSync(fake, [`#!${realpathSync(process.execPath)}`,
+    `import fs from 'node:fs'; import os from 'node:os'; import { spawnSync } from 'node:child_process'`,
+    `const argv = process.argv.slice(2)`,
+    `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, env: Object.keys(process.env).sort(), cwd: process.cwd() }) + '\\n')`,
+    `if (argv[0] === '--version') { console.log('bubblewrap 0.0-fake'); process.exit(0) }`,
+    `const cut = argv.indexOf('--'), opts = argv.slice(0, cut), cmd = argv.slice(cut + 1), chdir = opts[opts.indexOf('--chdir') + 1]`,
+    `const has = (...seq) => opts.some((_, i) => seq.every((s, j) => s === undefined || opts[i + j] === s))`,
+    `if (opts.includes('--unshare-net') && cmd[1]?.endsWith('/probe.mjs')) {`,
+    `  const masks = Object.fromEntries(JSON.parse(cmd[4]).map(p => [p, has('--tmpfs', p) ? { dir: 0 } : has('--ro-bind', undefined, p) ? { file: 0 } : { absent: 'ENOENT' }]))`,
+    `  console.log(JSON.stringify({ result: 'error', code: 'ECONNREFUSED', interfaces: ['lo'], env: Object.keys(process.env).sort(), masks })); process.exit(0) }`,
+    `if (cmd.at(-2) === 'hang') { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 4000) } else {`,
+    `const r = spawnSync(cmd[0], cmd.slice(1), { cwd: chdir, stdio: 'inherit', env: process.env })`,
+    `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0)) }`, ''].join('\n'))
+  chmodSync(fake, 0o755)
+  const calls = () => rf(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { argv: string[]; env: string[]; cwd: string })
+  return { fake, log, calls }
+}
+
+await group('h-observer-spawn-cert', async () => {
+  harness('零请求观察器运行器起进程那一半之认证：起受控目标与两个探针（换一个假的 bwrap，不要真 bwrap）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const net = await import('node:net')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, calls } = fakeBwrapIn(dir)
+    const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake })
+    const certEnv = Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder' })).sort()
+    const inside = calls().find(c => c.argv.includes('--unshare-net'))
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    const readJson = (f: string) => { try { return JSON.parse(rf(join(evidence, f), 'utf8')) } catch { return undefined } }
+    eq('观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立',
+      [cert.problems, cert.certified, ['probe-outside.json', 'probe-inside.json', 'layout.json'].filter(f => readJson(f) === undefined), readJson('verdict.json')?.certified],
+      [[], true, [], true])
+    eq('观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录',
+      [inside === undefined ? '断网里没经 bwrap' : inside.argv.slice(0, 1), inside?.argv.slice(inside.argv.indexOf('--') + 1, inside.argv.indexOf('--') + 3),
+        inside?.argv[inside.argv.indexOf('--chdir') + 1]],
+      [['--unshare-net'], [realpathSync(process.execPath), join(evidence, 'probe.mjs')], evidence])
+    eq('观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承', inside?.env, certEnv)
+    eq('观察器运行器认证：探针要看的盖住路径一个不少交进断网里（gh 配置目录与仓库根的 .env、.env.local）',
+      inside === undefined ? undefined : Object.keys((parse(readJson('probe-inside.json')?.stdout).masks as object | undefined) ?? {}).length,
+      cert.certified ? cert.isolation.layout.ghDirs.length + 2 : -1)
+    const text = (f: string) => { try { return rf(join(evidence, f), 'utf8') } catch { return '' } }
+    const outside = readJson('probe-outside.json'), seen = text('listener.seen').split('\n').filter(Boolean)
+    eq('观察器运行器认证：断网外的探针不进沙箱、连上受控目标拿到 ack，受控目标只记下断网外那一个令牌',
+      [parse(outside?.stdout).result, seen.length, seen[0]?.startsWith('outside-')], ['acked', 1, true])
+    const port = Number(text('listener.port'))
+    const refused = async () => {
+      if (!Number.isInteger(port) || port <= 0) return '受控目标没交出端口'
+      for (let i = 0; i < 100; i++) {
+        const code = await new Promise<string>(done => { const s = net.connect(port, '127.0.0.1')
+          s.on('connect', () => { s.destroy(); done('connected') }); s.on('error', e => done((e as NodeJS.ErrnoException).code ?? 'error')) })
+        if (code === 'ECONNREFUSED') return code
+        await new Promise(r => setTimeout(r, 20))
+      }
+      return '两秒后还有人听（连得上或连上就被断）'
+    }
+    eq('观察器运行器认证：认证完受控目标就被停掉，那个端口不再有人听', await refused(), 'ECONNREFUSED')
+    // 没有断网那一项的 bwrap：探针原样起、连得上，认证必须不成立（假 bwrap 本身没把断网做成真的）
+    const leak = join(dir, 'leak')
+    writeFileSync(leak, rf(fake, 'utf8').replace(`opts.includes('--unshare-net') &&`, 'false &&')); chmodSync(leak, 0o755)
+    const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak })
+    eq('观察器运行器认证：断网里的探针真连上了受控目标时认证不成立', [leaky.certified, leaky.problems.includes('断网里连上了受控目标：断网不成立')], [false, true])
+
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 起入口那一半：先在同一个假 bwrap 下认证一次（前提），再起入口两次（照常跑完、时限到了被杀）
+await group('h-observer-spawn-run', async () => {
+  harness('零请求观察器运行器起进程那一半之起入口：拼沙箱参数与环境、收证据、时限到了打死（换一个假的 bwrap，不要真 bwrap）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const os = await import('node:os')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, calls } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    eq('观察器运行器起入口的前提：同一个假 bwrap 下认证成立（不成立时下面几条不跑，这一条红）', cert.problems, [])
+    if (!cert.certified) return
+    const cwd = join(dir, 'cwd'), ev = join(dir, 'run')
+    mkdirSync(cwd)
+    const before = calls().length
+    const url = 'https://observer-control.invalid/observer-control'
+    const r = runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: ev,
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } })
+    const call = calls()[before], cut = call?.argv.indexOf('--') ?? -1
+    const runEnv = [...Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder', records: 'x' })), 'KOL_TEST_OBSERVER'].sort()
+    eq('观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录',
+      [calls().length - before, call?.argv[0], call?.argv.slice(cut + 1).map(a => a.startsWith('file:') ? 'file:' : a),
+        call?.cwd, call?.argv[call.argv.indexOf('--chdir') + 1], call?.argv.includes('--bind') && call.argv[call.argv.lastIndexOf('--bind') + 1]],
+      [1, '--unshare-net', [realpathSync(process.execPath), '--import', 'file:', '--import', 'file:', join(ev, 'control.mjs'), 'fetch', url], cwd, cwd, ev])
+    eq('观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承', call?.env, runEnv)
+    const armed = readEvents(existsSync(join(ev, 'events.jsonl')) ? rf(join(ev, 'events.jsonl'), 'utf8') : '').events[0]
+    // 判词照判定的先后：本机看得见 lo 以外的网卡（假 bwrap 不断网）时停在网卡那一条 —— 在它之前的入口、上一级进程、脚本、预加载、加载顺序都对上了
+    const onlyLo = JSON.stringify(Object.keys(os.networkInterfaces()).sort()) === '["lo"]'
+    eq('观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）',
+      [armed?.kind, armed?.kind === 'armed' && armed.run === r.run, r.outcome.kind === 'observed' ? 'observed' : r.outcome.reason.split('：')[0],
+        r.armed?.api_key, r.armed?.env_names.includes('KOL_TEST_OBSERVER_EVENTS')],
+      ['armed', true, onlyLo ? 'observed' : '入口进程看得见的网卡不是只有 lo', 'placeholder', true])
+    // 证据没落盘（运行器在写证据之前就拒绝了）时读成空，让断言红在点名的那条上，不让整组崩
+    const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
+    const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
+    const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
+    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr,
+        argvFile?.file, JSON.stringify(argvFile?.argv) === JSON.stringify(call?.argv), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
+      [0, { status: 200, body: 'ok' }, true, true, cert.isolation.bwrap, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
+    // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
+    const t0 = Date.now()
+    const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,
+      script: { schema: SCRIPT_SCHEMA, rules: [] } })
+    const hungResult = (() => { try { return JSON.parse(rf(join(dir, 'run-hang', 'result.json'), 'utf8')) } catch { return undefined } })()
+    eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
+      [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
+      ['signal 超时被杀', 'SIGKILL', true, true])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -1,5 +1,5 @@
 {
-  "$comment": "变异集是红线的负片。每个变异是一处故意违反某条需求的改动，跑它的验证者必须失败（缺省是测试；写了 by 的改跑别的。by 与 kills 同进同出 —— 写一个就要写另一个，kills 点明该红的是哪几条夹具，一组，每一条都要红）。变异存活 = 那条测试是假的，要修测试不是删变异。why 用需求语言写 —— `mutate --brief` 会把它单独打印给写测试的上下文（见 process/4-VERIFY.md）。对外契约里的名字算需求语言：stdout 字段、产出文件字段、提供方响应键、命令行参数。本仓库内部的函数名和代码表达式不算，mutate 会当场拦下。find 必须在目标文件里恰好出现一次（按起点数，重叠也算两处）：出现两处以上时 mutate 开跑前整跑拒绝并点名编号，零处照旧报「锚点失效」。",
+  "$comment": "变异集是红线的负片。每个变异是一处故意违反某条需求的改动，跑它的验证者必须失败（缺省是测试；写了 by 的改跑别的。by 与 kills 同进同出 —— 写一个就要写另一个，kills 点明该红的是哪几条夹具，一组，每一条都要红）。变异存活 = 那条测试是假的，要修测试不是删变异。why 用需求语言写 —— `mutate --brief` 会把它单独打印给写测试的上下文（见 process/4-VERIFY.md）。对外契约里的名字算需求语言：stdout 字段、产出文件字段、提供方响应键、命令行参数。本仓库内部的函数名和代码表达式不算，mutate 会当场拦下。find 必须在目标文件里恰好出现一次（按起点数，重叠也算两处）：出现两处以上时 mutate 开跑前整跑拒绝并点名编号，零处照旧报「锚点失效」。豁免的 scope 豁免整条判据时只用两种写法：「整条」，或「整条（说明）」；这样写的豁免名下又有变异，mutate 开跑前整跑拒绝（豁免说没有判定可以认领、负片说有断言会红，两句不能都真）；只豁免一部分的写法不受这一条拦。",
   "mutations": [
     {
       "id": "M-D15-a",
@@ -4369,6 +4369,163 @@
       "replace": "  return entries.filter(() => false)",
       "by": "test",
       "kills": ["记在不存在的编号名下 —— 抓到"]
+    },
+    {
+      "id": "M-H70-bk",
+      "req": "harness",
+      "why": "豁免的范围只写「整条」两个字时不算整条豁免 —— 整条豁免了、名下又有负片也放行，审计报告里同一条判据同时印成「部分豁免」与「有负片守着」",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "scope === '整条' || scope.startsWith('整条（')",
+      "replace": "scope.startsWith('整条（')",
+      "by": "test",
+      "kills": [
+        "范围写法：「整条」本身算整条"
+      ]
+    },
+    {
+      "id": "M-H70-bl",
+      "req": "harness",
+      "why": "范围以「整条」两个字开头、后面接的不是说明括号时也当成整条豁免 ——「整条里机器标不出的那几样」这种只豁免一部分的写法被拦下，逼人删掉这一半唯一的缓解记录",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "scope.startsWith('整条（')",
+      "replace": "scope.startsWith('整条')",
+      "by": "test",
+      "kills": [
+        "范围写法：「整条」后面不是全角括号的不算整条"
+      ]
+    },
+    {
+      "id": "M-H70-bm",
+      "req": "harness",
+      "why": "范围里任何地方出现「整条（」都当成整条豁免 —— 只豁免一部分的写法被拦下",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "scope === '整条' || scope.startsWith('整条（')",
+      "replace": "scope === '整条' || scope.includes('整条（')",
+      "by": "test",
+      "kills": [
+        "范围写法：「整条」不在开头的不算整条"
+      ]
+    },
+    {
+      "id": "M-H70-bn",
+      "req": "harness",
+      "why": "只豁免一部分的判据、名下有负片也拦下 —— 负片可能守的是另一半，逼人删掉没守住那一半唯一的缓解记录",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "if (typeof e.scope !== 'string' || !wholeScope(e.scope)) return []",
+      "replace": "if (typeof e.scope !== 'string') return []",
+      "by": "test",
+      "kills": [
+        "只豁免一部分、名下有负片 —— 放行"
+      ]
+    },
+    {
+      "id": "M-H70-bo",
+      "req": "harness",
+      "why": "没写范围的豁免当成整条豁免 —— 名下有负片就拦，而豁免并没说它豁免的是整条",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "if (typeof e.scope !== 'string' || !wholeScope(e.scope)) return []",
+      "replace": "if (typeof e.scope === 'string' && !wholeScope(e.scope)) return []",
+      "by": "test",
+      "kills": [
+        "没写范围的豁免不算整条 —— 放行"
+      ]
+    },
+    {
+      "id": "M-H70-bp",
+      "req": "harness",
+      "why": "整条豁免了、名下又有负片也放行 —— 审计报告里同一条判据同时印成「部分豁免」与「有负片守着」，读的人分不出哪句是真的",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    return [clash]",
+      "replace": "    return []",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后",
+        "几条豁免各自判，抓到的按豁免的先后列"
+      ]
+    },
+    {
+      "id": "M-H70-bq",
+      "req": "harness",
+      "why": "整条豁免、名下一条变异都没有也拦下 —— 一条站得住的豁免被当成撞车",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    if (ids.length === 0) return []",
+      "replace": "    if (false) return []",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下没有变异 —— 放行"
+      ]
+    },
+    {
+      "id": "M-H70-br",
+      "req": "harness",
+      "why": "判据的豁免撞上记在它所属需求名下的变异也拦下 —— 那条变异没说它守的是哪一条判据，拦下逼人删掉站得住的豁免",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    const ids = muts.filter(m => m.req === e.req).map(m => m.id)",
+      "replace": "    const ids = muts.filter(m => e.req.startsWith(m.req)).map(m => m.id)",
+      "by": "test",
+      "kills": [
+        "整条豁免了判据、变异只记在它的需求名下 —— 放行，变异没说它守的是哪一条判据"
+      ]
+    },
+    {
+      "id": "M-H70-bs",
+      "req": "harness",
+      "why": "撞车报告里只列名下第一条变异 —— 人改掉一条以后再跑才看见下一条",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    const ids = muts.filter(m => m.req === e.req).map(m => m.id)",
+      "replace": "    const ids = muts.filter(m => m.req === e.req).map(m => m.id).slice(0, 1)",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
+    },
+    {
+      "id": "M-H70-cm",
+      "req": "harness",
+      "why": "撞车报告里写错是哪条判据 —— 人照着去改了一条不相干的豁免",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "const clash: ExemptionClash = { req: e.req, ids: ids }",
+      "replace": "const clash: ExemptionClash = { req: 'P' + e.req, ids: ids }",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
+    },
+    {
+      "id": "M-H70-cn",
+      "req": "harness",
+      "why": "撞车报告里名下的变异一条也不列 —— 人不知道该改哪几条",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "const clash: ExemptionClash = { req: e.req, ids: ids }",
+      "replace": "const clash: ExemptionClash = { req: e.req, ids: [] }",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
+    },
+    {
+      "id": "M-H70-co",
+      "req": "harness",
+      "why": "派工前问 git 要带哪些文件、git 答不上来也照常往下走：拿一份空的或半截的清单建副本，错被吞掉",
+      "file": "scripts/check/mutate.ts",
+      "find": "    if (r.error !== undefined || r.status !== 0) {\n      exitWith(1, `✗ 变异测试：没法问 git 哪些文件",
+      "replace": "    if (r.error !== undefined && r.status !== 0) {\n      exitWith(1, `✗ 变异测试：没法问 git 哪些文件",
+      "by": "test",
+      "kills": [
+        "派工前问 git 要带哪些文件、git 答不上来：以 1 退出，说是哪一问、git 的原话，没建隔离目录也没施加变异"
+      ]
+    },
+    {
+      "id": "M-H70-cp",
+      "req": "harness",
+      "why": "维护基线问 git、git 答不上来被当成答了个空：拒绝时说的原因换成了别的，人照着去查错了地方",
+      "file": "scripts/check/mutate.ts",
+      "find": "  return r.error === undefined && r.status === 0 ? r.stdout.toString('utf8').trim() : null",
+      "replace": "  return r.error === undefined ? r.stdout.toString('utf8').trim() : null",
+      "by": "test",
+      "kills": [
+        "维护基线要问主干与当前提交的共同祖先、git 答不上来：当成没有共同祖先、以 1 退出，不当成答了个空"
+      ]
     },
     {
       "id": "M-H8-d",
@@ -9294,7 +9451,8 @@
       "replace": "      errorExit = EXIT.input",
       "by": "selfcheck",
       "kills": [
-        "运行中费用错误穿透入口，退出1且不再请求，不伪装成输入或余额不足"
+        "运行中费用错误穿透入口，退出1且不再请求，不伪装成输入或余额不足",
+        "collect 运行中其余出错（请求断在拿到 HTTP 状态之前）：stdout 出汇总 JSON，stopped 为 error，退出码 1"
       ]
     },
     {
@@ -9479,7 +9637,8 @@
       "replace": "      errorExit = EXIT.runtime",
       "by": "selfcheck",
       "kills": [
-        "collect 坏次数必须指明费用问题并在实际付费前拒绝"
+        "collect 坏次数必须指明费用问题并在实际付费前拒绝",
+        "collect 运行中才查出缺 API key：stdout 出汇总 JSON，stopped 为 error，退出码 2"
       ]
     },
     {
@@ -9585,7 +9744,9 @@
       "replace": "    if (false) {\n      try { persist() }",
       "by": "selfcheck",
       "kills": [
-        "费用保存失败不生成常规结果或成功续跑提示，后续记忆错误不覆盖退出6"
+        "费用保存失败不生成常规结果或成功续跑提示，后续记忆错误不覆盖退出6",
+        "collect 运行中保存失败：退出码 6，不出汇总 JSON",
+        "collect 保存失败之后又读不出记忆：仍退出码 6，不出汇总 JSON"
       ]
     },
     {
@@ -25714,6 +25875,196 @@
       "kills": ["观察器运行器：node_modules 是指向别处的软链时，加载器地址落在仓库根下的 node_modules 里（沙箱照搬的那一处），不是软链目标的真实路径"]
     },
     {
+      "id": "M-H70-bt",
+      "req": "harness",
+      "why": "认证时受控目标拿错了参数：端口文件一直等不到，每次认证都判受控目标没起来",
+      "file": "scripts/check/observer-run.ts",
+      "find": "spawn(NODE, [listener, port, seenFile]",
+      "replace": "spawn(NODE, [listener, seenFile, port]",
+      "by": "test",
+      "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立"]
+    },
+    {
+      "id": "M-H70-bu",
+      "req": "harness",
+      "why": "断网外的探针拿的是断网里那个令牌：受控目标记下的令牌分不清是哪一边连上的",
+      "file": "scripts/check/observer-run.ts",
+      "find": "[probe, at, tokens.outside, '[]']",
+      "replace": "[probe, at, tokens.inside, '[]']",
+      "by": "test",
+      "kills": ["观察器运行器认证：断网外的探针不进沙箱、连上受控目标拿到 ack，受控目标只记下断网外那一个令牌"]
+    },
+    {
+      "id": "M-H70-bv",
+      "req": "harness",
+      "why": "断网里的探针不经 bwrap、直接在宿主上起：认证量的根本不是断网",
+      "file": "scripts/check/observer-run.ts",
+      "find": "spawnSync(tool.path, insideArgv,",
+      "replace": "spawnSync(NODE, insideArgv.slice(insideArgv.indexOf('--') + 2),",
+      "by": "test",
+      "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立", "观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录"]
+    },
+    {
+      "id": "M-H70-bw",
+      "req": "harness",
+      "why": "断网里的探针继承调用方的环境：宿主上的变量带进隔离里",
+      "file": "scripts/check/observer-run.ts",
+      "find": "spawnSync(tool.path, insideArgv, { env,",
+      "replace": "spawnSync(tool.path, insideArgv, { env: { ...process.env, ...env },",
+      "by": "test",
+      "kills": ["观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承"]
+    },
+    {
+      "id": "M-H70-bx",
+      "req": "harness",
+      "why": "断网里的探针只看 gh 配置目录、不看仓库根的 .env：真 .env 露出来认证也看不见",
+      "file": "scripts/check/observer-run.ts",
+      "find": "JSON.stringify([...masks.dirs, ...masks.files])]",
+      "replace": "JSON.stringify([...masks.dirs])]",
+      "by": "test",
+      "kills": ["观察器运行器认证：探针要看的盖住路径一个不少交进断网里（gh 配置目录与仓库根的 .env、.env.local）"]
+    },
+    {
+      "id": "M-H70-by",
+      "req": "harness",
+      "why": "认证完不停受控目标：宿主上留一个监听，一直开到它自己超时",
+      "file": "scripts/check/observer-run.ts",
+      "find": "target.kill('SIGTERM')",
+      "replace": "void target",
+      "by": "test",
+      "kills": ["观察器运行器认证：认证完受控目标就被停掉，那个端口不再有人听"]
+    },
+    {
+      "id": "M-H70-bz",
+      "req": "harness",
+      "why": "起入口时继承调用方的环境：宿主上的变量（真密钥在内）带进入口进程",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const r = spawnSync(o.isolation.bwrap, argv, { env,",
+      "replace": "const r = spawnSync(o.isolation.bwrap, argv, { env: { ...process.env, ...env },",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承"]
+    },
+    {
+      "id": "M-H70-ca",
+      "req": "harness",
+      "why": "起入口时把调用方给的参数丢了：入口跑的不是要它跑的那一件",
+      "file": "scripts/check/observer-run.ts",
+      "find": "'--', NODE, ...execArgv, target, ...o.args]",
+      "replace": "'--', NODE, ...execArgv, target]",
+      "by": "test",
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-cb",
+      "req": "harness",
+      "why": "bwrap 自己不在调用方给的目录起：相对路径落到别处",
+      "file": "scripts/check/observer-run.ts",
+      "find": "{ env, cwd: o.cwd, encoding",
+      "replace": "{ env, cwd: dirname(o.cwd), encoding",
+      "by": "test",
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录"]
+    },
+    {
+      "id": "M-H70-cc",
+      "req": "harness",
+      "why": "判的时候拿错了起入口的那个进程：每一跑都判成对不上目标入口",
+      "file": "scripts/check/observer-run.ts",
+      "find": "launcher: r.pid,",
+      "replace": "launcher: process.pid,",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
+    },
+    {
+      "id": "M-H70-cd",
+      "req": "harness",
+      "why": "交给入口的运行 id 和判的不是同一个：入口写的事件认不回这一跑",
+      "file": "scripts/check/observer-run.ts",
+      "find": "KOL_TEST_OBSERVER: JSON.stringify({ run, events,",
+      "replace": "KOL_TEST_OBSERVER: JSON.stringify({ run: run.slice(1), events,",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
+    },
+    {
+      "id": "M-H70-ce",
+      "req": "harness",
+      "why": "起入口时不给测试观察记录的位置：入口写不下记录，对不上请求",
+      "file": "scripts/check/observer-run.ts",
+      "find": "records: join(dir, CONTRACT_RECORDS) })",
+      "replace": "records: undefined })",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承", "观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
+    },
+    {
+      "id": "M-H70-cf",
+      "req": "harness",
+      "why": "证据目录里的标准输出记成了标准错误",
+      "file": "scripts/check/observer-run.ts",
+      "find": "writeFileSync(join(dir, 'stdout.txt'), stdout)",
+      "replace": "writeFileSync(join(dir, 'stdout.txt'), stderr)",
+      "by": "test",
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-cg",
+      "req": "harness",
+      "why": "参数表把入口拿到的 key 原样写进证据目录",
+      "file": "scripts/check/observer-run.ts",
+      "find": "...(env.TIKHUB_API_KEY === undefined ? {} :",
+      "replace": "...(true ? {} :",
+      "by": "test",
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-ch",
+      "req": "harness",
+      "why": "结果文件不记这一跑的运行 id：证据目录对不回是哪一跑",
+      "file": "scripts/check/observer-run.ts",
+      "find": "writeFileSync(join(dir, 'result.json'), json({ run, entry",
+      "replace": "writeFileSync(join(dir, 'result.json'), json({ run: '', entry",
+      "by": "test",
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-ci",
+      "req": "harness",
+      "why": "认证成立了判词却记成不成立：证据目录和交回的结论对不上",
+      "file": "scripts/check/observer-run.ts",
+      "find": "json({ certified: true, id: isolation.id",
+      "replace": "json({ certified: false, id: isolation.id",
+      "by": "test",
+      "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立"]
+    },
+    {
+      "id": "M-H70-cj",
+      "req": "harness",
+      "why": "断网里的探针在仓库根起：可写的证据目录之外，当前目录落在照搬的源码里",
+      "file": "scripts/check/observer-run.ts",
+      "find": "{ empty, rw: [dir], chdir: dir }",
+      "replace": "{ empty, rw: [dir], chdir: REPO }",
+      "by": "test",
+      "kills": ["观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录"]
+    },
+    {
+      "id": "M-H70-ck",
+      "req": "harness",
+      "why": "调用方给的时限不管用：入口卡住时要等两分钟才停",
+      "file": "scripts/check/observer-run.ts",
+      "find": "timeout: o.timeoutMs ?? 120_000,",
+      "replace": "timeout: 120_000,",
+      "by": "test",
+      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时"]
+    },
+    {
+      "id": "M-H70-cl",
+      "req": "harness",
+      "why": "时限到了只发 SIGTERM：不理它的入口停不下来，一直等到它自己退",
+      "file": "scripts/check/observer-run.ts",
+      "find": "killSignal: 'SIGKILL', ",
+      "replace": "",
+      "by": "test",
+      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时"]
+    },
+    {
       "id": "M-D13-ab",
       "req": "D13.w",
       "why": "新建任务缺预算且未给 --budget 时不再说明未提供预算、本次采用默认 $2 作为本任务总预算。",
@@ -25967,6 +26318,36 @@
       ]
     },
     {
+      "id": "M-D13-aw",
+      "req": "D13.v",
+      "why": "新建任务缺预算、字段或任务列表不合规时，拒绝之前已按配置写出 task.json，留下一个不该有的任务",
+      "file": "scripts/collect.ts",
+      "find": "if (taskProblems.length) {\n  console.error(",
+      "replace": "if (taskProblems.length) {\n  if (!resume) saveTask(taskDir(String(state.product)), state)\n  console.error(",
+      "by": "test",
+      "kills": ["缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP", "缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
+    },
+    {
+      "id": "M-D13-ax",
+      "req": "D13.v",
+      "why": "新建任务的目标 task.json 已存在时，拒绝之前先用新配置把它覆盖掉",
+      "file": "scripts/collect.ts",
+      "find": "if (!resume && existsSync(taskFile(dir))) {\n",
+      "replace": "if (!resume && existsSync(taskFile(dir))) {\n  saveTask(dir, state)\n",
+      "by": "test",
+      "kills": ["缺预算且目标 task.json 已存在：不套 $2，以退出码 2 拒绝，原 task.json 一个字节都不改、不发 HTTP"]
+    },
+    {
+      "id": "M-D13-ay",
+      "req": "D13.v",
+      "why": "新建任务时评审正本或人工表读不出，拒绝之前已写出 task.json",
+      "file": "scripts/collect.ts",
+      "find": "    reviewRelations(inputs.previous, inputs.raw))\n} catch (e) { console.error(",
+      "replace": "    reviewRelations(inputs.previous, inputs.raw))\n} catch (e) { if (!resume) saveTask(dir, state); console.error(",
+      "by": "test",
+      "kills": ["缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP", "缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
+    },
+    {
       "id": "M-D13-ai",
       "req": "D13.u",
       "why": "collect 以 --config 新建任务时把 --budget 与默认 $2（或配置里的上限）取大 —— 用户给的比默认小的总预算被无视，照默认花钱",
@@ -25974,7 +26355,7 @@
       "find": "    if (replacementLimit !== undefined) freshLimit = replacementLimit\n",
       "replace": "    if (replacementLimit !== undefined) freshLimit = replacementLimit > freshLimit ? replacementLimit : freshLimit\n",
       "by": "selfcheck",
-      "kills": ["新建任务的 --budget 比默认 $2 小时就是总上限，不打默认说明"]
+      "kills": ["新建任务的 --budget 比默认 $2 小时就是总上限，不打默认说明", "新建任务给了 --budget 时 task.json 根 budget_usd 与费用账总上限都取该金额"]
     },
     {
       "id": "M-D13-ah",
@@ -27732,7 +28113,8 @@
       "by": "selfcheck",
       "kills": [
         "市场人数：缺省50实际继续翻页，显式1在首页后停",
-        "品牌校准：合法新建确实预留和请求，task.json 原样保存校准"
+        "品牌校准：合法新建确实预留和请求，task.json 原样保存校准",
+        "collect 达标：stdout 出汇总 JSON，stopped 为 target，退出码 4"
       ]
     },
     {
@@ -27745,7 +28127,8 @@
       "by": "selfcheck",
       "kills": [
         "collect 在 profile 补全阶段遇 TikHub 402（TikTok）：照常输出汇总 JSON，stopped 为 error、error 为余额不足的提示，退出码 5",
-        "collect 达标之后补 profile 遇 TikHub 402：stopped 为 error（不是 target）、error 为余额不足的提示，退出码 5"
+        "collect 达标之后补 profile 遇 TikHub 402：stopped 为 error（不是 target）、error 为余额不足的提示，退出码 5",
+        "collect 搜索阶段遇供应商余额不足（402）：汇总 stopped 为 error、error 为余额不足的提示，退出码 5，之后不再发任何请求"
       ]
     },
     {
@@ -27782,6 +28165,46 @@
       "replace": "      if (e instanceof BudgetInputError) throw e",
       "by": "selfcheck",
       "kills": ["collect 在 profile 补全遇费用错误（保存费用失败）即中止：退出码 6、不出汇总、之后不再请求下一个人"]
+    },
+    {
+      "id": "M-D6-bx",
+      "req": "D6.aa",
+      "why": "关键词跑完（done）那一种收尾不在 stdout 打汇总 JSON，调用方读不到收尾标签与进度",
+      "file": "scripts/collect.ts",
+      "find": "  console.log(stringifyCostJson(summary, budget.view()))\n",
+      "replace": "  if (stopped !== 'done') console.log(stringifyCostJson(summary, budget.view()))\n",
+      "by": "selfcheck",
+      "kills": ["collect 关键词跑完：stdout 出汇总 JSON，stopped 为 done，退出码 0", "collect 续跑整张分页记录表缺失的任务：不发关键词搜索请求，照样 done、退出码 0，汇总的 keywords_done 与 pending_keywords 照实说进度"]
+    },
+    {
+      "id": "M-D6-by",
+      "req": "D6.aa",
+      "why": "余额不足以支付下一请求（budget）时照样以 0 退出，只看退出码的调用方以为跑完了、不会去加预算续跑",
+      "file": "scripts/collect.ts",
+      "find": "  if (stopped === 'budget') process.exitCode = EXIT.budget",
+      "replace": "  if (false) process.exitCode = EXIT.budget",
+      "by": "selfcheck",
+      "kills": ["collect 余额不足以支付下一请求：断点存下，stdout 出汇总 JSON，stopped 为 budget，退出码 3"]
+    },
+    {
+      "id": "M-D6-bz",
+      "req": "D6.aa",
+      "why": "开跑前查出任务配置不合规时以 1 退出，与「其余意外异常」混在一起，调用方分不出是输入要改",
+      "file": "scripts/collect.ts",
+      "find": "  console.error(`${productFrom} 里的任务配置不合规：\\n  ${taskProblems.join('\\n  ')}`)\n  process.exit(2)",
+      "replace": "  console.error(`${productFrom} 里的任务配置不合规：\\n  ${taskProblems.join('\\n  ')}`)\n  process.exit(1)",
+      "by": "selfcheck",
+      "kills": ["collect 开跑前查出输入问题：退出码 2，不出汇总 JSON"]
+    },
+    {
+      "id": "M-D6-cb",
+      "req": "D6.aa",
+      "why": "入口最外层兜住的其余意外异常以 2 退出，冒充成输入问题：调用方会让用户去改配置，而那是程序自己出的错",
+      "file": "scripts/collect.ts",
+      "find": "    : EXIT.runtime)\n})",
+      "replace": "    : EXIT.input)\n})",
+      "by": "selfcheck",
+      "kills": ["collect 入口最外层兜住的其余意外异常：退出码 1，不出汇总 JSON，stderr 说出异常"]
     },
     {
       "id": "M-D6-bt",
