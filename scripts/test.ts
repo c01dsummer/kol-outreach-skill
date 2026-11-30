@@ -27793,6 +27793,7 @@ await group('h-observer-spawn', async () => {
     const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake })
     const certEnv = Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder' })).sort()
     const inside = calls().find(c => c.argv.includes('--unshare-net'))
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
     const readJson = (f: string) => { try { return JSON.parse(rf(join(evidence, f), 'utf8')) } catch { return undefined } }
     eq('观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立',
       [cert.problems, cert.certified, ['probe-outside.json', 'probe-inside.json', 'layout.json'].filter(f => readJson(f) === undefined), readJson('verdict.json')?.certified],
@@ -27803,13 +27804,15 @@ await group('h-observer-spawn', async () => {
       [['--unshare-net'], [realpathSync(process.execPath), join(evidence, 'probe.mjs')], evidence])
     eq('观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承', inside?.env, certEnv)
     eq('观察器运行器认证：探针要看的盖住路径一个不少交进断网里（gh 配置目录与仓库根的 .env、.env.local）',
-      inside === undefined ? undefined : Object.keys(JSON.parse(readJson('probe-inside.json')?.stdout ?? '{}').masks ?? {}).length,
+      inside === undefined ? undefined : Object.keys((parse(readJson('probe-inside.json')?.stdout).masks as object | undefined) ?? {}).length,
       cert.certified ? cert.isolation.layout.ghDirs.length + 2 : -1)
-    const outside = readJson('probe-outside.json'), seen = rf(join(evidence, 'listener.seen'), 'utf8').split('\n').filter(Boolean)
+    const text = (f: string) => { try { return rf(join(evidence, f), 'utf8') } catch { return '' } }
+    const outside = readJson('probe-outside.json'), seen = text('listener.seen').split('\n').filter(Boolean)
     eq('观察器运行器认证：断网外的探针不进沙箱、连上受控目标拿到 ack，受控目标只记下断网外那一个令牌',
-      [JSON.parse(outside?.stdout ?? '{}').result, seen.length, seen[0]?.startsWith('outside-')], ['acked', 1, true])
-    const port = Number(rf(join(evidence, 'listener.port'), 'utf8'))
+      [parse(outside?.stdout).result, seen.length, seen[0]?.startsWith('outside-')], ['acked', 1, true])
+    const port = Number(text('listener.port'))
     const refused = async () => {
+      if (!Number.isInteger(port) || port <= 0) return '受控目标没交出端口'
       for (let i = 0; i < 100; i++) {
         const code = await new Promise<string>(done => { const s = net.connect(port, '127.0.0.1')
           s.on('connect', () => { s.destroy(); done('connected') }); s.on('error', e => done((e as NodeJS.ErrnoException).code ?? 'error')) })
@@ -27849,7 +27852,7 @@ await group('h-observer-spawn', async () => {
     const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
     const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
     eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
-      [r.status, JSON.parse(r.stdout || '{}'), rf(join(ev, 'stdout.txt'), 'utf8') === r.stdout, rf(join(ev, 'stderr.txt'), 'utf8') === r.stderr,
+      [r.status, parse(r.stdout), rf(join(ev, 'stdout.txt'), 'utf8') === r.stdout, rf(join(ev, 'stderr.txt'), 'utf8') === r.stderr,
         argvFile?.file, JSON.stringify(argvFile?.argv) === JSON.stringify(call?.argv), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
       [0, { status: 200, body: 'ok' }, true, true, cert.isolation.bwrap, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
     // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
