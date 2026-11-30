@@ -28708,7 +28708,7 @@
     },
     {
       "id": "M-D4-ca",
-      "req": "D4.x",
+      "req": "D4.y",
       "why": "进程号空间不同也照本机进程号判：另一个容器拿着的锁被当成陈旧接手",
       "file": "scripts/lib/task-lock.ts",
       "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
@@ -28718,7 +28718,7 @@
     },
     {
       "id": "M-D4-cb",
-      "req": "D4.y",
+      "req": "D4.x",
       "why": "开机编号不同也当有人拿着：重启前留下的锁永远接不了",
       "file": "scripts/lib/task-lock.ts",
       "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
@@ -28729,7 +28729,7 @@
     {
       "id": "M-D4-cc",
       "req": "D4.aa",
-      "why": "接手完不删「接手中」文件：之后的命令都会被它挡住",
+      "why": "接手完不删「接手中」文件：等这把锁再变成陈旧锁时，下一个要接手的命令会被这个残留文件挡住",
       "file": "scripts/lib/task-lock.ts",
       "find": "} finally { removeIfSame(guard, text) }",
       "replace": "} finally { /* 不清 */ }",

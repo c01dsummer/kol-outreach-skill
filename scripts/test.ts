@@ -5075,6 +5075,8 @@ await wait(${JSON.stringify(done)})`
         const out = await inTime(Promise.all(lines), '等各进程报结果')
         writeFileSync(done, '')
         await inTime(Promise.all(closed), '等各进程退出')
+        const bad = kids.map((k, i) => ({ i, code: k.exitCode, signal: k.signalCode })).filter(x => x.code !== 0 || x.signal !== null)
+        if (bad.length > 0) throw new Error(`有进程没好好结束（报的结果不算数）：${bad.map(x => `第 ${x.i} 个 退出码 ${x.code} 信号 ${x.signal}：${errs[x.i]}`).join('；')}`)
         return out
       } finally {
         for (const k of kids) if (k.exitCode === null && k.signalCode === null) k.kill('SIGKILL')
@@ -5090,7 +5092,7 @@ await wait(${JSON.stringify(done)})`
     const deadStart = hereStart === null ? 'unknown' : `${hereStart.slice(0, hereStart.lastIndexOf(':'))}:1`
     writeFileSync(join(old, LOCK_NAME), `${JSON.stringify({ format: LOCK_FORMAT, pid: 0x7ffffffe, started: deadStart, command: 'killed', since: 'old' })}\n`)
     const b = await race(old)
-    eq('六个进程同时拿同一把锁：恰好一个拿到，其余都说有人拿着', [a.filter(x => x === 'ok').length, a.filter(x => x !== 'ok' && x !== 'held' && x !== 'taking-over')], [1, []])
+    eq('六个进程同时拿同一把锁：恰好一个拿到，其余都说有人拿着', [a.filter(x => x === 'ok').length, a.filter(x => x !== 'ok' && x !== 'held')], [1, []])
     eq('六个进程同时接手同一把陈旧锁：恰好一个接到，其余拒绝', [b.filter(x => x === 'ok').length, b.filter(x => x !== 'ok' && x !== 'held' && x !== 'taking-over')], [1, []])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
