@@ -3,6 +3,7 @@ import {
   readdirSync, openSync, fsyncSync, closeSync, mkdirSync,
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
 
 /**
  * 整体替换地写一个文件：**先写临时文件，再改名。**
@@ -29,6 +30,8 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
  * 的实现细节替它定**（ADR-42 追记）。
  *
  * 临时名带 pid：两个任务同时跑时，共用一个临时名会让 A 的改名搬走 B 写的内容。
+ * 临时名开头是目标文件名的定长摘要（`tempStem`），不是目标名本身：长名字（经验库的品类名
+ * 最长 80 个字）加上进程号与标记会超过文件系统 255 字节的名字上限，写回就会失败。
  * 临时名还带本工具独有的标记（`TEMP_MARK`）：扫残留时只认带标记的名字，
  * 「是不是本工具写的」由命名协议回答，不从进程号范围推（ADR-257）。
  * 写之前先清掉**已经死掉的进程**留下的临时文件（`sweepStaleTemps`）：硬杀落在
@@ -57,7 +60,7 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
     accessSync(target, constants.W_OK)
   }
   sweepStaleTemps(target)
-  const tmp = `${target}.${process.pid}${TEMP_MARK}`
+  const tmp = join(dirname(target), `${tempStem(target)}.${process.pid}${TEMP_MARK}`)
   let fd: number | undefined
   try {
     // 建、写、刷都用**建文件那一个描述符**，不再重开。重开一次就多一次权限之问：
@@ -191,7 +194,7 @@ export function writeTarget(file: string): string {
 const TMP_MAX_AGE_MS = 60 * 60 * 1000
 
 /**
- * 临时名的结尾：`<目标>.<pid>` 后面接这一段。**只有本工具会写出这个标记** ——
+ * 临时名的结尾：`<摘要>.<pid>` 后面接这一段。**只有本工具会写出这个标记** ——
  * 残留清理据此认「这是不是我的」，名字协议本身就是答案（ADR-257）。
  *
  * 以前只认 `<目标>.<数>.tmp`，靠「数落在本机发得出的进程号范围里」推断是不是自己写的。
@@ -202,6 +205,15 @@ const TMP_MAX_AGE_MS = 60 * 60 * 1000
  * 代价：改名之前留下的旧形状残留不再被自动清，它和别的程序的同形文件分不开。
  */
 const TEMP_MARK = '.kol-writeback.tmp'
+
+/**
+ * 临时名的开头：目标文件名（不含目录）的 SHA-256 前 16 个十六进制字符。
+ * 长度固定，与目标名多长无关 —— 整个临时名最多 16 + 1 + 10 + 18 = 45 字节；
+ * 写的一侧与扫的一侧用同一个算法，扫的时候据此只认「这个目标」的临时文件（ADR-257）。
+ */
+function tempStem(target: string): string {
+  return createHash('sha256').update(basename(target)).digest('hex').slice(0, 16)
+}
 
 /** 改名之前的旧名字形状：`<目标>.<正规十进制>.tmp`。只用来提醒，不用来删 */
 const OLD_TEMP = /^(?:0|[1-9][0-9]*)\.tmp$/
@@ -248,16 +260,16 @@ function liveness(pid: number): 'alive' | 'dead' | 'unknown' {
  */
 function sweepStaleTemps(target: string): void {
   const dir = dirname(target)
-  const prefix = `${basename(target)}.`
+  const oldPrefix = `${basename(target)}.`
+  const prefix = `${tempStem(target)}.`
   let names: string[]
   // 目录列不出来（只写不可读这种权限组合）就跳过这一次清理，**不因此让写回失败** ——
   // 清不掉临时文件的代价是盘上多一份副本，而中断写回的代价是这一轮的记录全丢。
   try { names = readdirSync(dir) } catch { return }
   for (const name of names) {
-    if (!name.startsWith(prefix)) continue
     // 旧名字形状的文件可能是改名前被硬杀留下的，也可能是别的程序起的同形名字 ——
     // 分不开，所以**不删**；但也不悄悄留着：点名提醒一次，由人确认后手删（ADR-257）。
-    if (OLD_TEMP.test(name.slice(prefix.length))) {
+    if (name.startsWith(oldPrefix) && OLD_TEMP.test(name.slice(oldPrefix.length))) {
       const old = join(dir, name)
       if (!oldTempsNoticed.has(old)) {
         oldTempsNoticed.add(old)
@@ -266,6 +278,8 @@ function sweepStaleTemps(target: string): void {
       }
       continue
     }
+    // 开头不是这个目标的摘要：不是这个目标的临时文件
+    if (!name.startsWith(prefix)) continue
     // 没有本工具标记的名字不是本工具写的：再老、写它的进程死没死，都不动（ADR-257）。
     if (!name.endsWith(TEMP_MARK)) continue
     // 中间那段只认 `process.pid` 写得出来的：正规十进制（`1e3`、`007`、`0x10`、`-5` 都不是，

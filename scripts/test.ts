@@ -3786,9 +3786,12 @@ criterion('P2.f', 'P2.g')
 })
 await group('d4-memory', () => {
 suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过')
-// 整体替换的临时名协议（ADR-257）：`<目标>.<进程号>.kol-writeback.tmp`。
+// 整体替换的临时名协议（ADR-257）：目标所在目录里的 `<摘要>.<进程号>.kol-writeback.tmp`，
+// 摘要是目标文件名（不含目录）SHA-256 的前 16 个十六进制字符。
 // 残留清理只认带这个标记的名字；照协议手写，不从实现里取。
-const writebackTemp = (target: string, pid: number | string): string => `${target}.${pid}.kol-writeback.tmp`
+const writebackStem = (target: string): string =>
+  join(target, '..', createHash('sha256').update(target.slice(target.lastIndexOf('/') + 1)).digest('hex').slice(0, 16))
+const writebackTemp = (target: string, pid: number | string): string => `${writebackStem(target)}.${pid}.kol-writeback.tmp`
 // 事前预期：独立 oracle 2026-09-26、公开提案 atomic 部分；D4.k / ADR-44。
 // 控制与清理先完成，最后才发布目标标签；eq/ok 返回 void，不参与资格判定。
 {
@@ -3875,7 +3878,9 @@ const writebackTemp = (target: string, pid: number | string): string => `${targe
   const normal = atomicCollect(target => {
     const script = [
       "const fs = require('node:fs');",
-      "const file = process.argv[1] + '.' + process.pid + '.kol-writeback.tmp';",
+      "const path = require('node:path'), crypto = require('node:crypto');",
+      "const stem = crypto.createHash('sha256').update(path.basename(process.argv[1])).digest('hex').slice(0, 16);",
+      "const file = path.join(path.dirname(process.argv[1]), stem + '.' + process.pid + '.kol-writeback.tmp');",
       "fs.writeFileSync(file, 'STALE_FROM_CHILD');",
       "process.stdout.write(JSON.stringify({ pid: process.pid }));",
     ].join('\n')
@@ -3935,10 +3940,10 @@ const writebackTemp = (target: string, pid: number | string): string => `${targe
       if (!atomicUsable(c)) console.log(`     场景 ${index + 1} 停在：${c.stoppedAt}；清理确认=${c.cleaned}`)
     })
     if (allCleaned && cases.every(atomicUsable)) {
-      ok('D4.k 写回保留不能由进程号生成的数字邻文件', cases[0].matchesExpected === true)
-      ok('D4.k 写回保留不能原样往返的进程号文本', cases[1].matchesExpected === true)
-      ok('D4.k 写回保留超过 int32 范围的数字邻文件', cases[2].matchesExpected === true)
-      ok('D4.k 写回保留不带本工具标记的同形邻文件，写它的进程已死也不动', cases[3].matchesExpected === true)
+      ok('D4.ac 写回保留不能由进程号生成的数字邻文件', cases[0].matchesExpected === true)
+      ok('D4.ac 写回保留不能原样往返的进程号文本', cases[1].matchesExpected === true)
+      ok('D4.ac 写回保留超过 int32 范围的数字邻文件', cases[2].matchesExpected === true)
+      ok('D4.ac 写回保留不带本工具标记的同形邻文件，写它的进程已死也不动', cases[3].matchesExpected === true)
     }
   }
 }
@@ -4467,7 +4472,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${targe
     ok('数落在 99999 与 4194304 之间、没有标记的同形名字不动', existsSync(between))
     rmSync(between, { force: true })
     // 别的程序的标记与本工具的一样长，切掉结尾后中间那段照样是个进程号：只看结尾才分得开。
-    const otherTool = `${tmp}.${deadPid}.abc-writeback.tmp`
+    const otherTool = `${writebackStem(tmp)}.${deadPid}.abc-writeback.tmp`
     writeFileSync(otherTool, '别的程序的标记', 'utf8')
     utimesSync(otherTool, twoHoursAgo, twoHoursAgo)
     recordRecommendations([mk('tiktok', 'erin')], 'p')
@@ -4482,6 +4487,18 @@ const writebackTemp = (target: string, pid: number | string): string => `${targe
       ok(label, existsSync(name))
       rmSync(name, { force: true })
     }
+    criterion('D4.k', 'D4.ac')
+  }
+
+  // 临时名的长度与目标名无关：经验库的品类名最长 80 个字（D31.a），80 个汉字加 `.json` 是 245 字节，
+  // 临时名若照抄目标名再接进程号与标记，就超过文件系统 255 字节的名字上限，写回必失败（评审提出）
+  {
+    const longDir = mkdtempSync(join(tmpdir(), 'kol-d4-longname-'))
+    const longTarget = join(longDir, `${'汉'.repeat(80)}.json`)
+    let longThrew = ''
+    try { writeFileAtomic(longTarget, '{}') } catch (e) { longThrew = String(e) }
+    eq('目标名用满 80 个汉字时写回照常成功（临时名长度与目标名无关）', longThrew, '')
+    rmSync(longDir, { recursive: true, force: true })
   }
 
   // 清不掉的残留不让写回失败：占着临时名的是个目录时删不掉，写回照常
