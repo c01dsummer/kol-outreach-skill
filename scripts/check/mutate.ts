@@ -39,7 +39,7 @@ import { availableParallelism, tmpdir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { attributionFault } from './attribution-rule.js'
+import { attributionFault, exemptionClashes } from './attribution-rule.js'
 import { MUTATION_CATALOG, catalogFaultText, readCatalog } from './catalog-rule.js'
 import { orderBindingFaults, type OrderFault } from './order-rule.js'
 import { briefLeaks } from './why-rule.js'
@@ -209,6 +209,15 @@ if (fault?.kind === 'orphan') {
   exitWith(1, `✗ 变异集：${fault.entries.length} 条记在不存在的需求名下 —— 它们对任何一条需求都不算数\n`,
     ...fault.entries.map(o => `  ${o.id}  记在 ${o.req} 名下，而登记表里没有这条`),
     '\n  守检查链本身的写 harness；守某条需求的写它真实的编号。')
+}
+
+// 整条豁免了、名下又有负片：两句话不能都真，审计会把同一条判据同时印成「部分豁免」和「有负片守着」。
+// 判定在 `attribution-rule.ts` 的 `exemptionClashes`（只拦范围写成整条的，ADR-70「豁免与负片的互斥闸没建」）
+const clashes = exemptionClashes(exemptions, muts)
+if (clashes.length) {
+  exitWith(1, `✗ 变异集：${clashes.length} 条判据整条豁免了、名下又有负片 —— 豁免说没有判定可以认领，负片说改坏了有断言会红，两句不能都真\n`,
+    ...clashes.map(c => `  豁免 [${c.req}]  范围写的是整条，名下有 ${c.ids.join('、')}`),
+    '\n  负片守住的若只是一部分，把豁免的范围改写成没守住的那一部分；若整条都守住了，撤掉这条豁免；负片其实守的是别的判据，就改它记在谁名下。')
 }
 
 // `--brief` 打出去的每一段（变异的 why、豁免的范围与 why）都过一遍；排在上面拒重复编号之后 ——

@@ -90,7 +90,7 @@ import {
   validateRegistry,
   type Evidence, type Req, type TensionEvidence,
 } from './check/spec-rule.js'
-import { HARNESS, attributionFault, duplicateIds, orphanAttributions } from './check/attribution-rule.js'
+import { HARNESS, attributionFault, duplicateIds, exemptionClashes, orphanAttributions, wholeScope } from './check/attribution-rule.js'
 import { orderBindingFaults, type OrderFault, type OrderMutation } from './check/order-rule.js'
 import { skillFaults, type IndexEntry, type SkillDoc, type SkillFault, type SkillFaultKind, type SkillInput } from './check/skill-rule.js'
 import { briefSheet, declarationFindings, entryScripts, entrySheet, insideRoot, requirementSheet } from './check/admission-rule.js'
@@ -6442,6 +6442,25 @@ harness('需求登记表的完整性判定')
   // 显式豁免也走记错名下这一关，但不参与编号唯一 —— 两份名单不是同一份
   eq('豁免记错名下也抓得到', attributionFault(
     [{ id: 'M-a' }], [{ id: '豁免 H4', req: 'H4' }], known)?.kind, 'orphan')
+
+  // 整条豁免了、名下又有负片：两句话不能都真（ADR-70「豁免与负片的互斥闸没建」）。只拦范围写成整条的 ——
+  // 只豁免一部分时，名下的负片可能守的是另一半，按判据号一相交就拦会逼人删掉这一半唯一的缓解记录
+  eq('范围写法：「整条」本身算整条', wholeScope('整条'), true)
+  eq('范围写法：「整条（说明）」算整条', wholeScope('整条（预算账的适用范围）'), true)
+  eq('范围写法：只写一部分的不算整条', wholeScope('「任何位置」这个全称'), false)
+  eq('范围写法：「整条」后面不是全角括号的不算整条', wholeScope('整条里机器标不出的那几样'), false)
+  eq('范围写法：「整条」不在开头的不算整条', wholeScope('不是整条'), false)
+  const clashMuts = [{ id: 'M-a', req: 'P4.a' }, { id: 'M-b', req: 'P4.b' }, { id: 'M-c', req: 'P4.a' }, { id: 'M-d', req: 'P4' }]
+  eq('整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后',
+    exemptionClashes([{ req: 'P4.a', scope: '整条（说明）' }], clashMuts), [{ req: 'P4.a', ids: ['M-a', 'M-c'] }])
+  eq('只豁免一部分、名下有负片 —— 放行', exemptionClashes([{ req: 'P4.a', scope: '只在额度用完时' }], clashMuts), [])
+  eq('整条豁免、名下没有变异 —— 放行', exemptionClashes([{ req: 'P4.e', scope: '整条' }], clashMuts), [])
+  eq('整条豁免了判据、变异只记在它的需求名下 —— 放行，变异没说它守的是哪一条判据',
+    exemptionClashes([{ req: 'P4.e', scope: '整条' }], [{ id: 'M-d', req: 'P4' }]), [])
+  eq('没写范围的豁免不算整条 —— 放行', exemptionClashes([{ req: 'P4.a' }], clashMuts), [])
+  eq('几条豁免各自判，抓到的按豁免的先后列',
+    exemptionClashes([{ req: 'P4.b', scope: '整条' }, { req: 'P4.e', scope: '整条' }, { req: 'P4.a', scope: '整条' }], clashMuts),
+    [{ req: 'P4.b', ids: ['M-b'] }, { req: 'P4.a', ids: ['M-a', 'M-c'] }])
 
   // 反向：决策记录提到的编号必须真实存在 —— 「编号不回收复用」查得了的那一半
   const doc = '## ADR-07 标题\n\n- 冲击的需求：D1 · D9\n'

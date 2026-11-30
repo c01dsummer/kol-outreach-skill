@@ -1,5 +1,5 @@
 {
-  "$comment": "变异集是红线的负片。每个变异是一处故意违反某条需求的改动，跑它的验证者必须失败（缺省是测试；写了 by 的改跑别的。by 与 kills 同进同出 —— 写一个就要写另一个，kills 点明该红的是哪几条夹具，一组，每一条都要红）。变异存活 = 那条测试是假的，要修测试不是删变异。why 用需求语言写 —— `mutate --brief` 会把它单独打印给写测试的上下文（见 process/4-VERIFY.md）。对外契约里的名字算需求语言：stdout 字段、产出文件字段、提供方响应键、命令行参数。本仓库内部的函数名和代码表达式不算，mutate 会当场拦下。find 必须在目标文件里恰好出现一次（按起点数，重叠也算两处）：出现两处以上时 mutate 开跑前整跑拒绝并点名编号，零处照旧报「锚点失效」。",
+  "$comment": "变异集是红线的负片。每个变异是一处故意违反某条需求的改动，跑它的验证者必须失败（缺省是测试；写了 by 的改跑别的。by 与 kills 同进同出 —— 写一个就要写另一个，kills 点明该红的是哪几条夹具，一组，每一条都要红）。变异存活 = 那条测试是假的，要修测试不是删变异。why 用需求语言写 —— `mutate --brief` 会把它单独打印给写测试的上下文（见 process/4-VERIFY.md）。对外契约里的名字算需求语言：stdout 字段、产出文件字段、提供方响应键、命令行参数。本仓库内部的函数名和代码表达式不算，mutate 会当场拦下。find 必须在目标文件里恰好出现一次（按起点数，重叠也算两处）：出现两处以上时 mutate 开跑前整跑拒绝并点名编号，零处照旧报「锚点失效」。豁免的 scope 豁免整条判据时只用两种写法：「整条」，或「整条（说明）」；这样写的豁免名下又有变异，mutate 开跑前整跑拒绝（豁免说没有判定可以认领、负片说有断言会红，两句不能都真）；只豁免一部分的写法不受这一条拦。",
   "mutations": [
     {
       "id": "M-D15-a",
@@ -4421,6 +4421,115 @@
       "replace": "  return entries.filter(() => false)",
       "by": "test",
       "kills": ["记在不存在的编号名下 —— 抓到"]
+    },
+    {
+      "id": "M-H70-bk",
+      "req": "harness",
+      "why": "豁免的范围只写「整条」两个字时不算整条豁免 —— 整条豁免了、名下又有负片也放行，审计报告里同一条判据同时印成「部分豁免」与「有负片守着」",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "scope === '整条' || scope.startsWith('整条（')",
+      "replace": "scope.startsWith('整条（')",
+      "by": "test",
+      "kills": [
+        "范围写法：「整条」本身算整条"
+      ]
+    },
+    {
+      "id": "M-H70-bl",
+      "req": "harness",
+      "why": "范围以「整条」两个字开头、后面接的不是说明括号时也当成整条豁免 ——「整条里机器标不出的那几样」这种只豁免一部分的写法被拦下，逼人删掉这一半唯一的缓解记录",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "scope.startsWith('整条（')",
+      "replace": "scope.startsWith('整条')",
+      "by": "test",
+      "kills": [
+        "范围写法：「整条」后面不是全角括号的不算整条"
+      ]
+    },
+    {
+      "id": "M-H70-bm",
+      "req": "harness",
+      "why": "范围里任何地方出现「整条（」都当成整条豁免 —— 只豁免一部分的写法被拦下",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "scope === '整条' || scope.startsWith('整条（')",
+      "replace": "scope === '整条' || scope.includes('整条')",
+      "by": "test",
+      "kills": [
+        "范围写法：「整条」不在开头的不算整条"
+      ]
+    },
+    {
+      "id": "M-H70-bn",
+      "req": "harness",
+      "why": "只豁免一部分的判据、名下有负片也拦下 —— 负片可能守的是另一半，逼人删掉没守住那一半唯一的缓解记录",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "if (typeof e.scope !== 'string' || !wholeScope(e.scope)) return []",
+      "replace": "if (typeof e.scope !== 'string') return []",
+      "by": "test",
+      "kills": [
+        "只豁免一部分、名下有负片 —— 放行"
+      ]
+    },
+    {
+      "id": "M-H70-bo",
+      "req": "harness",
+      "why": "没写范围的豁免当成整条豁免 —— 名下有负片就拦，而豁免并没说它豁免的是整条",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "if (typeof e.scope !== 'string' || !wholeScope(e.scope)) return []",
+      "replace": "if (typeof e.scope === 'string' && !wholeScope(e.scope)) return []",
+      "by": "test",
+      "kills": [
+        "没写范围的豁免不算整条 —— 放行"
+      ]
+    },
+    {
+      "id": "M-H70-bp",
+      "req": "harness",
+      "why": "整条豁免了、名下又有负片也放行 —— 审计报告里同一条判据同时印成「部分豁免」与「有负片守着」，读的人分不出哪句是真的",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    return ids.length ? [{ req: e.req, ids }] : []",
+      "replace": "    return ids.length ? [] : []",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后",
+        "几条豁免各自判，抓到的按豁免的先后列"
+      ]
+    },
+    {
+      "id": "M-H70-bq",
+      "req": "harness",
+      "why": "整条豁免、名下一条变异都没有也拦下 —— 一条站得住的豁免被当成撞车",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    return ids.length ? [{ req: e.req, ids }] : []",
+      "replace": "    return [{ req: e.req, ids }]",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下没有变异 —— 放行"
+      ]
+    },
+    {
+      "id": "M-H70-br",
+      "req": "harness",
+      "why": "判据的豁免撞上记在它所属需求名下的变异也拦下 —— 那条变异没说它守的是哪一条判据，拦下逼人删掉站得住的豁免",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    const ids = muts.filter(m => m.req === e.req).map(m => m.id)",
+      "replace": "    const ids = muts.filter(m => e.req.startsWith(m.req)).map(m => m.id)",
+      "by": "test",
+      "kills": [
+        "整条豁免了判据、变异只记在它的需求名下 —— 放行，变异没说它守的是哪一条判据"
+      ]
+    },
+    {
+      "id": "M-H70-bs",
+      "req": "harness",
+      "why": "撞车报告里只列名下第一条变异 —— 人改掉一条以后再跑才看见下一条",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "    const ids = muts.filter(m => m.req === e.req).map(m => m.id)",
+      "replace": "    const ids = muts.filter(m => m.req === e.req).map(m => m.id).slice(0, 1)",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
     },
     {
       "id": "M-H8-d",

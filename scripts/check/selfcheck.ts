@@ -7441,6 +7441,38 @@ group('mutate-brief-leak-entry', [], () => {
     ex.stderr)
 })
 
+// ---- 整条豁免撞上名下的负片：入口开跑前用 exemptionClashes 拦下（ADR-70「豁免与负片的互斥闸没建」还上的那一节）----
+group('mutate-exemption-clash-entry', [], () => {
+  // 判定是纯函数 exemptionClashes，由需求测试 h-spec 断言、M-H70-bk..bs 守着；剩下的那一半是入口真的调了它、
+  // 点名哪条豁免撞了名下哪几条变异、`--brief` 一行清单也不打、以 1 结束。入口在自检的验证基础设施闭包里，
+  // 指名自检来验的变异会被「自己验自己」拦下，所以这一半只有这条自检夹具守（与上面 mutate-brief-leak-entry 同一个理由）。
+  // 一棵树：X1.a 整条豁免、名下一条变异（撞）；X1.b 只豁免一部分、名下也有一条（不撞，不许点名）。
+  const clashTmp = join(tmp, 'exemption-clash-entry')
+  mkdirSync(join(clashTmp, 'scripts', 'check'), { recursive: true })
+  mkdirSync(join(clashTmp, 'docs'), { recursive: true })
+  writeFileSync(join(clashTmp, 'docs', 'requirements.json'), JSON.stringify({ requirements: [
+    { id: 'X1', accept: [{ id: 'X1.a' }, { id: 'X1.b' }] },
+  ] }), 'utf8')
+  writeFileSync(join(clashTmp, 'scripts', 'check', 'mutations.json'), JSON.stringify({
+    mutations: [
+      { id: 'M-X-i', req: 'X1.a', why: '用户看到的总数少一', file: 'a.ts', find: 'x', replace: 'y' },
+      { id: 'M-X-j', req: 'X1.b', why: '用户看到的总数多一', file: 'a.ts', find: 'y', replace: 'z' },
+    ],
+    exemptions: [
+      { req: 'X1.a', scope: '整条（玩具判据）', why: '没有判定可以认领', mitigation: 'n/a' },
+      { req: 'X1.b', scope: '只在额度用完时', why: '这一支没有可观察的产出', mitigation: 'n/a' },
+    ],
+  }), 'utf8')
+  const r = runToolBoth('mutate --brief 在整条豁免撞上名下负片的树上以退出码 1 结束', 'mutate', ['--brief'], clashTmp, { status: 1 })
+  if (r.ok) named('mutate 开跑前点名整条豁免撞上的那几条变异，只豁免一部分的不点名',
+    r.stderr.includes('1 条判据整条豁免了、名下又有负片')
+      && r.stderr.includes('豁免 [X1.a]  范围写的是整条，名下有 M-X-i')
+      && !r.stderr.includes('X1.b') && !r.stderr.includes('M-X-j'),
+    r.stderr)
+  if (r.ok) named('mutate 拒绝整条豁免撞车时 --brief 的清单一行也没打', !r.stdout.includes('每条变异「违反了什么」') && !r.stdout.includes('M-X-'),
+    r.stdout)
+})
+
 // ---- 变异锚点对着树：入口真的读了目录与目标文件、逐条点名并照判定退出（ADR-70「变异残留」第三片，接线证明）----
 group('anchor-residue-entry', [], () => {
   // 判定是纯函数 anchorVerdict（编号重复先报、anchorFaults 的五种、连带），由需求测试 h-mutate 断言、M-H45-* 守着；
