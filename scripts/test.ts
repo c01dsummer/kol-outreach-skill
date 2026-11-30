@@ -4888,11 +4888,11 @@ suite('P4', '记忆读不出来时不产出名单 —— 已联系的人不得�
 
 })
 
-// D4.v 到 D4.aa（ADR-260）：同一个任务目录同一时刻只许一个命令写。期望只出自那两条判据的原话：
+// D4.v 到 D4.ab（ADR-260）：同一个任务目录同一时刻只许一个命令写。期望只出自那两条判据的原话：
 // 拿到的才写、没拿到的交回谁拿着；只放自己那一把；进程不在或进程号被复用才算陈旧；认不出一律当有人拿着
 await group('d4-task-lock', () => {
   suite('D4', '同一个任务目录同时只许一个命令写：拿锁、陈旧锁接手、认不出就拒绝')
-  criterion('D4.v', 'D4.w', 'D4.x', 'D4.y', 'D4.z', 'D4.aa')
+  criterion('D4.v', 'D4.w', 'D4.x', 'D4.y', 'D4.z', 'D4.aa', 'D4.ab')
   const dir = mkdtempSync(join(tmpdir(), 'kol-lock-'))
   try {
     const lock = join(dir, LOCK_NAME)

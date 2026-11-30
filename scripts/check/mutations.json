@@ -28718,7 +28718,7 @@
     },
     {
       "id": "M-D4-cb",
-      "req": "D4.x",
+      "req": "D4.ab",
       "why": "开机编号不同也当有人拿着：重启前留下的锁永远接不了",
       "file": "scripts/lib/task-lock.ts",
       "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
