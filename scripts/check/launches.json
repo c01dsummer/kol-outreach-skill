@@ -131,6 +131,7 @@
     {"config":"[\"test\",[\"d4-memory\"]]","launches":1,"maxPaid":null,"running":50,"stopping":0},
     {"config":"[\"test\",[\"d4-p3-budget-memory\"]]","launches":2,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"d4-pid-boundary\"]]","launches":0,"maxPaid":null,"running":8,"stopping":0},
+    {"config":"[\"test\",[\"d4-task-lock\"]]","launches":1,"maxPaid":null,"running":23,"stopping":0},
     {"config":"[\"test\",[\"d4s-independent-claim\"]]","launches":1,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"d4t-ignore-memory\"]]","launches":0,"maxPaid":null,"running":3,"stopping":0},
     {"config":"[\"test\",[\"d4t-independent-claim\"]]","launches":1,"maxPaid":null,"running":1,"stopping":0},
