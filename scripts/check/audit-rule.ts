@@ -38,6 +38,8 @@
  *
  * 死亡条件记在 ADR-85:关系钩那两节各一条;红线覆盖那两节判过,不该有。其中「可执行入口 ↔ 自检执行」那一节
  * 已在 ADR-251 撤了(它是读源码猜跑没跑,自检的孤儿检查跑着答同一个问题),剩判定模块那一条。
+ * 判定模块那一条的退路(ADR-81 改写过的那一版)照字面满了,已退成只报数:没人守的照样列、照样数,
+ * 审计不再因它以 1 结束(ADR-256)。
  */
 
 import { REDLINE_CAT, active, type Evidence, type Req } from './spec-rule.js'
@@ -52,6 +54,19 @@ export interface CheckFile { path: string; entry: boolean }
 /** 判定模块 = 检查目录下不是入口、也没有豁免的文件。 */
 export function judgmentModules(files: CheckFile[]): string[] {
   return files.filter(f => !f.entry && !(f.path in JUDGMENT_EXEMPT)).map(f => f.path).sort()
+}
+
+/**
+ * 没人守的判定模块在审计报告里怎么说：每个一行进待办，**只报数、不挡合并**（ADR-256：ADR-81 改写过的那条退路照字面满了，
+ * 需求所有者 2026-11-30 接受）。入口不再为它们加硬失败；这两句放在这里，是为了「只报数」与总结那句说不说真话有测试够得着。
+ */
+export function judgmentGaps(naked: readonly string[]): string[] {
+  return naked.map(f => `${f} 是判定模块但没有变异守着 —— 它的测试没被证明过会红（process/4-VERIFY.md 的第三拍）；只报数，不挡合并（ADR-256）`)
+}
+
+/** 审计通过时总结那句里讲判定模块的那半句：有没人守的就说出几个，不再写死「全部有变异守着」。 */
+export function judgmentSummary(naked: readonly string[]): string {
+  return naked.length ? `检查链有 ${naked.length} 个判定模块没有变异守着（只报数，ADR-256）` : '检查链的判定模块全部有变异守着'
 }
 
 /** 没有任何变异指向它的判定模块。 */
