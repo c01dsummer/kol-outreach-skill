@@ -4958,7 +4958,7 @@ suite('P4', '记忆读不出来时不产出名单 —— 已联系的人不得�
 
 })
 
-// D4.v 到 D4.ab（ADR-260 立锁，ADR-263 改选排队一直等、心跳判活）：同一个任务目录同一时刻只许一个命令写。
+// D4.ad 到 D4.aj（ADR-260 立锁，ADR-263 改选排队一直等、心跳判活，判据换成这七条）：同一个任务目录同一时刻只许一个命令写。
 // 期望只出自那几条判据的原话：一次只一个拿到、只放自己那一把；拿不到就排队、按先后、说清在等谁；
 // 在不在只看心跳（文件在不在变），盯满陈旧线没变才接手并说清是谁；死掉的排队条不挡人；被接手的那一方自己停下。
 // 这一组在同一个进程里跑：时间与睡眠是假的（睡一下就把假钟往前拨，到点的「别人的动作」照时刻先后发生），
@@ -5153,7 +5153,7 @@ await group('d4-task-lock', () => {
       eq('心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后心跳又跳过也不再补',
         [beating, back, ticked, after], [true, true, true, false])
     }
-    criterion('D4.v', 'D4.w', 'D4.x', 'D4.y', 'D4.aa', 'D4.ab')
+    criterion('D4.ad', 'D4.ae', 'D4.af', 'D4.ag', 'D4.ai', 'D4.aj')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -5292,11 +5292,11 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
         eq('被接手的那一方继续时自己停下：锁还在接手的那个手上时，心跳线程发现锁换了主人就结束它、stderr 说清为什么停；接手的那个照常写完',
           [lines(stopLog), y.out.trim(), xGone, x.child.signalCode, x.err.includes('的锁被别的命令接手了'), yStill, status(y)],
           [['in X', 'in Y', 'out Y'], 'took', true, 'SIGKILL', true, true, [0, null]])
-        criterion('D4.z')
+        criterion('D4.ah')
       }
-      // 接手中文件的排他（D4.aa）不在这里认：只有排在最前的才去接手，这几个进程撞不到接手中文件上，那一条由 d4-task-lock 的单进程断言守；
-      // 被暂停那一段（D4.z）Windows 上没有暂停信号，不跑也不认，认在上面那一段里面
-      criterion('D4.v', 'D4.w', 'D4.x')
+      // 接手中文件的排他（D4.ai）不在这里认：只有排在最前的才去接手，这几个进程撞不到接手中文件上，那一条由 d4-task-lock 的单进程断言守；
+      // 被暂停那一段（D4.ah）Windows 上没有暂停信号，不跑也不认，认在上面那一段里面
+      criterion('D4.ad', 'D4.ae', 'D4.af')
     } finally {
       for (const k of kids) if (k.child.exitCode === null && k.child.signalCode === null) k.child.kill('SIGKILL')
       await Promise.all(kids.map(k => k.done))

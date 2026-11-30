@@ -28538,7 +28538,7 @@
     },
     {
       "id": "M-D4-dg",
-      "req": "D4.v",
+      "req": "D4.ad",
       "why": "已经有人拿着锁时照样把锁文件换成自己的：两个命令都以为拿到了",
       "file": "scripts/lib/task-lock.ts",
       "find": "try { linkSync(tmp, file); return true }",
@@ -28548,7 +28548,7 @@
     },
     {
       "id": "M-D4-dh",
-      "req": "D4.v",
+      "req": "D4.ad",
       "why": "放锁时不看锁文件还是不是自己写的那一份：把别人拿着的锁删了",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (now === text) { try { unlinkSync(file) }",
@@ -28558,7 +28558,7 @@
     },
     {
       "id": "M-D4-di",
-      "req": "D4.v",
+      "req": "D4.ad",
       "why": "锁文件里不带随机标记：同一进程同一时刻先后拿两次内容一样，旧的那次放锁会删掉新拿的锁",
       "file": "scripts/lib/task-lock.ts",
       "find": ", nonce: randomBytes(8).toString('hex') })}\\n`",
@@ -28568,7 +28568,7 @@
     },
     {
       "id": "M-D4-dj",
-      "req": "D4.w",
+      "req": "D4.ae",
       "why": "没看有没有人在排就直接拿：锁一空着，后来的就插到排着队的前面",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (tickets().length === 0 && createWith(file, first))",
@@ -28578,7 +28578,7 @@
     },
     {
       "id": "M-D4-dk",
-      "req": "D4.w",
+      "req": "D4.ae",
       "why": "轮没轮到不看前面还有没有人在排：锁一空，排在后面的也去拿",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (ahead === 0) {",
@@ -28588,7 +28588,7 @@
     },
     {
       "id": "M-D4-cn",
-      "req": "D4.w",
+      "req": "D4.ae",
       "why": "排队时不说正被哪个命令用着：人不知道在等谁",
       "file": "scripts/lib/task-lock.ts",
       "find": "正被另一个命令用着：${describe(parseHolder(lock.stamp.text))}；",
@@ -28598,7 +28598,7 @@
     },
     {
       "id": "M-D4-co",
-      "req": "D4.w",
+      "req": "D4.ae",
       "why": "排队时每看一次就说一遍：stderr 被同一句刷满",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (line !== said) { env.say(line); said = line }",
@@ -28608,7 +28608,7 @@
     },
     {
       "id": "M-D4-cp",
-      "req": "D4.w",
+      "req": "D4.ae",
       "why": "锁空着、前面有人在排时不说前面还有几个",
       "file": "scripts/lib/task-lock.ts",
       "find": "`⏳ ${dir} 前面还有 ${ahead} 个命令在排，排队等。`",
@@ -28618,7 +28618,7 @@
     },
     {
       "id": "M-D4-cq",
-      "req": "D4.x",
+      "req": "D4.af",
       "why": "一看到锁就当它陈旧：还在跳的锁被抢走，两个命令同时写",
       "file": "scripts/lib/task-lock.ts",
       "find": "t - was.since >= this.env.timing.staleMs",
@@ -28628,7 +28628,7 @@
     },
     {
       "id": "M-D4-cr",
-      "req": "D4.x",
+      "req": "D4.af",
       "why": "判有没有在动只看内容不看修改时间：心跳只刷新修改时间，还在跳的锁被当成不动了、抢走",
       "file": "scripts/lib/task-lock.ts",
       "find": "return { key: `${statSync(file).mtimeMs}\\n${text}`, text }",
@@ -28638,7 +28638,7 @@
     },
     {
       "id": "M-D4-cs",
-      "req": "D4.x",
+      "req": "D4.af",
       "why": "心跳线程不刷新修改时间：拿着锁的命令过了陈旧线就被别人接手",
       "file": "scripts/lib/task-lock.ts",
       "find": "try { const t = new Date(); fs.utimesSync(file, t, t) } catch {}",
@@ -28648,7 +28648,7 @@
     },
     {
       "id": "M-D4-ct",
-      "req": "D4.y",
+      "req": "D4.ag",
       "why": "接手了陈旧锁却不说接手的是谁的",
       "file": "scripts/lib/task-lock.ts",
       "find": "return held(text, was)",
@@ -28658,7 +28658,7 @@
     },
     {
       "id": "M-D4-cu",
-      "req": "D4.y",
+      "req": "D4.ag",
       "why": "认不出是谁写的锁文件不按心跳判、永远不接手：这个目录从此谁都写不了",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (lock.state === 'stale') {",
@@ -28668,7 +28668,7 @@
     },
     {
       "id": "M-D4-cv",
-      "req": "D4.y",
+      "req": "D4.ag",
       "why": "入口接手了陈旧锁不在 stderr 说一句",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (h.tookOver !== undefined) env.say(",
@@ -28678,7 +28678,7 @@
     },
     {
       "id": "M-D4-cw",
-      "req": "D4.ab",
+      "req": "D4.aj",
       "why": "死掉的排队条也算在前面排着：排队的命令被杀了，后面的命令永远等",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (o.state === 'stale') removeIfStamp(join(dir, n), o.stamp.key)\n        else if (o.state === 'live') ahead++",
@@ -28688,7 +28688,7 @@
     },
     {
       "id": "M-D4-cx",
-      "req": "D4.x",
+      "req": "D4.af",
       "why": "排队条被人当成死的删了，主人的心跳线程不补回去：它的位置没了",
       "file": "scripts/lib/task-lock.ts",
       "find": "try { fs.writeFileSync(file, w.text, { flag: 'wx' }) } catch {}",
@@ -28698,7 +28698,7 @@
     },
     {
       "id": "M-D4-cy",
-      "req": "D4.w",
+      "req": "D4.ae",
       "why": "心跳线程看不到主线对排队条记下的「不跳了」：撤掉的排队条又被补回来、挡住后面的人（只改排队条这一路：锁那一路也改的话，放掉的锁被当成被人接手、整个测试进程被结束，判成跑不起来而不是被抓到）",
       "file": "scripts/lib/task-lock.ts",
       "find": "const dropped = w => Atomics.load(w.off, 0) === 1",
@@ -28708,7 +28708,7 @@
     },
     {
       "id": "M-D4-cz",
-      "req": "D4.aa",
+      "req": "D4.ai",
       "why": "接手陈旧锁不先建接手中文件：别人正在接手时也去接手",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (!createWith(guard, text)) {",
@@ -28718,7 +28718,7 @@
     },
     {
       "id": "M-D4-dl",
-      "req": "D4.aa",
+      "req": "D4.ai",
       "why": "建好接手中文件后不再核一遍锁：判陈旧之后锁换了主人（原来的放了、别人刚拿到），照样删掉别人的新锁再建自己的",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (now !== 'absent' && now.key !== staleKey) return false",
@@ -28728,7 +28728,7 @@
     },
     {
       "id": "M-D4-da",
-      "req": "D4.aa",
+      "req": "D4.ai",
       "why": "接手中文件不动了也不清：接手的那个死在半路，这个目录从此谁都接不了",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (g.state === 'stale') removeIfStamp(guard, g.stamp.key)",
@@ -28738,7 +28738,7 @@
     },
     {
       "id": "M-D4-db",
-      "req": "D4.aa",
+      "req": "D4.ai",
       "why": "接手完不删接手中文件：等这把锁再变成陈旧锁时，下一个要接手的命令要多等一整条陈旧线",
       "file": "scripts/lib/task-lock.ts",
       "find": "} finally { removeIfSame(guard, text) }",
@@ -28748,7 +28748,7 @@
     },
     {
       "id": "M-D4-dc",
-      "req": "D4.z",
+      "req": "D4.ah",
       "why": "锁被接手了，原来拿锁的那个继续时不停下：两个命令同时写",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (w.kind === 'lock') { try { fs.writeSync(2, w.lost) } catch {} process.kill(process.pid, 'SIGKILL') }",
@@ -28758,7 +28758,7 @@
     },
     {
       "id": "M-D4-dd",
-      "req": "D4.x",
+      "req": "D4.af",
       "why": "自己被冻住过（整台机器、容器暂停）醒来后照旧按冻住前开始计时：对方的心跳也一起停着，醒来一看就当它不在、抢走还活着的锁",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (this.last !== undefined && t - this.last > this.env.timing.staleMs / 2) this.seen.clear()",
@@ -28768,7 +28768,7 @@
     },
     {
       "id": "M-D4-de",
-      "req": "D4.v",
+      "req": "D4.ad",
       "why": "同一个进程又来拿自己拿着的锁时不报错：排在自己后面，心跳一直在跳，永远等下去",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (mine.has(file)) throw new Error(`这个进程已经拿着 ${file}，又来拿一次`)",
@@ -28778,7 +28778,7 @@
     },
     {
       "id": "M-D4-df",
-      "req": "D4.v",
+      "req": "D4.ad",
       "why": "旧的那次放锁不看自己是不是还拿着就停心跳：同一进程后来新拿的那一把没了心跳，一分钟后被别人接手，而它还在写",
       "file": "scripts/lib/task-lock.ts",
       "find": "if (mine.get(file) !== text) return; mine.delete(file);",
