@@ -201,7 +201,7 @@ import {
   readdirSync, chmodSync, statSync, symlinkSync, lstatSync, utimesSync, cpSync, realpathSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   AccountAssessment, AudienceRiskAssessment, CollaborationQuote, Creator, DiscoverySource, EnrichmentState, MetricSource, NormalizedPublicPost, RecentPost, SearchTask, TaskState,
 } from './lib/types.js'
@@ -279,6 +279,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-launch-entry', needs: [] },
   { id: 'h-iou-gate', needs: [] },
   { id: 'h-iou-gate-entry', needs: [] },
+  { id: 'h-mutate-git-errors', needs: [] },
   { id: 'h-launch-preload', needs: [] },
   { id: 'h-launch-preload-edge', needs: [] },
   { id: 'h-prebuilt', needs: [] },
@@ -6443,13 +6444,13 @@ harness('需求登记表的完整性判定')
   eq('豁免记错名下也抓得到', attributionFault(
     [{ id: 'M-a' }], [{ id: '豁免 H4', req: 'H4' }], known)?.kind, 'orphan')
 
-  // 整条豁免了、名下又有负片：两句话不能都真（ADR-70「豁免与负片的互斥闸没建」）。只拦范围写成整条的 ——
+  // 整条豁免了、名下又有负片：两句话不能都真（ADR-261）。只拦范围写成整条的 ——
   // 只豁免一部分时，名下的负片可能守的是另一半，按判据号一相交就拦会逼人删掉这一半唯一的缓解记录
   eq('范围写法：「整条」本身算整条', wholeScope('整条'), true)
   eq('范围写法：「整条（说明）」算整条', wholeScope('整条（预算账的适用范围）'), true)
   eq('范围写法：只写一部分的不算整条', wholeScope('「任何位置」这个全称'), false)
   eq('范围写法：「整条」后面不是全角括号的不算整条', wholeScope('整条里机器标不出的那几样'), false)
-  eq('范围写法：「整条」不在开头的不算整条', wholeScope('不是整条'), false)
+  eq('范围写法：「整条」不在开头的不算整条', [wholeScope('不是整条'), wholeScope('只豁免一半，不是整条（见上）')], [false, false])
   const clashMuts = [{ id: 'M-a', req: 'P4.a' }, { id: 'M-b', req: 'P4.b' }, { id: 'M-c', req: 'P4.a' }, { id: 'M-d', req: 'P4' }]
   eq('整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后',
     exemptionClashes([{ req: 'P4.a', scope: '整条（说明）' }], clashMuts), [{ req: 'P4.a', ids: ['M-a', 'M-c'] }])
@@ -13969,6 +13970,44 @@ await group('h-iou-gate-entry', () => {
     rmSync(join(toy.dir, '.git'), { recursive: true, force: true })
     const bare = run()
     eq('入口：不是 git 仓库时说无从比较，以 1 退出', [bare.status, bare.stdout.startsWith('✗ 新登记闸门：无从比较 —— ')], [1, true])
+  })
+})
+
+// ADR-221「变异派工问 git 的出错分支没有变异」：变异一步问 git 答不上来时照规矩停下、说出是哪一步。
+// 在玩具仓库里真起变异入口，PATH 前面放一个假 git：碰到指定的那一问就以 128 退出，其余交给真 git。两处都在派任何验证者之前退出，
+// 所以只起变异入口自己、不起验证者，也没有见齐就停或派工的时序（与 ADR-70「见齐就停与派工硬来那两刀没有负片」那种夹具不同）
+await group('h-mutate-git-errors', () => {
+  harness('变异一步问 git 出错：派工前问不出要带哪些文件以 1 退出、说是哪一问；维护基线问不出来照「没有共同祖先」停下（在玩具仓库里真起，假 git 只拒一问）')
+  const entry = join(process.cwd(), 'scripts/check/mutate.ts')
+  withToyRepo((toy, more) => {
+    const q = "'"
+    toy.write('docs/requirements.json', JSON.stringify({ requirements: [{ id: 'X1', accept: [{ id: 'X1.a' }] }] }))
+    toy.write('docs/ARCHITECTURE.md', '<!-- BEGIN:ORDER -->\n| 位置 | 守它的变异 |\n|---|---|\n<!-- END:ORDER -->\n')
+    toy.write('scripts/check/a.ts', "export const v = 'keep'\nexport const w = 'hold'\n")
+    toy.write('scripts/test.ts', [`import { v, w } from ${q}./check/a.js${q}`,
+      `if (v !== ${q}keep${q} || w !== ${q}hold${q}) { console.log(${q}\\n1 个失败\\n${q}); process.exitCode = 1 }`].join('\n') + '\n')
+    // 两条变异：只有一条时派不出两个 worker、走串行那一路，问不到要带哪些文件
+    const mut = (id: string, find: string, replace: string) => ({ id, req: 'X1.a', why: '把那个值改掉，测试该红', file: 'scripts/check/a.ts', find, replace })
+    toy.write('scripts/check/mutations.json', JSON.stringify({ mutations: [mut('M-J-a', 'keep', 'gone'), mut('M-J-b', 'hold', 'lost')], exemptions: [] }))
+    toy.git('init', '-q', '-b', 'main')
+    toy.git('add', '--', 'scripts', 'docs'); toy.git('commit', '-qm', 'base'); toy.git('commit', '-q', '--allow-empty', '-m', 'head')
+    const base = toy.git('rev-parse', 'HEAD^1')
+    const bin = more('bin')
+    const realGit = cxSpawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+    const run = (refuse: string, extra: Record<string, string>) => {
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "${refuse}" ] && { echo "假 git 不答 $a" >&2; exit 128; }; done\nexec "${realGit}" "$@"\n`)
+      chmodSync(join(bin, 'git'), 0o755)
+      const env: NodeJS.ProcessEnv = { ...fixtureEnv({}), PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`, SIZE_PR_BASE: '' }
+      for (const k of Object.keys(env)) if (k.startsWith('MUTATE_') || k.startsWith('GITHUB_')) delete env[k]
+      return cxSpawnSync(...tsxCommand([entry, '--jobs=2']), { cwd: toy.dir, encoding: 'utf8', timeout: 120_000, env: { ...env, ...extra } })
+    }
+    const copy = run('--show-prefix', { MUTATE_BASE_SHA: base })
+    eq('派工前问 git 要带哪些文件、git 答不上来：以 1 退出，说是哪一问、git 的原话，没建隔离目录也没施加变异',
+      [copy.status, /没法问 git 哪些文件要带进 worker 的副本（git rev-parse --show-prefix）—— 假 git 不答 --show-prefix；没有建任何隔离目录，也没施加任何变异/.test(copy.stderr ?? '')],
+      [1, true])
+    const trunk = run('merge-base', {})
+    eq('维护基线要问主干与当前提交的共同祖先、git 答不上来：当成没有共同祖先、以 1 退出，不当成答了个空',
+      [trunk.status, (trunk.stderr ?? '').trim().split('\n').at(-1)], [1, '✗ 维护基线：HEAD 与 main 没有共同祖先；未施加任何变异'])
   })
 })
 

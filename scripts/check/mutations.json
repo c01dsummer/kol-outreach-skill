@@ -4452,7 +4452,7 @@
       "why": "范围里任何地方出现「整条（」都当成整条豁免 —— 只豁免一部分的写法被拦下",
       "file": "scripts/check/attribution-rule.ts",
       "find": "scope === '整条' || scope.startsWith('整条（')",
-      "replace": "scope === '整条' || scope.includes('整条')",
+      "replace": "scope === '整条' || scope.includes('整条（')",
       "by": "test",
       "kills": [
         "范围写法：「整条」不在开头的不算整条"
@@ -4487,8 +4487,8 @@
       "req": "harness",
       "why": "整条豁免了、名下又有负片也放行 —— 审计报告里同一条判据同时印成「部分豁免」与「有负片守着」，读的人分不出哪句是真的",
       "file": "scripts/check/attribution-rule.ts",
-      "find": "    return ids.length ? [{ req: e.req, ids }] : []",
-      "replace": "    return ids.length ? [] : []",
+      "find": "    return [clash]",
+      "replace": "    return []",
       "by": "test",
       "kills": [
         "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后",
@@ -4500,8 +4500,8 @@
       "req": "harness",
       "why": "整条豁免、名下一条变异都没有也拦下 —— 一条站得住的豁免被当成撞车",
       "file": "scripts/check/attribution-rule.ts",
-      "find": "    return ids.length ? [{ req: e.req, ids }] : []",
-      "replace": "    return [{ req: e.req, ids }]",
+      "find": "    if (ids.length === 0) return []",
+      "replace": "    if (false) return []",
       "by": "test",
       "kills": [
         "整条豁免、名下没有变异 —— 放行"
@@ -4529,6 +4529,54 @@
       "by": "test",
       "kills": [
         "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
+    },
+    {
+      "id": "M-H70-cm",
+      "req": "harness",
+      "why": "撞车报告里写错是哪条判据 —— 人照着去改了一条不相干的豁免",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "const clash: ExemptionClash = { req: e.req, ids: ids }",
+      "replace": "const clash: ExemptionClash = { req: 'P' + e.req, ids: ids }",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
+    },
+    {
+      "id": "M-H70-cn",
+      "req": "harness",
+      "why": "撞车报告里名下的变异一条也不列 —— 人不知道该改哪几条",
+      "file": "scripts/check/attribution-rule.ts",
+      "find": "const clash: ExemptionClash = { req: e.req, ids: ids }",
+      "replace": "const clash: ExemptionClash = { req: e.req, ids: [] }",
+      "by": "test",
+      "kills": [
+        "整条豁免、名下有负片 —— 抓到，列出名下每一条变异，照目录里的先后"
+      ]
+    },
+    {
+      "id": "M-H70-co",
+      "req": "harness",
+      "why": "派工前问 git 要带哪些文件、git 答不上来也照常往下走：拿一份空的或半截的清单建副本，错被吞掉",
+      "file": "scripts/check/mutate.ts",
+      "find": "    if (r.error !== undefined || r.status !== 0) {\n      exitWith(1, `✗ 变异测试：没法问 git 哪些文件",
+      "replace": "    if (r.error !== undefined && r.status !== 0) {\n      exitWith(1, `✗ 变异测试：没法问 git 哪些文件",
+      "by": "test",
+      "kills": [
+        "派工前问 git 要带哪些文件、git 答不上来：以 1 退出，说是哪一问、git 的原话，没建隔离目录也没施加变异"
+      ]
+    },
+    {
+      "id": "M-H70-cp",
+      "req": "harness",
+      "why": "维护基线问 git、git 答不上来被当成答了个空：拒绝时说的原因换成了别的，人照着去查错了地方",
+      "file": "scripts/check/mutate.ts",
+      "find": "  return r.error === undefined && r.status === 0 ? r.stdout.toString('utf8').trim() : null",
+      "replace": "  return r.error === undefined ? r.stdout.toString('utf8').trim() : null",
+      "by": "test",
+      "kills": [
+        "维护基线要问主干与当前提交的共同祖先、git 答不上来：当成没有共同祖先、以 1 退出，不当成答了个空"
       ]
     },
     {

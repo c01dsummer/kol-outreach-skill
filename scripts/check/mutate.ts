@@ -212,7 +212,7 @@ if (fault?.kind === 'orphan') {
 }
 
 // 整条豁免了、名下又有负片：两句话不能都真，审计会把同一条判据同时印成「部分豁免」和「有负片守着」。
-// 判定在 `attribution-rule.ts` 的 `exemptionClashes`（只拦范围写成整条的，ADR-70「豁免与负片的互斥闸没建」）
+// 判定在 `attribution-rule.ts` 的 `exemptionClashes`（只拦范围写成整条的，ADR-261）
 const clashes = exemptionClashes(exemptions, muts)
 if (clashes.length) {
   exitWith(1, `✗ 变异集：${clashes.length} 条判据整条豁免了、名下又有负片 —— 豁免说没有判定可以认领，负片说改坏了有断言会红，两句不能都真\n`,

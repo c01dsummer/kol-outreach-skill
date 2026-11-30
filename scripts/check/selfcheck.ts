@@ -7441,11 +7441,11 @@ group('mutate-brief-leak-entry', [], () => {
     ex.stderr)
 })
 
-// ---- 整条豁免撞上名下的负片：入口开跑前用 exemptionClashes 拦下（ADR-70「豁免与负片的互斥闸没建」还上的那一节）----
+// ---- 整条豁免撞上名下的负片：入口开跑前用 exemptionClashes 拦下（ADR-261）----
 group('mutate-exemption-clash-entry', [], () => {
-  // 判定是纯函数 exemptionClashes，由需求测试 h-spec 断言、M-H70-bk..bs 守着；剩下的那一半是入口真的调了它、
+  // 判定是纯函数 exemptionClashes，由需求测试 h-spec 断言、M-H70-bk..bs 与 cm、cn 守着；剩下的那一半是入口真的调了它、
   // 点名哪条豁免撞了名下哪几条变异、`--brief` 一行清单也不打、以 1 结束。入口在自检的验证基础设施闭包里，
-  // 指名自检来验的变异会被「自己验自己」拦下，所以这一半只有这条自检夹具守（与上面 mutate-brief-leak-entry 同一个理由）。
+  // 指名自检来验的变异会被「自己验自己」拦下；指名需求测试的不被拦，但没有需求测试起到这一处，所以这一半只有这条自检夹具守（ADR-261 第二节）。
   // 一棵树：X1.a 整条豁免、名下一条变异（撞）；X1.b 只豁免一部分、名下也有一条（不撞，不许点名）。
   const clashTmp = join(tmp, 'exemption-clash-entry')
   mkdirSync(join(clashTmp, 'scripts', 'check'), { recursive: true })
