@@ -391,6 +391,8 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-rule', needs: [] },
   { id: 'h-observer-preload', needs: [] },
   { id: 'h-observer-run', needs: [] },
+  { id: 'h-observer-spawn-cert', needs: [] },
+  { id: 'h-observer-spawn-run', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
   { id: 'h-blackbox-many-task-files', needs: [] },
@@ -28010,6 +28012,132 @@ await group('h-observer-run', async () => {
     try { loader = String(JSON.parse(got.stdout)[1]) } catch { loader = `读不出加载顺序（退出码 ${got.status}）：${(got.stderr ?? '').slice(0, 300)}` }
     eq('观察器运行器：node_modules 是指向别处的软链时，加载器地址落在仓库根下的 node_modules 里（沙箱照搬的那一处），不是软链目标的真实路径',
       [realpathSync(modules) !== modules, loader.startsWith(`${pathToFileURL(modules).href}/`) ? '落在仓库根下的 node_modules 里' : loader], [true, '落在仓库根下的 node_modules 里'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ADR-221「观察器运行器起进程那一半没有变异」：认证时起受控目标与两个探针、起入口时拼沙箱参数与环境、收证据。
+// 换一个假的 bwrap 进来（不要真 bwrap，Mac 上也跑）：它把自己收到的参数、环境变量名与当前目录记一行；参数里有断网那一项时，
+// 认证的断网里那个探针不真连，照参数里盖住的路径交回「被拒、只有 lo、盖住的都是空的」；其余一律在 --chdir 那一处
+// 把 -- 后面那条命令当自己的子进程起（入口的上一级进程就是运行器起的那一个），没有断网那一项就原样起、不装
+// 两组共用的假 bwrap：它把自己收到的参数、环境变量名与当前目录记一行；参数里有断网那一项时，认证的断网里那个探针不真连，
+// 照参数里盖住的路径交回「被拒、只有 lo、盖住的都是空的」；其余一律在 --chdir 那一处把 -- 后面那条命令当自己的子进程起
+// （入口的上一级进程就是运行器起的那一个）。拆两组是因为一组起十次进程乘十九条变异超了启动数上限（ADR-145、ADR-131 拆组）
+const fakeBwrapIn = (dir: string) => {
+  const log = join(dir, 'fake-bwrap.jsonl'), fake = join(dir, 'fake-bwrap')
+  writeFileSync(fake, [`#!${realpathSync(process.execPath)}`,
+    `import fs from 'node:fs'; import os from 'node:os'; import { spawnSync } from 'node:child_process'`,
+    `const argv = process.argv.slice(2)`,
+    `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, env: Object.keys(process.env).sort(), cwd: process.cwd() }) + '\\n')`,
+    `if (argv[0] === '--version') { console.log('bubblewrap 0.0-fake'); process.exit(0) }`,
+    `const cut = argv.indexOf('--'), opts = argv.slice(0, cut), cmd = argv.slice(cut + 1), chdir = opts[opts.indexOf('--chdir') + 1]`,
+    `const has = (...seq) => opts.some((_, i) => seq.every((s, j) => s === undefined || opts[i + j] === s))`,
+    `if (opts.includes('--unshare-net') && cmd[1]?.endsWith('/probe.mjs')) {`,
+    `  const masks = Object.fromEntries(JSON.parse(cmd[4]).map(p => [p, has('--tmpfs', p) ? { dir: 0 } : has('--ro-bind', undefined, p) ? { file: 0 } : { absent: 'ENOENT' }]))`,
+    `  console.log(JSON.stringify({ result: 'error', code: 'ECONNREFUSED', interfaces: ['lo'], env: Object.keys(process.env).sort(), masks })); process.exit(0) }`,
+    `if (cmd.at(-2) === 'hang') { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 4000) } else {`,
+    `const r = spawnSync(cmd[0], cmd.slice(1), { cwd: chdir, stdio: 'inherit', env: process.env })`,
+    `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0)) }`, ''].join('\n'))
+  chmodSync(fake, 0o755)
+  const calls = () => rf(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { argv: string[]; env: string[]; cwd: string })
+  return { fake, log, calls }
+}
+
+await group('h-observer-spawn-cert', async () => {
+  harness('零请求观察器运行器起进程那一半之认证：起受控目标与两个探针（换一个假的 bwrap，不要真 bwrap）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const net = await import('node:net')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, calls } = fakeBwrapIn(dir)
+    const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake })
+    const certEnv = Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder' })).sort()
+    const inside = calls().find(c => c.argv.includes('--unshare-net'))
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    const readJson = (f: string) => { try { return JSON.parse(rf(join(evidence, f), 'utf8')) } catch { return undefined } }
+    eq('观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立',
+      [cert.problems, cert.certified, ['probe-outside.json', 'probe-inside.json', 'layout.json'].filter(f => readJson(f) === undefined), readJson('verdict.json')?.certified],
+      [[], true, [], true])
+    eq('观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录',
+      [inside === undefined ? '断网里没经 bwrap' : inside.argv.slice(0, 1), inside?.argv.slice(inside.argv.indexOf('--') + 1, inside.argv.indexOf('--') + 3),
+        inside?.argv[inside.argv.indexOf('--chdir') + 1]],
+      [['--unshare-net'], [realpathSync(process.execPath), join(evidence, 'probe.mjs')], evidence])
+    eq('观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承', inside?.env, certEnv)
+    eq('观察器运行器认证：探针要看的盖住路径一个不少交进断网里（gh 配置目录与仓库根的 .env、.env.local）',
+      inside === undefined ? undefined : Object.keys((parse(readJson('probe-inside.json')?.stdout).masks as object | undefined) ?? {}).length,
+      cert.certified ? cert.isolation.layout.ghDirs.length + 2 : -1)
+    const text = (f: string) => { try { return rf(join(evidence, f), 'utf8') } catch { return '' } }
+    const outside = readJson('probe-outside.json'), seen = text('listener.seen').split('\n').filter(Boolean)
+    eq('观察器运行器认证：断网外的探针不进沙箱、连上受控目标拿到 ack，受控目标只记下断网外那一个令牌',
+      [parse(outside?.stdout).result, seen.length, seen[0]?.startsWith('outside-')], ['acked', 1, true])
+    const port = Number(text('listener.port'))
+    const refused = async () => {
+      if (!Number.isInteger(port) || port <= 0) return '受控目标没交出端口'
+      for (let i = 0; i < 100; i++) {
+        const code = await new Promise<string>(done => { const s = net.connect(port, '127.0.0.1')
+          s.on('connect', () => { s.destroy(); done('connected') }); s.on('error', e => done((e as NodeJS.ErrnoException).code ?? 'error')) })
+        if (code === 'ECONNREFUSED') return code
+        await new Promise(r => setTimeout(r, 20))
+      }
+      return '两秒后还有人听（连得上或连上就被断）'
+    }
+    eq('观察器运行器认证：认证完受控目标就被停掉，那个端口不再有人听', await refused(), 'ECONNREFUSED')
+    // 没有断网那一项的 bwrap：探针原样起、连得上，认证必须不成立（假 bwrap 本身没把断网做成真的）
+    const leak = join(dir, 'leak')
+    writeFileSync(leak, rf(fake, 'utf8').replace(`opts.includes('--unshare-net') &&`, 'false &&')); chmodSync(leak, 0o755)
+    const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak })
+    eq('观察器运行器认证：断网里的探针真连上了受控目标时认证不成立', [leaky.certified, leaky.problems.includes('断网里连上了受控目标：断网不成立')], [false, true])
+
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 起入口那一半：先在同一个假 bwrap 下认证一次（前提），再起入口两次（照常跑完、时限到了被杀）
+await group('h-observer-spawn-run', async () => {
+  harness('零请求观察器运行器起进程那一半之起入口：拼沙箱参数与环境、收证据、时限到了打死（换一个假的 bwrap，不要真 bwrap）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const os = await import('node:os')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, calls } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    eq('观察器运行器起入口的前提：同一个假 bwrap 下认证成立（不成立时下面几条不跑，这一条红）', cert.problems, [])
+    if (!cert.certified) return
+    const cwd = join(dir, 'cwd'), ev = join(dir, 'run')
+    mkdirSync(cwd)
+    const before = calls().length
+    const url = 'https://observer-control.invalid/observer-control'
+    const r = runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: ev,
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } })
+    const call = calls()[before], cut = call?.argv.indexOf('--') ?? -1
+    const runEnv = [...Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder', records: 'x' })), 'KOL_TEST_OBSERVER'].sort()
+    eq('观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录',
+      [calls().length - before, call?.argv[0], call?.argv.slice(cut + 1).map(a => a.startsWith('file:') ? 'file:' : a),
+        call?.cwd, call?.argv[call.argv.indexOf('--chdir') + 1], call?.argv.includes('--bind') && call.argv[call.argv.lastIndexOf('--bind') + 1]],
+      [1, '--unshare-net', [realpathSync(process.execPath), '--import', 'file:', '--import', 'file:', join(ev, 'control.mjs'), 'fetch', url], cwd, cwd, ev])
+    eq('观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承', call?.env, runEnv)
+    const armed = readEvents(existsSync(join(ev, 'events.jsonl')) ? rf(join(ev, 'events.jsonl'), 'utf8') : '').events[0]
+    // 判词照判定的先后：本机看得见 lo 以外的网卡（假 bwrap 不断网）时停在网卡那一条 —— 在它之前的入口、上一级进程、脚本、预加载、加载顺序都对上了
+    const onlyLo = JSON.stringify(Object.keys(os.networkInterfaces()).sort()) === '["lo"]'
+    eq('观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）',
+      [armed?.kind, armed?.kind === 'armed' && armed.run === r.run, r.outcome.kind === 'observed' ? 'observed' : r.outcome.reason.split('：')[0],
+        r.armed?.api_key, r.armed?.env_names.includes('KOL_TEST_OBSERVER_EVENTS')],
+      ['armed', true, onlyLo ? 'observed' : '入口进程看得见的网卡不是只有 lo', 'placeholder', true])
+    // 证据没落盘（运行器在写证据之前就拒绝了）时读成空，让断言红在点名的那条上，不让整组崩
+    const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
+    const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
+    const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
+    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr,
+        argvFile?.file, JSON.stringify(argvFile?.argv) === JSON.stringify(call?.argv), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
+      [0, { status: 200, body: 'ok' }, true, true, cert.isolation.bwrap, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
+    // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
+    const t0 = Date.now()
+    const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,
+      script: { schema: SCRIPT_SCHEMA, rules: [] } })
+    const hungResult = (() => { try { return JSON.parse(rf(join(dir, 'run-hang', 'result.json'), 'utf8')) } catch { return undefined } })()
+    eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
+      [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
+      ['signal 超时被杀', 'SIGKILL', true, true])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
