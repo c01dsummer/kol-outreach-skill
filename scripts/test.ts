@@ -4903,7 +4903,7 @@ await group('d4-task-lock', () => {
     const other = (command: string, pid: number) => `${JSON.stringify({ format: LOCK_FORMAT, command, host: 'h2', pid, since: 'S', nonce: 'x' })}\n`
     let mt = 1_000_000
     const touch = (f: string) => { if (existsSync(f)) { mt += 7; utimesSync(f, mt, mt) } }
-    type Fake = { env: LockEnv; said: string[]; watched: string[]; dropped: string[]; t: () => number; at: (t: number, f: () => void) => void; every: (from: number, until: number, f: () => void) => void }
+    type Fake = { env: LockEnv; said: string[]; watched: string[]; dropped: string[]; t: () => number; at: (t: number, f: () => void) => void; every: (from: number, until: number, f: () => void) => void; freeze: (when: number, ms: number) => void }
     const fake = (): Fake => {
       let t = 0
       const plans: Array<[number, number, () => void]> = []
@@ -4920,14 +4920,16 @@ await group('d4-task-lock', () => {
             if (p === undefined || p[0] > to) break
             plans.shift(); t = Math.max(t, p[0]); p[2]()
           }
-          t = to
+          t = Math.max(t, to)
           if (t > 60_000) throw new Error('等了一分钟假时间还没拿到')
         },
         timing: { beatMs: 100, staleMs: 1000, pollMs: 100 },
         beat: { watch: (f, _text, kind) => { watched.push(`${kind}:${basename(f).startsWith(TICKET_PREFIX) ? 'queue' : basename(f)}`) }, drop: f => { dropped.push(basename(f).startsWith(TICKET_PREFIX) ? 'queue' : basename(f)) } },
         say: l => { said.push(l) },
       }
-      return { env, said, watched, dropped, t: () => t, at, every: (from, until, f) => { for (let k = from; k <= until; k += 200) at(k, f) } }
+      // 整台机器在 when 那一刻冻住 ms 这么久：钟往前跳，之后排好的事（别人的心跳、放锁）也一起往后推
+      const freeze = (when: number, ms: number) => at(when, () => { t += ms; for (const p of plans) p[0] += ms })
+      return { env, said, watched, dropped, t: () => t, at, every: (from, until, f) => { for (let k = from; k <= until; k += 200) at(k, f) }, freeze }
     }
     const tries = (f: () => ReturnType<typeof acquireLock>) => { try { return f() } catch (e) { return { threw: (e as Error).message } } }
     const queueFiles = (d: string) => readdirSync(d).filter(x => x.startsWith(TICKET_PREFIX))
@@ -4975,6 +4977,23 @@ await group('d4-task-lock', () => {
       eq('心跳判活：锁一直在跳就一直等（等得比陈旧线久得多也不接手）；停跳满陈旧线才接手，交回接手的是谁的锁，锁文件换成自己的',
         ['threw' in h ? h.threw : [f.t() >= 6000 && f.t() <= 6200, h.tookOver], parseHolder(rf(lock, 'utf8'))?.command],
         [[true, { command: 'enrich', host: 'h2', pid: 9, since: 'S' }], 'render'])
+    }
+    {
+      // 别人拿着、一直在跳，1.1 秒时整台机器冻住 5 秒（两边一起停），醒来后它接着跳、2 秒（推后成 7 秒）时放锁
+      const d = fresh(), f = fake(), lock = join(d, LOCK_NAME)
+      writeFileSync(lock, other('enrich', 9))
+      f.every(200, 1800, () => touch(lock)); f.at(2000, () => rmSync(lock)); f.freeze(1100, 5000)
+      const h = tries(() => acquireLock(d, 'render', f.env))
+      eq('整台机器冻住过：醒来时量出来的「没动」不作数，从头盯；拿锁的接着跳，等它放锁才拿到，不接手',
+        ['threw' in h ? h.threw : [f.t() >= 7000 && f.t() <= 7100, h.tookOver]], [[true, undefined]])
+    }
+    {
+      const d = fresh(), f = fake()
+      const h = acquireLock(d, 'render', f.env)
+      const again = tries(() => acquireLock(d, 'render', f.env))
+      h.release()
+      eq('同一个进程又来拿自己拿着的锁：当场报错，不排在自己后面永远等',
+        ['threw' in again ? again.threw.includes('这个进程已经拿着') : 'got', f.t(), queueFiles(d)], [true, 0, []])
     }
     {
       // 认不出的锁文件：内容一直在变到 3 秒，之后不动
@@ -5040,7 +5059,9 @@ await group('d4-task-lock', () => {
 // 拿到锁的在同一个文件里记进出（进去、空转 50 毫秒、出来），进出交叠就是两个同时写
 await group('d4-task-lock-race', async () => {
   suite('D4', '几个进程同时拿锁、同时接手陈旧锁时一个一个轮；主线忙着时心跳照跳；被接手的那一方自己停下')
-  criterion('D4.v', 'D4.w', 'D4.x', 'D4.z', 'D4.aa')
+  // 接手中文件的排他（D4.aa）不在这里认：只有排在最前的才去接手，这几个进程撞不到接手中文件上，那一条由 d4-task-lock 的单进程断言守；
+  // 被暂停那一段（D4.z）Windows 上没有暂停信号，不跑也不认
+  criterion('D4.v', 'D4.w', 'D4.x', ...(process.platform === 'win32' ? [] : ['D4.z']))
   const dir = mkdtempSync(join(tmpdir(), 'kol-lockrace-'))
   try {
     const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href

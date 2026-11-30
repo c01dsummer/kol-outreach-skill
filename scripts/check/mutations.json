@@ -28678,7 +28678,7 @@
     },
     {
       "id": "M-D4-cx",
-      "req": "D4.ab",
+      "req": "D4.x",
       "why": "排队条被人当成死的删了，主人的心跳线程不补回去：它的位置没了",
       "file": "scripts/lib/task-lock.ts",
       "find": "try { fs.writeFileSync(file, w.text, { flag: 'wx' }) } catch {}",
@@ -28689,7 +28689,7 @@
     {
       "id": "M-D4-cy",
       "req": "D4.ab",
-      "why": "放掉以后心跳线程还接着补排队条：撤掉的排队条又冒出来，挡住后面的人",
+      "why": "心跳线程看不到主线记下的「不跳了」：撤掉的排队条又被补回来、挡住后面的人，放掉的锁被当成被人接手、自己把自己结束掉",
       "file": "scripts/lib/task-lock.ts",
       "find": "const dropped = w => Atomics.load(w.off, 0) === 1",
       "replace": "const dropped = w => false",
@@ -28735,6 +28735,26 @@
       "replace": "",
       "by": "test",
       "kills": ["被接手的那一方继续时自己停下：不再写，stderr 说清为什么停；接手的那个照常写完"]
+    },
+    {
+      "id": "M-D4-dd",
+      "req": "D4.x",
+      "why": "自己被冻住过（整台机器、容器暂停）醒来后照旧按冻住前开始计时：对方的心跳也一起停着，醒来一看就当它不在、抢走还活着的锁",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (this.last !== undefined && t - this.last > this.env.timing.staleMs / 2) this.seen.clear()",
+      "replace": "",
+      "by": "test",
+      "kills": ["整台机器冻住过：醒来时量出来的「没动」不作数，从头盯；拿锁的接着跳，等它放锁才拿到，不接手"]
+    },
+    {
+      "id": "M-D4-de",
+      "req": "D4.v",
+      "why": "同一个进程又来拿自己拿着的锁时不报错：排在自己后面，心跳一直在跳，永远等下去",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (mine.has(file)) throw new Error(`这个进程已经拿着 ${file}，又来拿一次`)",
+      "replace": "",
+      "by": "test",
+      "kills": ["同一个进程又来拿自己拿着的锁：当场报错，不排在自己后面永远等"]
     },
     {
       "id": "M-P1-aj",

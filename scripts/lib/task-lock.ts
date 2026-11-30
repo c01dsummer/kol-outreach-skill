@@ -14,8 +14,8 @@
  * **在不在只看心跳，不看进程号**（npm 的 proper-lockfile、Kubernetes 的租约都是这个做法）：拿着锁的命令
  * 每隔几秒碰一下锁文件的修改时间，排队的命令也这样碰自己的排队条。别人只看它「有没有在动」：自己盯着它，
  * 一分钟都没动过才当它已经不在（拿锁的命令被杀、崩溃、所在容器没了）。比的是自己这边的钟表上过了多久，
- * 不拿对方写的时刻跟自己的钟比，两边的钟对不对得上无所谓；也不读进程号与 `/proc`，别的容器、别的机器
- * 拿的锁一样判。心跳在一个单独的线程里跳：命令主线正忙着算东西、甚至在等锁时，心跳照样跳。
+ * 不拿对方写的时刻跟自己的钟比，两边的钟差多少不影响判在不在；也不读进程号与 `/proc`，别的容器（共用本机
+ * 硬盘上的同一个目录）拿的锁一样判。心跳在一个单独的线程里跳：命令主线正忙着算东西、甚至在等锁时，心跳照样跳。
  *
  * **接手陈旧锁也要排他**：先一步完成地建「接手中」那个文件，建成了的再核一遍锁文件还是刚才判陈旧的那一份，
  * 才删旧建新。
@@ -25,7 +25,7 @@
  *
  * 时间、睡眠、心跳与说话都由调用方交进来（`LockEnv`），缺省取本机；测试换成假的，或者把一分钟缩短。
  */
-import { closeSync, linkSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, linkSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -117,11 +117,17 @@ function stampOf(file: string): Stamp | 'absent' {
 /** 盯着几个文件：内容或修改时间一变就重新计时；按自己的钟盯满 `staleMs` 都没变，才算不在了 */
 class Watch {
   private seen = new Map<string, { key: string; since: number }>()
+  private last: number | undefined
   constructor(private env: LockEnv) {}
   look(file: string): { state: 'absent' } | { state: 'live' | 'stale'; stamp: Stamp } {
+    const t = this.env.clock()
+    // 自己隔了半条陈旧线以上才又来看（自己被暂停过、整台机器或容器被冻住过）：这段时间对方的心跳线程多半也一起停着，
+    // 量出来的「没动」不作数，全部从头盯
+    if (this.last !== undefined && t - this.last > this.env.timing.staleMs / 2) this.seen.clear()
+    this.last = t
     const stamp = stampOf(file)
     if (stamp === 'absent') { this.seen.delete(file); return { state: 'absent' } }
-    const was = this.seen.get(file), t = this.env.clock()
+    const was = this.seen.get(file)
     if (was === undefined || was.key !== stamp.key) { this.seen.set(file, { key: stamp.key, since: t }); return { state: 'live', stamp } }
     return { state: t - was.since >= this.env.timing.staleMs ? 'stale' : 'live', stamp }
   }
@@ -150,6 +156,9 @@ function removeIfSame(file: string, text: string): void {
   if (now === text) { try { unlinkSync(file) } catch { /* 已经不在了 */ } }
 }
 
+/** 这个进程此刻拿着的锁：锁文件路径 → 自己写的那一份内容 */
+const mine = new Map<string, string>()
+
 export interface Held {
   release(): void
   /** 接手了一把陈旧锁时，那把锁原来是谁的（认不出是 null）；不是接手来的没有这一项 */
@@ -162,14 +171,17 @@ export interface Held {
  */
 export function acquireLock(dir: string, command: string, env: LockEnv): Held {
   const file = join(dir, LOCK_NAME), guard = join(dir, TAKEOVER_NAME)
+  // 同一个进程再拿一次自己拿着的锁，会排在自己后面永远等下去（心跳一直在跳，谁也不接手）：当场报错
+  if (mine.has(file)) throw new Error(`这个进程已经拿着 ${file}，又来拿一次`)
   // 锁文件内容在拿到的那一刻现写，「从什么时候」就是拿到的时刻；每份带一个随机标记：同一进程同一时刻先后拿两次，
   // 内容也不一样，旧的那次放锁删不到新拿的那一把
   const mint = () => `${JSON.stringify({ format: LOCK_FORMAT, ...env.who, command, since: env.now(), nonce: randomBytes(8).toString('hex') })}\n`
   const quiet = spell(env.timing.staleMs)
-  const lost = `✗ ${dir} 的锁被别的命令接手了：这个命令停了${quiet}以上没有心跳（比如被暂停过）。为了不和接手的那个同时写，这个命令现在停下；已经写完的都还在。\n`
+  const lost = `✗ ${dir} 的锁被别的命令接手了：这个命令停了${quiet}以上没有心跳（比如被暂停过）。为了不和接手的那个同时写，这个命令现在停下。\n`
   const held = (text: string, tookOver?: Holder | null): Held => {
     env.beat.watch(file, text, 'lock', lost)
-    const release = () => { env.beat.drop(file); removeIfSame(file, text) }
+    mine.set(file, text)
+    const release = () => { if (mine.get(file) === text) mine.delete(file); env.beat.drop(file); removeIfSame(file, text) }
     return tookOver === undefined ? { release } : { release, tookOver }
   }
   const tickets = () => readdirSync(dir).filter(n => n.startsWith(TICKET_PREFIX)).sort()
@@ -230,7 +242,8 @@ function takeOver(file: string, guard: string, staleKey: string, text: string, w
   try {
     const now = stampOf(file)
     if (now !== 'absent' && now.key !== staleKey) return false
-    if (now !== 'absent') unlinkSync(file)
+    // 判陈旧到这里之间锁的主人可能自己放了（它只是被暂停过）：文件已经不在不算错，照常去建
+    if (now !== 'absent') { try { unlinkSync(file) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e } }
     return createWith(file, text)
   } finally { removeIfSame(guard, text) }
 }
@@ -248,7 +261,8 @@ setInterval(() => {
     // 记下了就不当成被人接手、也不补回去
     if (dropped(w)) { watched.delete(file); continue }
     let now = null
-    try { now = fs.readFileSync(file, 'utf8') } catch {}
+    // 只有「文件不在」算没了；别的读错（文件句柄用完、盘一时出错）这一跳先不判，下一跳再看
+    try { now = fs.readFileSync(file, 'utf8') } catch (e) { if (e.code !== 'ENOENT') continue }
     if (now !== w.text) {
       // 读之前主线可能刚记下「不跳了」、删了文件：读完再看一眼那一格，记下了就是自己放的，不是被人接手、也不补
       if (dropped(w)) { watched.delete(file); continue }
@@ -315,13 +329,13 @@ export const hostLockEnv = (timing: LockTiming = HOST_TIMING): LockEnv => {
  * 以 `EXIT.runtime` 结束 —— 那时还没读写任何东西。被信号杀掉时放不了锁，留下的锁一分钟没心跳就由下一个接手。
  */
 export function holdLock(dir: string, what: string, command: string, env: LockEnv = hostLockEnv()): void {
+  if (!existsSync(dir)) return
   let h: Held
   try { h = acquireLock(dir, command, env) }
   catch (e) {
     const code = (e as NodeJS.ErrnoException).code
-    if (code === 'ENOENT') return
     const hint = code === 'EPERM' || code === 'ENOTSUP' || code === 'EOPNOTSUPP'
-      ? '这个目录所在的盘可能不支持硬链接（有些 U 盘、网络盘），把它放到本机硬盘上再跑。' : '没有读写任何文件。'
+      ? '这个目录所在的盘可能不支持硬链接（有些 U 盘、网络盘）；锁要靠硬链接一步建成。' : '没有读写任何文件。'
     env.say(`✗ 拿不了${what}的锁（${join(dir, LOCK_NAME)}）：${e instanceof Error ? e.message : String(e)}\n  ${hint}`)
     process.exit(EXIT.runtime)
   }
