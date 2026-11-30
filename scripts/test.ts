@@ -19888,8 +19888,8 @@ harness('周回访：欠条哪天登记、按什么名字认（拆过的记录�
   rmSync(repo, { recursive: true, force: true })
 
   eq('北京时间：UTC 16:00 已是第二天', beijingDate(Date.UTC(2026, 0, 1, 16) / 1000), '2026-01-02')
-  eq('同一天按编号的数比：ADR-80 排在 ADR-120 前面', [{ date: '2026-01-01', key: 'ADR-120 第 1 行' }, { date: '2026-01-01', key: 'ADR-80 第 9 行' }].sort(rowCompare).map(r => r.key),
-    ['ADR-80 第 9 行', 'ADR-120 第 1 行'])
+  eq('同一天按编号的数比：ADR-80 排在 ADR-121 前面', [{ date: '2026-01-01', key: 'ADR-121 第 1 行' }, { date: '2026-01-01', key: 'ADR-80 第 9 行' }].sort(rowCompare).map(r => r.key),
+    ['ADR-80 第 9 行', 'ADR-121 第 1 行'])
   eq('先按日期，取不到日期的排最后', [{ key: 'ADR-1 第 1 行' }, { date: '2026-02-01', key: 'ADR-1 第 2 行' }, { date: '2026-01-01', key: 'ADR-9 第 1 行' }].sort(rowCompare).map(r => r.key),
     ['ADR-9 第 1 行', 'ADR-1 第 2 行', 'ADR-1 第 1 行'])
 }
