@@ -75,10 +75,6 @@ export const CONDITIONS: readonly Condition[] = [
   { binds: 'ADR-69 第 20 行', kind: '欠条',
     pin: '7e71ac9548ca4913',
     name: 'PR #73 合入', probe: { judge: 'pr-merged', pr: 73 } },
-  // 原文：「本登记合入 main 后」，本登记就是 #255；若原意是等另一条改动，就是多报，越线时由人判
-  { binds: 'ADR-130 第 110 行', kind: '欠条',
-    pin: 'c07fd2c7187f6d33',
-    name: 'PR #255（本登记）合入', probe: { judge: 'pr-merged', pr: 255 } },
   // 原文：「重启条件：#376 已合入」
   { binds: 'ADR-180 第 62 行', kind: '欠条',
     pin: 'e1a396b4a574641d',
