@@ -30563,8 +30563,11 @@ await group('h-main-costs-entry', () => {
       [four.status, head(four.out), four.out.split('\n').slice(1)], [0, { schema: 'main-mutation-costs/v1', run: 400, headSha: sha('4'), shards: 4 }, [mark(401), mark(402), mark(403), mark(404), '']])
     const gap = run(lay('gap', { at400: [[undefined, S], [undefined, S], [undefined, S], ['变异（第 5/4 份）', S]] }))
     const dup = run(lay('dup', { at400: [['变异（第 1/3 份）', S], ['变异（第 1/3 份）', S], ['变异（第 3/3 份）', S]] }))
-    eq('取数：变异 job 不是第 1/n 到第 n/n 份各一个（缺一份、重名）的那一跑不挑，往旧的挑', [gap.status, head(gap.out), dup.status, head(dup.out)],
-      [0, { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3'), shards: 3 }, 0, { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3'), shards: 3 }])
+    // 个数对得上「第几份」、分母却说还有一份：三个 job 叫第 1/4、2/4、3/4 份，是四份里少列了一份
+    const short = run(lay('short', { at400: [['变异（第 1/4 份）', S], ['变异（第 2/4 份）', S], ['变异（第 3/4 份）', S]] }))
+    const at300 = { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3'), shards: 3 }
+    eq('取数：变异 job 不是第 1/n 到第 n/n 份各一个（缺一份、重名）的那一跑不挑，往旧的挑', [gap.status, head(gap.out), dup.status, head(dup.out)], [0, at300, 0, at300])
+    eq('取数：分母说的份数比 job 个数多（四份只列了三份）的那一跑不挑，往旧的挑', [short.status, head(short.out)], [0, at300])
     const fewer = run(lay('fewer', { runIds: [500, 400] }))
     eq('取数：哪一跑的各份变异都不齐或不全绿，写取不到', [fewer.status, head(fewer.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑各份变异齐了、都绿' }])
     const noRuns = run(lay('no-runs', { runs: false }))
