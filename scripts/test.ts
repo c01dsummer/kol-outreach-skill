@@ -441,6 +441,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-adr-plain-index', needs: [] },
   { id: 'h-jargon', needs: [] },
   { id: 'h-main-costs-entry', needs: [] },
+  { id: 'h-main-costs-shards', needs: [] },
   { id: 'h-main-costs-unavailable', needs: [] },
   { id: 'h-cpu-time-entry', needs: [] },
   { id: 'h-jargon-entry', needs: [] },
@@ -30556,6 +30557,20 @@ await group('h-main-costs-entry', () => {
     ok('取数：说出取自哪一跑', good.stdout.includes('取自 run 300（提交 3333333）的 3 份变异'))
     const nul = run(lay('nul', { nul: 302 }))
     eq('取数：日志里夹着 NUL 字节也照文本摘，三份各一行', nul.out.split('\n').slice(1), [mark(301), mark(302), mark(303), ''])
+    const fewer = run(lay('fewer', { runIds: [500, 400] }))
+    eq('取数：哪一跑的各份变异都不齐或不全绿，写取不到', [fewer.status, head(fewer.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑各份变异齐了、都绿' }])
+    const noRuns = run(lay('no-runs', { runs: false }))
+    eq('取数：列不出主干的运行记录，写取不到', [noRuns.status, head(noRuns.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '列不出主干上的运行记录' }])
+    const extra = run(lay('usage2'), ['out/main-costs.txt', '3'])
+    eq('取数：少了输出文件、或多给一个参数（旧的份数），以 2 退出、不写文件', [run(lay('usage'), []).status, extra.status, extra.out], [2, 2, ''])
+  })
+})
+
+// 份数从挑中那一跑的 job 名字读（ADR-262）：单开一组，入口那一组的启动数乘条数不过线
+await group('h-main-costs-shards', () => {
+  harness('取主干上一跑变异实测的脚本：份数从那一跑的 job 名字读，变异 job 不是第 1/n 到第 n/n 份各一个、都绿的那一跑不挑')
+  withToyRepo(toy => {
+    const { sha, mark, lay, run, head } = mainCostsToy(toy)
     // 份数从那一跑的 job 名字读，不跟这一跑要分几份比（ADR-262）：400 那一跑分四份、都绿，就挑它，第一行写 4 份
     const S = 'success'
     const four = run(lay('four', { at400: [[undefined, S], [undefined, S], [undefined, S], [undefined, S]] }))
@@ -30568,11 +30583,6 @@ await group('h-main-costs-entry', () => {
     const at300 = { schema: 'main-mutation-costs/v1', run: 300, headSha: sha('3'), shards: 3 }
     eq('取数：变异 job 不是第 1/n 到第 n/n 份各一个（缺一份、重名）的那一跑不挑，往旧的挑', [gap.status, head(gap.out), dup.status, head(dup.out)], [0, at300, 0, at300])
     eq('取数：分母说的份数比 job 个数多（四份只列了三份）的那一跑不挑，往旧的挑', [short.status, head(short.out)], [0, at300])
-    const fewer = run(lay('fewer', { runIds: [500, 400] }))
-    eq('取数：哪一跑的各份变异都不齐或不全绿，写取不到', [fewer.status, head(fewer.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '主干最近 20 跑里没有一跑各份变异齐了、都绿' }])
-    const noRuns = run(lay('no-runs', { runs: false }))
-    eq('取数：列不出主干的运行记录，写取不到', [noRuns.status, head(noRuns.out)], [0, { schema: 'main-mutation-costs/v1', unavailable: '列不出主干上的运行记录' }])
-    eq('取数：少了输出文件、或多给一个参数（旧的份数），以 2 退出、不写文件', [run(lay('usage'), []).status, run(lay('usage2'), ['out/main-costs.txt', '3']).status, run(lay('usage3'), ['out/main-costs.txt', '3']).out], [2, 2, ''])
   })
 })
 
