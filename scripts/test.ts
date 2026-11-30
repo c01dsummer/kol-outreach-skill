@@ -4450,6 +4450,11 @@ const writebackTemp = (target: string, pid: number | string): string => `${targe
     try { recordRecommendations([mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
     ok('没有本工具标记的同形名字不动，写它的进程已死、文件已老也一样', existsSync(unmarked))
     ok('旧名字形状的文件写回时点名提醒，带着它的完整路径', said.some(line => line.includes(unmarked)))
+    // 一跑里写回好几次，同一个文件只提醒一次：每次写回都打一遍，真正要看的那几行会被淹掉
+    const again: string[] = []
+    process.stderr.write = ((chunk: string | Uint8Array): boolean => { again.push(String(chunk)); return true }) as typeof process.stderr.write
+    try { recordRecommendations([mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
+    ok('同一个旧名字形状的文件一跑只提醒一次', existsSync(unmarked) && !again.some(line => line.includes(unmarked)))
     rmSync(unmarked, { force: true })
     const between = `${tmp}.123456.tmp`
     writeFileSync(between, '别的程序起的同形名字', 'utf8')
@@ -19824,7 +19829,7 @@ harness('字段断言闸门：检查链判定新增的返回字段，没有登�
   eq('字段：库里的泛型（Map 这类）也按层数算，套四层没到上限，照样找到最里面的字段', [moreOf('nestedMap()<><><><>.mapDeep') !== undefined, cutLines(more, 'm.ts').filter(k => k.endsWith('…'))], [true, ['6…', '8…']])
   eq('字段：「没展开完」那一条带着函数前的豁免（export const 的箭头函数写在整句前面），没有赋值处',
     ...strict(more.filter(f => f.cut === true).map(f => [f.line, f.waiver, f.sites.length]), [[6, '故意套二十层', 0], [8, '箭头函数也套二十层', 0]]))
-  eq('验证者文件：需求测试、自检、契约测试、独立黑盒；别的不是', ['scripts/test.ts', 'scripts/check/selfcheck.ts', 'scripts/pid-boundary-contract-test.ts',
+  eq('验证者文件：需求测试、自检、契约测试、独立黑盒；别的不是', ['scripts/test.ts', 'scripts/check/selfcheck.ts', 'scripts/some-contract-test.ts',
     'scripts/independent-blackbox-tests/suite.ts', 'scripts/check/launch-rule.ts', 'scripts/lib/test.ts'].map(isVerifierFile), [true, true, true, true, false, false])
   eq('判定文件：scripts/check 直属、不是验证者', ['scripts/check/a.ts', 'scripts/check/selfcheck.ts', 'scripts/check/x/y.ts', 'scripts/lib/a.ts'].map(isJudgedFile),
     [true, false, false, false])
