@@ -5139,13 +5139,14 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
       const busyDir = join(dir, 'busy'); mkdirSync(busyDir)
       const busyLog = join(dir, 'busy.log'), busyGate = join(dir, 'busy.gate')
       const p = start(busyDir, busyLog, 'P', `spin-until:${busyGate}`); await until(p, 'held')
-      const q = start(busyDir, busyLog, 'Q', 'spin:0')
-      while (!q.err.includes('排队等') && q.child.exitCode === null) await inTime(new Promise(r => setTimeout(r, 10)), '等 Q 排上队 ')
-      const qQueued = q.err.includes('排队等')
+      // Q 排上队以后 R 才起来，两个都在排时才放锁：按到达先后，Q 先拿到、R 后拿到
+      const queuedUp = async (k: Kid, what: string) => { while (!k.err.includes('排队等') && k.child.exitCode === null) await inTime(new Promise(r => setTimeout(r, 10)), what); return k.err.includes('排队等') }
+      const q = start(busyDir, busyLog, 'Q', 'spin:0'); const qQueued = await queuedUp(q, '等 Q 排上队 ')
+      const rk = start(busyDir, busyLog, 'R', 'spin:0'); const rQueued = await queuedUp(rk, '等 R 排上队 ')
       await new Promise(r => setTimeout(r, 1200)); writeFileSync(busyGate, '')
-      await inTime(Promise.all([p.done, q.done]), '等主线空转的那一组')
-      eq('拿锁的命令主线忙着时心跳照跳：等的那个排上队、过了陈旧线的三倍还一直等它放锁才拿到，不接手',
-        [qQueued, lines(busyLog), q.out.trim()], [true, ['in P', 'out P', 'in Q', 'out Q'], 'held'])
+      await inTime(Promise.all([p.done, q.done, rk.done]), '等主线空转的那一组')
+      eq('拿锁的命令主线忙着时心跳照跳：等的两个都排上队、过了陈旧线的三倍还一直等它放锁，不接手；放锁后按到达先后先 Q 后 R',
+        [qQueued, rQueued, lines(busyLog), q.out.trim(), rk.out.trim()], [true, true, ['in P', 'out P', 'in Q', 'out Q', 'in R', 'out R'], 'held', 'held'])
 
       // 拿锁的那个被暂停（SIGSTOP）到超过陈旧线：等的那个接手；它继续时一发现锁不是自己的就停下，不再写
       if (process.platform !== 'win32') {
