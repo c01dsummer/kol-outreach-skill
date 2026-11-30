@@ -28231,7 +28231,7 @@
       "find": "if (!Number.isSafeInteger(h.pid) || (h.pid as number) <= 0) return null",
       "replace": "if (!Number.isSafeInteger(h.pid)) return null",
       "by": "test",
-      "kills": ["锁文件内容：四样都在、类型都对才认得"]
+      "kills": ["锁文件内容：格式标记是这一版、四样都在、类型都对才认得"]
     },
     {
       "id": "M-D4-bv",
@@ -28241,7 +28241,7 @@
       "find": "if (typeof h.started !== 'string' || typeof h.command",
       "replace": "if (typeof h.command",
       "by": "test",
-      "kills": ["锁文件内容：四样都在、类型都对才认得"]
+      "kills": ["锁文件内容：格式标记是这一版、四样都在、类型都对才认得"]
     },
     {
       "id": "M-D4-bw",
@@ -28261,7 +28261,7 @@
       "find": "const start = rest[19]",
       "replace": "const start = rest[20]",
       "by": "test",
-      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号；没有这个进程、没有开机编号都交回空"]
+      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
     },
     {
       "id": "M-D4-by",
@@ -28271,7 +28271,67 @@
       "find": "const rest = stat.slice(stat.lastIndexOf(')') + 2)",
       "replace": "const rest = stat.slice(stat.indexOf(')') + 2)",
       "by": "test",
-      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号；没有这个进程、没有开机编号都交回空"]
+      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
+    },
+    {
+      "id": "M-D4-bz",
+      "req": "D4.w",
+      "why": "不看格式标记：别的格式的锁文件也照这一版的读",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (h.format !== LOCK_FORMAT) return null",
+      "replace": "if (h.format === null) return null",
+      "by": "test",
+      "kills": ["锁文件内容：格式标记是这一版、四样都在、类型都对才认得"]
+    },
+    {
+      "id": "M-D4-ca",
+      "req": "D4.w",
+      "why": "进程号空间不同也照本机进程号判：另一个容器拿着的锁被当成陈旧接手",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
+      "replace": "place(here) !== place(h.started)) return false",
+      "by": "test",
+      "kills": ["在哪儿拿的：同一次开机、别的进程号空间（另一个容器）判不了，当有人拿着；开机编号不同是重启前留下的，接手"]
+    },
+    {
+      "id": "M-D4-cb",
+      "req": "D4.w",
+      "why": "开机编号不同也当有人拿着：重启前留下的锁永远接不了",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)",
+      "replace": "place(here) !== place(h.started)) return true",
+      "by": "test",
+      "kills": ["在哪儿拿的：同一次开机、别的进程号空间（另一个容器）判不了，当有人拿着；开机编号不同是重启前留下的，接手"]
+    },
+    {
+      "id": "M-D4-cc",
+      "req": "D4.w",
+      "why": "接手完不删「接手中」文件：之后的命令都会被它挡住",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "} finally { removeIfSame(guard, text) }",
+      "replace": "} finally { /* 不清 */ }",
+      "by": "test",
+      "kills": ["陈旧锁：拿锁的进程不在了，下一个命令接手，交回接手的是谁的锁，锁文件换成自己的"]
+    },
+    {
+      "id": "M-D4-cd",
+      "req": "D4.w",
+      "why": "有人正在接手时只叫人等，不说接手中文件在哪：那个命令死了就一直卡着",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "等一会儿再跑这一条；一直这样的话，确认没有命令在跑，删掉 ${o.file} 再跑。",
+      "replace": "等一会儿再跑这一条。",
+      "by": "test",
+      "kills": ["有人正在接手时给人看的那一段：接手的还在也说出接手中文件在哪，一直这样就删它"]
+    },
+    {
+      "id": "M-D4-ce",
+      "req": "D4.w",
+      "why": "启动时间记法里漏掉进程号空间：另一个容器拿的锁分不出来",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "`linux:${boot}:${ns}:${start}`",
+      "replace": "`linux:${boot}:${start}`",
+      "by": "test",
+      "kills": ["启动时间：取程序名（可带空格与括号）之后的第 22 项连同开机编号与进程号空间；没有这个进程、没有开机编号都交回空"]
     },
     {
       "id": "M-P1-aj",

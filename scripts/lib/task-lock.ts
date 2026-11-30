@@ -9,7 +9,8 @@
  * （锁文件一出现就带着完整内容），要么因为已经有人拿着而失败，没有「两个都以为拿到了」的时候。
  *
  * **陈旧锁**（拿锁的命令被杀掉、没来得及放）按「进程号 + 启动时间」判：进程不在了，或者进程号已被别的进程
- * 复用（启动时间对不上），才算陈旧。只认得出这两种：Linux 上启动时间取 `/proc`（连同开机编号），读得到才比；
+ * 复用（启动时间对不上），或者锁是重启之前留下的（开机编号不同），才算陈旧。Linux 上启动时间取 `/proc`
+ * （连同开机编号与进程号空间），读得到才比；同一次开机里进程号空间不同（另一个容器拿的），这边判不了，当有人拿着；
  * 读不到的系统（比如 macOS）只看进程在不在 —— 进程号碰巧被复用时会把陈旧锁当成有人拿着，照样拒绝，
  * 并说清锁文件在哪、确认没有命令在跑就删掉它。方向是宁可多拒一次，不抢一把活着的锁。
  *
@@ -19,18 +20,20 @@
  * 只管同一台机器上的进程：任务目录与记忆本来就不做多人共享（D4）。判定都是纯函数，进程在不在、启动时间
  * 与当前时间由调用方交进来（`LockEnv`），缺省取本机；测试换成假的。
  */
-import { closeSync, linkSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, linkSync, openSync, readFileSync, readlinkSync, unlinkSync, writeSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 
 /** 锁文件名：任务目录与记忆目录里都叫这个 */
 export const LOCK_NAME = '.kol-lock.json'
 const TAKEOVER_SUFFIX = '.takeover'
+/** 锁文件的格式标记：认不得的格式（以后改了形状的、别的工具写的）照认不出拒绝 */
+export const LOCK_FORMAT = 'kol-lock/1'
 
 /** 拿着锁的是谁：写进锁文件的就是这几样 */
 export interface Holder {
   pid: number
-  /** 启动时间的记法：`linux:<开机编号>:<启动时刻>`；读不到的系统写 `unknown` */
+  /** 启动时间的记法：`linux:<开机编号>:<进程号空间>:<启动时刻>`；读不到的系统写 `unknown` */
   started: string
   /** 哪个命令拿的（collect、render……），只给人看 */
   command: string
@@ -53,22 +56,31 @@ export type LockOutcome =
   | { ok: false; why: 'taking-over'; holder: Holder | null; file: string; stale: boolean }
   | { ok: false; why: 'unreadable'; file: string; detail: string }
 
-/** 读出来的锁文件内容认不认得：四样都在、类型都对才认 */
+/** 读出来的锁文件内容认不认得：格式标记是这一版、四样都在、类型都对才认 */
 export function parseHolder(text: string): Holder | null {
   let v: unknown
   try { v = JSON.parse(text) } catch { return null }
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
   const h = v as Record<string, unknown>
+  if (h.format !== LOCK_FORMAT) return null
   if (!Number.isSafeInteger(h.pid) || (h.pid as number) <= 0) return null
   if (typeof h.started !== 'string' || typeof h.command !== 'string' || typeof h.since !== 'string') return null
   return { pid: h.pid as number, started: h.started, command: h.command, since: h.since }
 }
 
+// 启动时间记法里「在哪儿」那一截：开机编号与进程号空间（最后一个冒号之前）
+const place = (started: string) => started.slice(0, started.lastIndexOf(':'))
+const bootOf = (started: string) => started.split(':')[1]
+
 /**
- * 拿着锁的那个进程还算不算在：进程不在了算陈旧；在，而两边都读得到启动时间、又对不上，是进程号被复用了，
- * 也算陈旧。只要有一边读不到启动时间，就只看进程在不在（宁可多拒一次）。
+ * 拿着锁的那个进程还算不算在。两边都读得到启动时间时先看「在哪儿」：开机编号不同，锁是重启之前留下的，算陈旧；
+ * 开机编号相同而进程号空间不同（比如同一台机器上的另一个容器），这边的进程号说明不了那边的进程，判不了，
+ * 当有人拿着。同一个地方：进程不在了算陈旧；在，而启动时间对不上，是进程号被复用了，也算陈旧。
+ * 只要有一边读不到启动时间，就只看进程在不在（宁可多拒一次）。
  */
-export function holderLive(h: Holder, env: Pick<LockEnv, 'alive' | 'startOf'>): boolean {
+export function holderLive(h: Holder, env: Pick<LockEnv, 'pid' | 'alive' | 'startOf'>): boolean {
+  const here = env.startOf(env.pid)
+  if (here !== null && h.started !== 'unknown' && place(here) !== place(h.started)) return bootOf(here) === bootOf(h.started)
   if (!env.alive(h.pid)) return false
   if (h.started === 'unknown') return true
   const now = env.startOf(h.pid)
@@ -84,7 +96,8 @@ export function busyLines(o: Exclude<LockOutcome, { ok: true }>, what: string): 
   }
   if (o.why === 'taking-over') {
     return [`✗ ${what}的锁正被另一个命令接手${o.holder ? `：${o.holder.command}（进程 ${o.holder.pid}）` : ''}`,
-      o.stale ? `  接手的那个命令已经不在了，确认没有命令在跑，删掉 ${o.file} 再跑。` : '  等一会儿再跑这一条。']
+      o.stale ? `  接手的那个命令已经不在了，确认没有命令在跑，删掉 ${o.file} 再跑。`
+        : `  等一会儿再跑这一条；一直这样的话，确认没有命令在跑，删掉 ${o.file} 再跑。`]
   }
   return [`✗ ${what}的锁文件 ${o.file} 认不出来（${o.detail}）`,
     '  确认没有命令在跑，删掉它再跑。']
@@ -121,7 +134,7 @@ function removeIfSame(file: string, text: string): void {
 export function acquireLock(dir: string, command: string, env: LockEnv): LockOutcome {
   const file = join(dir, LOCK_NAME)
   const mine: Holder = { pid: env.pid, started: env.startOf(env.pid) ?? 'unknown', command, since: env.now() }
-  const text = `${JSON.stringify(mine)}\n`
+  const text = `${JSON.stringify({ format: LOCK_FORMAT, ...mine })}\n`
   const release = () => removeIfSame(file, text)
   if (createWith(file, text)) return { ok: true, release }
   const seen = readHolder(file)
@@ -154,17 +167,18 @@ function again(file: string, env: LockEnv): LockOutcome {
 }
 
 /**
- * 从一棵 `/proc` 那样的目录读进程的启动时间：`<根>/<进程号>/stat` 第 22 项连同 `<根>/sys/kernel/random/boot_id`，
- * 读不到交回 null。根由调用方给：本机是 `/proc`，测试给一棵假的（没有 `/proc` 的系统上也测得到怎么读）。
+ * 从一棵 `/proc` 那样的目录读进程的启动时间：`<根>/<进程号>/stat` 第 22 项，连同 `<根>/sys/kernel/random/boot_id`
+ * 与 `<根>/<进程号>/ns/pid` 那个链接里的进程号空间编号，读不到交回 null。根由调用方给：本机是 `/proc`，测试给一棵假的（没有 `/proc` 的系统上也测得到怎么读）。
  */
 export const procStartOf = (root: string) => (pid: number): string | null => {
   try {
     const boot = readFileSync(join(root, 'sys/kernel/random/boot_id'), 'utf8').trim()
+    const ns = /^pid:\[(\d+)\]$/.exec(readlinkSync(join(root, String(pid), 'ns', 'pid')))?.[1]
     const stat = readFileSync(join(root, String(pid), 'stat'), 'utf8')
     // 第二项是带括号的程序名，里面可能有空格与括号：从最后一个右括号之后数，那里是第 3 项
     const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
     const start = rest[19]
-    return boot && start && /^\d+$/.test(start) ? `linux:${boot}:${start}` : null
+    return boot && ns && start && /^\d+$/.test(start) ? `linux:${boot}:${ns}:${start}` : null
   } catch { return null }
 }
 
