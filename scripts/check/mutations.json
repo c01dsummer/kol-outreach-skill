@@ -25927,6 +25927,196 @@
       "kills": ["观察器运行器：node_modules 是指向别处的软链时，加载器地址落在仓库根下的 node_modules 里（沙箱照搬的那一处），不是软链目标的真实路径"]
     },
     {
+      "id": "M-H70-bt",
+      "req": "harness",
+      "why": "认证时受控目标拿错了参数：端口文件一直等不到，每次认证都判受控目标没起来",
+      "file": "scripts/check/observer-run.ts",
+      "find": "spawn(NODE, [listener, port, seenFile]",
+      "replace": "spawn(NODE, [listener, seenFile, port]",
+      "by": "test",
+      "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立"]
+    },
+    {
+      "id": "M-H70-bu",
+      "req": "harness",
+      "why": "断网外的探针拿的是断网里那个令牌：受控目标记下的令牌分不清是哪一边连上的",
+      "file": "scripts/check/observer-run.ts",
+      "find": "[probe, at, tokens.outside, '[]']",
+      "replace": "[probe, at, tokens.inside, '[]']",
+      "by": "test",
+      "kills": ["观察器运行器认证：断网外的探针不进沙箱、连上受控目标拿到 ack，受控目标只记下断网外那一个令牌"]
+    },
+    {
+      "id": "M-H70-bv",
+      "req": "harness",
+      "why": "断网里的探针不经 bwrap、直接在宿主上起：认证量的根本不是断网",
+      "file": "scripts/check/observer-run.ts",
+      "find": "spawnSync(tool.path, insideArgv,",
+      "replace": "spawnSync(NODE, insideArgv.slice(insideArgv.indexOf('--') + 2),",
+      "by": "test",
+      "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立", "观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录"]
+    },
+    {
+      "id": "M-H70-bw",
+      "req": "harness",
+      "why": "断网里的探针继承调用方的环境：宿主上的变量带进隔离里",
+      "file": "scripts/check/observer-run.ts",
+      "find": "spawnSync(tool.path, insideArgv, { env,",
+      "replace": "spawnSync(tool.path, insideArgv, { env: { ...process.env, ...env },",
+      "by": "test",
+      "kills": ["观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承"]
+    },
+    {
+      "id": "M-H70-bx",
+      "req": "harness",
+      "why": "断网里的探针只看 gh 配置目录、不看仓库根的 .env：真 .env 露出来认证也看不见",
+      "file": "scripts/check/observer-run.ts",
+      "find": "JSON.stringify([...masks.dirs, ...masks.files])]",
+      "replace": "JSON.stringify([...masks.dirs])]",
+      "by": "test",
+      "kills": ["观察器运行器认证：探针要看的盖住路径一个不少交进断网里（gh 配置目录与仓库根的 .env、.env.local）"]
+    },
+    {
+      "id": "M-H70-by",
+      "req": "harness",
+      "why": "认证完不停受控目标：宿主上留一个监听，一直开到它自己超时",
+      "file": "scripts/check/observer-run.ts",
+      "find": "target.kill('SIGTERM')",
+      "replace": "void target",
+      "by": "test",
+      "kills": ["观察器运行器认证：认证完受控目标就被停掉，那个端口不再有人听"]
+    },
+    {
+      "id": "M-H70-bz",
+      "req": "harness",
+      "why": "起入口时继承调用方的环境：宿主上的变量（真密钥在内）带进入口进程",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const r = spawnSync(o.isolation.bwrap, argv, { env,",
+      "replace": "const r = spawnSync(o.isolation.bwrap, argv, { env: { ...process.env, ...env },",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承"]
+    },
+    {
+      "id": "M-H70-ca",
+      "req": "harness",
+      "why": "起入口时把调用方给的参数丢了：入口跑的不是要它跑的那一件",
+      "file": "scripts/check/observer-run.ts",
+      "find": "'--', NODE, ...execArgv, target, ...o.args]",
+      "replace": "'--', NODE, ...execArgv, target]",
+      "by": "test",
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-cb",
+      "req": "harness",
+      "why": "bwrap 自己不在调用方给的目录起：相对路径落到别处",
+      "file": "scripts/check/observer-run.ts",
+      "find": "{ env, cwd: o.cwd, encoding",
+      "replace": "{ env, cwd: dirname(o.cwd), encoding",
+      "by": "test",
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录"]
+    },
+    {
+      "id": "M-H70-cc",
+      "req": "harness",
+      "why": "判的时候拿错了起入口的那个进程：每一跑都判成对不上目标入口",
+      "file": "scripts/check/observer-run.ts",
+      "find": "launcher: r.pid,",
+      "replace": "launcher: process.pid,",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
+    },
+    {
+      "id": "M-H70-cd",
+      "req": "harness",
+      "why": "交给入口的运行 id 和判的不是同一个：入口写的事件认不回这一跑",
+      "file": "scripts/check/observer-run.ts",
+      "find": "KOL_TEST_OBSERVER: JSON.stringify({ run, events,",
+      "replace": "KOL_TEST_OBSERVER: JSON.stringify({ run: run.slice(1), events,",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
+    },
+    {
+      "id": "M-H70-ce",
+      "req": "harness",
+      "why": "起入口时不给测试观察记录的位置：入口写不下记录，对不上请求",
+      "file": "scripts/check/observer-run.ts",
+      "find": "records: join(dir, CONTRACT_RECORDS) })",
+      "replace": "records: undefined })",
+      "by": "test",
+      "kills": ["观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承", "观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
+    },
+    {
+      "id": "M-H70-cf",
+      "req": "harness",
+      "why": "证据目录里的标准输出记成了标准错误",
+      "file": "scripts/check/observer-run.ts",
+      "find": "writeFileSync(join(dir, 'stdout.txt'), stdout)",
+      "replace": "writeFileSync(join(dir, 'stdout.txt'), stderr)",
+      "by": "test",
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-cg",
+      "req": "harness",
+      "why": "参数表把入口拿到的 key 原样写进证据目录",
+      "file": "scripts/check/observer-run.ts",
+      "find": "...(env.TIKHUB_API_KEY === undefined ? {} :",
+      "replace": "...(true ? {} :",
+      "by": "test",
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-ch",
+      "req": "harness",
+      "why": "结果文件不记这一跑的运行 id：证据目录对不回是哪一跑",
+      "file": "scripts/check/observer-run.ts",
+      "find": "writeFileSync(join(dir, 'result.json'), json({ run, entry",
+      "replace": "writeFileSync(join(dir, 'result.json'), json({ run: '', entry",
+      "by": "test",
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+    },
+    {
+      "id": "M-H70-ci",
+      "req": "harness",
+      "why": "认证成立了判词却记成不成立：证据目录和交回的结论对不上",
+      "file": "scripts/check/observer-run.ts",
+      "find": "json({ certified: true, id: isolation.id",
+      "replace": "json({ certified: false, id: isolation.id",
+      "by": "test",
+      "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立"]
+    },
+    {
+      "id": "M-H70-cj",
+      "req": "harness",
+      "why": "断网里的探针在仓库根起：可写的证据目录之外，当前目录落在照搬的源码里",
+      "file": "scripts/check/observer-run.ts",
+      "find": "{ empty, rw: [dir], chdir: dir }",
+      "replace": "{ empty, rw: [dir], chdir: REPO }",
+      "by": "test",
+      "kills": ["观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录"]
+    },
+    {
+      "id": "M-H70-ck",
+      "req": "harness",
+      "why": "调用方给的时限不管用：入口卡住时要等两分钟才停",
+      "file": "scripts/check/observer-run.ts",
+      "find": "timeout: o.timeoutMs ?? 120_000,",
+      "replace": "timeout: 120_000,",
+      "by": "test",
+      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时"]
+    },
+    {
+      "id": "M-H70-cl",
+      "req": "harness",
+      "why": "时限到了只发 SIGTERM：不理它的入口停不下来，一直等到它自己退",
+      "file": "scripts/check/observer-run.ts",
+      "find": "killSignal: 'SIGKILL', ",
+      "replace": "",
+      "by": "test",
+      "kills": ["观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时"]
+    },
+    {
       "id": "M-D13-ab",
       "req": "D13.w",
       "why": "新建任务缺预算且未给 --budget 时不再说明未提供预算、本次采用默认 $2 作为本任务总预算。",
