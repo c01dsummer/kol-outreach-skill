@@ -387,7 +387,8 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-rule', needs: [] },
   { id: 'h-observer-preload', needs: [] },
   { id: 'h-observer-run', needs: [] },
-  { id: 'h-observer-spawn', needs: [] },
+  { id: 'h-observer-spawn-cert', needs: [] },
+  { id: 'h-observer-spawn-run', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
   { id: 'h-blackbox-many-task-files', needs: [] },
@@ -27768,28 +27769,36 @@ await group('h-observer-run', async () => {
 // 换一个假的 bwrap 进来（不要真 bwrap，Mac 上也跑）：它把自己收到的参数、环境变量名与当前目录记一行；参数里有断网那一项时，
 // 认证的断网里那个探针不真连，照参数里盖住的路径交回「被拒、只有 lo、盖住的都是空的」；其余一律在 --chdir 那一处
 // 把 -- 后面那条命令当自己的子进程起（入口的上一级进程就是运行器起的那一个），没有断网那一项就原样起、不装
-await group('h-observer-spawn', async () => {
-  harness('零请求观察器运行器起进程那一半：认证时起受控目标与两个探针，起入口时拼沙箱参数与环境、收证据（换一个假的 bwrap，不要真 bwrap）')
+// 两组共用的假 bwrap：它把自己收到的参数、环境变量名与当前目录记一行；参数里有断网那一项时，认证的断网里那个探针不真连，
+// 照参数里盖住的路径交回「被拒、只有 lo、盖住的都是空的」；其余一律在 --chdir 那一处把 -- 后面那条命令当自己的子进程起
+// （入口的上一级进程就是运行器起的那一个）。拆两组是因为一组起十次进程乘十九条变异超了启动数上限（ADR-145、ADR-131 拆组）
+const fakeBwrapIn = (dir: string) => {
+  const log = join(dir, 'fake-bwrap.jsonl'), fake = join(dir, 'fake-bwrap')
+  writeFileSync(fake, [`#!${realpathSync(process.execPath)}`,
+    `import fs from 'node:fs'; import os from 'node:os'; import { spawnSync } from 'node:child_process'`,
+    `const argv = process.argv.slice(2)`,
+    `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, env: Object.keys(process.env).sort(), cwd: process.cwd() }) + '\\n')`,
+    `if (argv[0] === '--version') { console.log('bubblewrap 0.0-fake'); process.exit(0) }`,
+    `const cut = argv.indexOf('--'), opts = argv.slice(0, cut), cmd = argv.slice(cut + 1), chdir = opts[opts.indexOf('--chdir') + 1]`,
+    `const has = (...seq) => opts.some((_, i) => seq.every((s, j) => s === undefined || opts[i + j] === s))`,
+    `if (opts.includes('--unshare-net') && cmd[1]?.endsWith('/probe.mjs')) {`,
+    `  const masks = Object.fromEntries(JSON.parse(cmd[4]).map(p => [p, has('--tmpfs', p) ? { dir: 0 } : has('--ro-bind', undefined, p) ? { file: 0 } : { absent: 'ENOENT' }]))`,
+    `  console.log(JSON.stringify({ result: 'error', code: 'ECONNREFUSED', interfaces: ['lo'], env: Object.keys(process.env).sort(), masks })); process.exit(0) }`,
+    `if (cmd.at(-2) === 'hang') { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 4000) } else {`,
+    `const r = spawnSync(cmd[0], cmd.slice(1), { cwd: chdir, stdio: 'inherit', env: process.env })`,
+    `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0)) }`, ''].join('\n'))
+  chmodSync(fake, 0o755)
+  const calls = () => rf(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { argv: string[]; env: string[]; cwd: string })
+  return { fake, log, calls }
+}
+
+await group('h-observer-spawn-cert', async () => {
+  harness('零请求观察器运行器起进程那一半之认证：起受控目标与两个探针（换一个假的 bwrap，不要真 bwrap）')
   const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
-  const net = await import('node:net'), os = await import('node:os')
+  const net = await import('node:net')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
   try {
-    const log = join(dir, 'fake-bwrap.jsonl'), fake = join(dir, 'fake-bwrap')
-    writeFileSync(fake, [`#!${realpathSync(process.execPath)}`,
-      `import fs from 'node:fs'; import os from 'node:os'; import { spawnSync } from 'node:child_process'`,
-      `const argv = process.argv.slice(2)`,
-      `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, env: Object.keys(process.env).sort(), cwd: process.cwd() }) + '\\n')`,
-      `if (argv[0] === '--version') { console.log('bubblewrap 0.0-fake'); process.exit(0) }`,
-      `const cut = argv.indexOf('--'), opts = argv.slice(0, cut), cmd = argv.slice(cut + 1), chdir = opts[opts.indexOf('--chdir') + 1]`,
-      `const has = (...seq) => opts.some((_, i) => seq.every((s, j) => s === undefined || opts[i + j] === s))`,
-      `if (opts.includes('--unshare-net') && cmd[1]?.endsWith('/probe.mjs')) {`,
-      `  const masks = Object.fromEntries(JSON.parse(cmd[4]).map(p => [p, has('--tmpfs', p) ? { dir: 0 } : has('--ro-bind', undefined, p) ? { file: 0 } : { absent: 'ENOENT' }]))`,
-      `  console.log(JSON.stringify({ result: 'error', code: 'ECONNREFUSED', interfaces: ['lo'], env: Object.keys(process.env).sort(), masks })); process.exit(0) }`,
-      `if (cmd.at(-2) === 'hang') { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 4000) } else {`,
-      `const r = spawnSync(cmd[0], cmd.slice(1), { cwd: chdir, stdio: 'inherit', env: process.env })`,
-      `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0)) }`, ''].join('\n'))
-    chmodSync(fake, 0o755)
-    const calls = () => rf(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { argv: string[]; env: string[]; cwd: string })
+    const { fake, calls } = fakeBwrapIn(dir)
     const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake })
     const certEnv = Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder' })).sort()
     const inside = calls().find(c => c.argv.includes('--unshare-net'))
@@ -27828,6 +27837,20 @@ await group('h-observer-spawn', async () => {
     const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak })
     eq('观察器运行器认证：断网里的探针真连上了受控目标时认证不成立', [leaky.certified, leaky.problems.includes('断网里连上了受控目标：断网不成立')], [false, true])
 
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 起入口那一半：先在同一个假 bwrap 下认证一次（前提），再起入口两次（照常跑完、时限到了被杀）
+await group('h-observer-spawn-run', async () => {
+  harness('零请求观察器运行器起进程那一半之起入口：拼沙箱参数与环境、收证据、时限到了打死（换一个假的 bwrap，不要真 bwrap）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const os = await import('node:os')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, calls } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    eq('观察器运行器起入口的前提：同一个假 bwrap 下认证成立（不成立时下面几条不跑，这一条红）', cert.problems, [])
     if (!cert.certified) return
     const cwd = join(dir, 'cwd'), ev = join(dir, 'run')
     mkdirSync(cwd)
