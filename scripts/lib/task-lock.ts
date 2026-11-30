@@ -115,7 +115,7 @@ function stampOf(file: string): Stamp | 'absent' {
 }
 
 /** 盯着几个文件：内容或修改时间一变就重新计时；按自己的钟盯满 `staleMs` 都没变，才算不在了 */
-class Watch {
+export class Watch {
   private seen = new Map<string, { key: string; since: number }>()
   private last: number | undefined
   constructor(private env: LockEnv) {}
@@ -234,7 +234,7 @@ export const spell = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? (ms ===
  * 接手判了陈旧的锁：先一步完成地建接手中文件，建成了再核一遍锁文件还是判陈旧的那一份，才删旧建新。
  * 接手中文件已经在了（别人在接手）就这次不接；它也一分钟没动（接手的那个死在半路），清掉它，下一轮再来。
  */
-function takeOver(file: string, guard: string, staleKey: string, text: string, watch: Watch): boolean {
+export function takeOver(file: string, guard: string, staleKey: string, text: string, watch: Watch): boolean {
   if (!createWith(guard, text)) {
     const g = watch.look(guard)
     if (g.state === 'stale') removeIfStamp(guard, g.stamp.key)

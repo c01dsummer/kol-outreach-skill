@@ -209,7 +209,7 @@ import { asMemoryStatus, creatorKey } from './lib/types.js'
 import { enrichmentSchemaProblems } from './lib/enrichment-check.js'
 import { loadRawCreators, loadReviewCreatorInputs, loadTask, persistListAndStatus, saveCostCheckpoint, saveRawCreators, saveTask } from './lib/task.js'
 import { isAbsence, mkdirDurable, writeFileAtomic } from './lib/atomic.js'
-import { LOCK_FORMAT, LOCK_NAME, TAKEOVER_NAME, TICKET_PREFIX, acquireLock, holdLock, parseHolder, threadBeater, type LockEnv } from './lib/task-lock.js'
+import { LOCK_FORMAT, LOCK_NAME, TAKEOVER_NAME, TICKET_PREFIX, Watch, acquireLock, holdLock, parseHolder, takeOver, threadBeater, type LockEnv } from './lib/task-lock.js'
 
 let fail = 0
 let cur = ''
@@ -5111,6 +5111,14 @@ await group('d4-task-lock', () => {
         ['threw' in h ? h.threw : [f.t() >= 4000 && f.t() <= 4300, h.tookOver?.command], existsSync(guard)], [[true, 'enrich'], false])
     }
     {
+      // 判了陈旧以后、真去删之前，锁换了主人（原来的放了、别人刚拿到）：建好接手中文件后最后那一核要看出来
+      const d = fresh(), f = fake(), lock = join(d, LOCK_NAME), guard = join(d, TAKEOVER_NAME)
+      writeFileSync(lock, other('collect', 3))
+      const got = takeOver(lock, guard, '判陈旧时看到的是另一份', other('render', 7), new Watch(f.env))
+      eq('接手前最后再核一遍：锁已经不是判陈旧的那一份就不接手，不删别人刚拿到的锁，也不留下接手中文件',
+        [got, rf(lock, 'utf8'), existsSync(guard)], [false, other('collect', 3), false])
+    }
+    {
       const d = fresh(), f = fake()
       writeFileSync(join(d, LOCK_NAME), other('enrich', 9))
       holdLock(d, '这个任务目录', 'render', f.env)
@@ -5127,7 +5135,7 @@ await group('d4-task-lock', () => {
       utimesSync(lockF, 1000, 1000)
       const b = threadBeater(20), nap = new Int32Array(new SharedArrayBuffer(4)), wait = (ms: number) => Atomics.wait(nap, 0, 0, ms)
       b.watch(lockF, 'L', 'lock', ''); b.watch(ticketF, 'Q', 'ticket', '')
-      let beating = false, back = false
+      let beating = false, back = false, ticked = false, after = true
       // 不管中间出了什么事都先放掉那把「锁」再往下走：不然收尾删目录时心跳线程会当成锁被接手、结束整个测试进程
       // 等到看见为止，最多各等 5 秒：机器忙时线程起得慢，也不把晚到当成没跳
       const waitFor = (ok: () => boolean) => { for (let k = 0; k < 250 && !ok(); k++) wait(20); return ok() }
@@ -5135,10 +5143,15 @@ await group('d4-task-lock', () => {
         beating = waitFor(() => statSync(lockF).mtimeMs > 1_000_000)
         rmSync(ticketF)
         back = waitFor(() => existsSync(ticketF) && rf(ticketF, 'utf8') === 'Q')
+        // 放掉排队条、删掉它；锁那一份还盯着，等它在删了之后又被刷新两回（心跳线程确实又跳过了），再看排队条有没有被补回来
+        b.drop(ticketF); rmSync(ticketF, { force: true })
+        const m0 = statSync(lockF).mtimeMs
+        const m1 = waitFor(() => statSync(lockF).mtimeMs > m0) ? statSync(lockF).mtimeMs : Infinity
+        ticked = waitFor(() => statSync(lockF).mtimeMs > m1)
+        after = existsSync(ticketF)
       } finally { b.drop(lockF); b.drop(ticketF) }
-      rmSync(ticketF, { force: true }); wait(300)
-      eq('心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补',
-        [beating, back, existsSync(ticketF)], [true, true, false])
+      eq('心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后心跳又跳过也不再补',
+        [beating, back, ticked, after], [true, true, true, false])
     }
     criterion('D4.v', 'D4.w', 'D4.x', 'D4.y', 'D4.aa', 'D4.ab')
   } finally { rmSync(root, { recursive: true, force: true }) }
@@ -5165,11 +5178,11 @@ if (how === 'spin') while (Date.now() < end) {}
 else if (how === 'spin-until') while (!fs.existsSync(arg)) {}
 else while (!fs.existsSync(arg)) Atomics.wait(nap, 0, 0, 10)
 fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
-    type Kid = { child: ChildProcess; out: string; err: string; done: Promise<void> }
+    type Kid = { name: string; child: ChildProcess; out: string; err: string; done: Promise<void> }
     const kids: Kid[] = []
     const start = (target: string, log: string, name: string, hold: string, at = 0): Kid => {
       const child = startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e', body, target, log, name, hold, String(at)], { stdio: ['ignore', 'pipe', 'pipe'] })
-      const k: Kid = { child, out: '', err: '', done: new Promise<void>(c => { child.on('close', () => c()) }) }
+      const k: Kid = { name, child, out: '', err: '', done: new Promise<void>(c => { child.on('close', () => c()) }) }
       child.stdout!.on('data', d => { k.out += d }); child.stderr!.on('data', d => { k.err += d })
       kids.push(k); return k
     }
@@ -5180,7 +5193,21 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
       const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what}超过期限；各进程的标准错误：${JSON.stringify(kids.map(k => k.err))}`)), Math.max(0, deadline - Date.now())) })
       try { return await Promise.race([p, late]) } finally { clearTimeout(timer) }
     }
-    const until = async (k: Kid, what: string) => { while (!k.out.includes(what) && k.child.exitCode === null) await inTime(new Promise(r => setTimeout(r, 10)), `等 ${what} `) }
+    // 每一步都只用这一个等法：等到 ok 成立才往下走；这期间 alive() 里的子进程有谁先结束了（退出或被信号结束），
+    // 等它的输出读完再看一眼 ok，还不成立就当场报错，带上它的名字、退出状态和标准错误 —— 不空等到期限，也不没等到就往下走
+    const status = (k: Kid) => [k.child.exitCode, k.child.signalCode]
+    const waitFor = async (ok: () => boolean, what: string, alive: () => Kid[]) => {
+      while (!ok()) {
+        const gone = alive().find(k => k.child.exitCode !== null || k.child.signalCode !== null)
+        if (gone !== undefined) {
+          await inTime(gone.done, what)
+          if (ok()) return
+          throw new Error(`${what}：还没等到，${gone.name} 已经结束（退出状态 ${JSON.stringify(status(gone))}，标准错误 ${JSON.stringify(gone.err)}）`)
+        }
+        await inTime(new Promise(r => setTimeout(r, 10)), what)
+      }
+    }
+    const said = (k: Kid, what: string) => waitFor(() => k.out.includes(what), `等 ${k.name} 说 ${what}`, () => [k])
     const lines = (log: string) => existsSync(log) ? rf(log, 'utf8').split('\n').filter(Boolean) : []
     // 进出成对、不交叠：in x 后面紧跟 out x
     const paired = (ls: string[]) => ls.length % 2 === 0 && ls.every((l, i) => i % 2 === 1 || ls[i + 1] === `out ${l.slice(3)}`)
@@ -5191,7 +5218,6 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
     const crowd = async (target: string, tag: string, stale?: string) => {
       const log = join(dir, `${tag}.log`), at = Date.now() + 1500, go = (name: string) => join(dir, `${tag}-go-${name}`)
       const six = Array.from({ length: 6 }, (_, i) => start(target, log, `${tag}${i}`, `nap-until:${go(`${tag}${i}`)}`, at))
-      const nap = () => inTime(new Promise(r => setTimeout(r, 10)), `等六个 ${tag} `)
       const seen = (who: string) => six.filter(k => k.err.includes(`正被另一个命令用着：${who}`)).length
       let beat: NodeJS.Timeout | undefined
       if (stale !== undefined) beat = setInterval(() => {
@@ -5199,21 +5225,24 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
         try { utimesSync(join(target, LOCK_NAME), new Date(), new Date()) } catch { /* 已被接手换掉：下面的断言会看出来 */ }
       }, 50)
       const order: string[] = []
+      // 还没放过锁的都得活着：谁在那之前结束了，当场报错
+      const pending = () => six.filter(k => !lines(log).includes(`out ${k.name}`))
       try {
-      while (order.length < 6 && six.some(k => k.child.exitCode === null && k.child.signalCode === null)) {
-        const ins = lines(log).filter(l => l.startsWith('in ')).map(l => l.slice(3))
-        const holder = ins.find(n => !order.includes(n))
-        if (holder === undefined) { await nap(); continue }
-        const waiting = six.filter((k, i) => !ins.includes(`${tag}${i}`))
-        if (waiting.some(k => !k.err.includes(`正被另一个命令用着：${holder}`))) { await nap(); continue }
-        order.push(holder); writeFileSync(go(holder), '')
-        while (!lines(log).includes(`out ${holder}`) && six.some(k => k.child.exitCode === null && k.child.signalCode === null)) await nap()
-      }
-      await inTime(Promise.all(six.map(k => k.done)), `等六个 ${tag} `)
+        for (let turn = 1; turn <= 6; turn++) {
+          let holder = ''
+          await waitFor(() => {
+            const ins = lines(log).filter(l => l.startsWith('in ')).map(l => l.slice(3))
+            holder = ins.find(n => !order.includes(n)) ?? ''
+            return holder !== '' && six.filter(k => !ins.includes(k.name)).every(k => k.err.includes(`正被另一个命令用着：${holder}`))
+          }, `等 ${tag} 组第 ${turn} 个拿到锁、还没轮到的都点名它`, pending)
+          order.push(holder); writeFileSync(go(holder), '')
+          await waitFor(() => lines(log).includes(`out ${holder}`), `等 ${holder} 放锁`, pending)
+        }
+        await inTime(Promise.all(six.map(k => k.done)), `等六个 ${tag} `)
       } finally { clearInterval(beat) }
       // 新锁那组：第一个拿到的放锁之前，其余五个都点名过它。陈旧锁那组另看有几个点名过 killed（看见过那把陈旧锁）
       const first = order[0] ?? ''
-      return { ls: lines(log), codes: six.map(k => [k.child.exitCode, k.child.signalCode]), took: six.filter(k => k.out.includes('took')).length,
+      return { ls: lines(log), codes: six.map(status), took: six.filter(k => k.out.includes('took')).length,
         named: seen, first }
     }
     try {
@@ -5230,15 +5259,16 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
       // 拿锁的主线一直空转，直到等的那个已经在排、又过了陈旧线的三倍（1.2 秒）才放；心跳在另一个线程照跳：等的那个一直等它放锁，不接手
       const busyDir = join(dir, 'busy'); mkdirSync(busyDir)
       const busyLog = join(dir, 'busy.log'), busyGate = join(dir, 'busy.gate')
-      const p = start(busyDir, busyLog, 'P', `spin-until:${busyGate}`); await until(p, 'held')
+      const p = start(busyDir, busyLog, 'P', `spin-until:${busyGate}`); await said(p, 'held')
       // Q 排上队以后 R 才起来，两个都在排时才放锁：按到达先后，Q 先拿到、R 后拿到
-      const queuedUp = async (k: Kid, what: string) => { while (!k.err.includes('排队等') && k.child.exitCode === null) await inTime(new Promise(r => setTimeout(r, 10)), what); return k.err.includes('排队等') }
-      const q = start(busyDir, busyLog, 'Q', 'spin:0'); const qQueued = await queuedUp(q, '等 Q 排上队 ')
-      const rk = start(busyDir, busyLog, 'R', 'spin:0'); const rQueued = await queuedUp(rk, '等 R 排上队 ')
+      const q = start(busyDir, busyLog, 'Q', 'spin:0')
+      await waitFor(() => q.err.includes('排队等'), '等 Q 排上队', () => [p, q])
+      const rk = start(busyDir, busyLog, 'R', 'spin:0')
+      await waitFor(() => rk.err.includes('排队等'), '等 R 排上队', () => [p, q, rk])
       await new Promise(r => setTimeout(r, 1200)); writeFileSync(busyGate, '')
       await inTime(Promise.all([p.done, q.done, rk.done]), '等主线空转的那一组')
-      eq('拿锁的命令主线忙着时心跳照跳：等的两个都排上队、过了陈旧线的三倍还一直等它放锁，不接手；放锁后按到达先后先 Q 后 R',
-        [qQueued, rQueued, lines(busyLog), q.out.trim(), rk.out.trim()], [true, true, ['in P', 'out P', 'in Q', 'out Q', 'in R', 'out R'], 'held', 'held'])
+      eq('拿锁的命令主线忙着时心跳照跳：等的两个都排上队、过了陈旧线的三倍还一直等它放锁，不接手；放锁后按到达先后先 Q 后 R，三个都好好结束',
+        [lines(busyLog), q.out.trim(), rk.out.trim(), [p, q, rk].map(status)], [['in P', 'out P', 'in Q', 'out Q', 'in R', 'out R'], 'held', 'held', [[0, null], [0, null], [0, null]]])
 
       // 拿锁的那个被暂停（SIGSTOP）到超过陈旧线：等的那个接手；它继续时一发现锁不是自己的就停下，不再写
       if (process.platform !== 'win32') {
@@ -5246,9 +5276,9 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
         // Y 接手后也停在门后，X 继续、被结束的整段时间里锁都在 Y 手上
         const stopDir = join(dir, 'stop'); mkdirSync(stopDir)
         const stopLog = join(dir, 'stop.log'), never = join(dir, 'never.gate'), yGate = join(dir, 'y.gate')
-        const x = start(stopDir, stopLog, 'X', `nap-until:${never}`); await until(x, 'held')
+        const x = start(stopDir, stopLog, 'X', `nap-until:${never}`); await said(x, 'held')
         x.child.kill('SIGSTOP')
-        const y = start(stopDir, stopLog, 'Y', `nap-until:${yGate}`); await until(y, 'took')
+        const y = start(stopDir, stopLog, 'Y', `nap-until:${yGate}`); await said(y, 'took')
         const yLock = rf(join(stopDir, LOCK_NAME), 'utf8')
         x.child.kill('SIGCONT')
         // 心跳 30 毫秒一跳：给它 10 秒，还没被结束就是心跳线程没发现锁换了主人（这时记下来、亲手结束它，断言照常报红）
@@ -5260,8 +5290,8 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
         writeFileSync(yGate, '')
         await inTime(y.done, '等接手的那个')
         eq('被接手的那一方继续时自己停下：锁还在接手的那个手上时，心跳线程发现锁换了主人就结束它、stderr 说清为什么停；接手的那个照常写完',
-          [lines(stopLog), y.out.trim(), xGone, x.child.signalCode, x.err.includes('的锁被别的命令接手了'), yStill],
-          [['in X', 'in Y', 'out Y'], 'took', true, 'SIGKILL', true, true])
+          [lines(stopLog), y.out.trim(), xGone, x.child.signalCode, x.err.includes('的锁被别的命令接手了'), yStill, status(y)],
+          [['in X', 'in Y', 'out Y'], 'took', true, 'SIGKILL', true, true, [0, null]])
         criterion('D4.z')
       }
       // 接手中文件的排他（D4.aa）不在这里认：只有排在最前的才去接手，这几个进程撞不到接手中文件上，那一条由 d4-task-lock 的单进程断言守；

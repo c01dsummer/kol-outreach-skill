@@ -28644,7 +28644,7 @@
       "find": "try { const t = new Date(); fs.utimesSync(file, t, t) } catch {}",
       "replace": "",
       "by": "test",
-      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
+      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后心跳又跳过也不再补"]
     },
     {
       "id": "M-D4-ct",
@@ -28694,17 +28694,17 @@
       "find": "try { fs.writeFileSync(file, w.text, { flag: 'wx' }) } catch {}",
       "replace": "",
       "by": "test",
-      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
+      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后心跳又跳过也不再补"]
     },
     {
       "id": "M-D4-cy",
-      "req": "D4.ab",
+      "req": "D4.w",
       "why": "心跳线程看不到主线对排队条记下的「不跳了」：撤掉的排队条又被补回来、挡住后面的人（只改排队条这一路：锁那一路也改的话，放掉的锁被当成被人接手、整个测试进程被结束，判成跑不起来而不是被抓到）",
       "file": "scripts/lib/task-lock.ts",
       "find": "const dropped = w => Atomics.load(w.off, 0) === 1",
       "replace": "const dropped = w => w.kind === 'lock' && Atomics.load(w.off, 0) === 1",
       "by": "test",
-      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后不再补"]
+      "kills": ["心跳在单独的线程里跳：主线停着时锁文件的修改时间照样在刷新；排队条被人删了照原样补回去；放掉以后心跳又跳过也不再补"]
     },
     {
       "id": "M-D4-cz",
@@ -28715,6 +28715,16 @@
       "replace": "if (false) {",
       "by": "test",
       "kills": ["接手陈旧锁要排他：接手中文件还在动就不接手；它不动满陈旧线才清掉再接手，接手完不留下接手中文件"]
+    },
+    {
+      "id": "M-D4-dl",
+      "req": "D4.aa",
+      "why": "建好接手中文件后不再核一遍锁：判陈旧之后锁换了主人（原来的放了、别人刚拿到），照样删掉别人的新锁再建自己的",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "if (now !== 'absent' && now.key !== staleKey) return false",
+      "replace": "if (false) return false",
+      "by": "test",
+      "kills": ["接手前最后再核一遍：锁已经不是判陈旧的那一份就不接手，不删别人刚拿到的锁，也不留下接手中文件"]
     },
     {
       "id": "M-D4-da",
