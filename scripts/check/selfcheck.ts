@@ -11798,7 +11798,7 @@ group('review-cli-entry-collect', [], () => {
     seeded?.source_tasks?.[0] === 0 && ['fit', 'fit_reason', 'eligibility', 'manual_adopted', 'effective_priority', 'score', 'tier', 'account_assessment'].every(k => !(k in seeded)) &&
     jsonFile(join(seed.taskDir, agentName))?.reviews?.['tiktok:legacy']?.fit_reason === 'genuine legacy reason' &&
     !jsonFile(join(seed.taskDir, agentName))?.reviews?.['tiktok:seed'], '身份原件丢失、派生值仍留raw或新投影冒充legacy')
-  // 上面三条：续跑经累加器重建名单后，旧兼容判断与已存正本都不丢（ADR-130 末节）。
+  // 上面三条：续跑经累加器重建名单后，旧兼容判断与已存正本都不丢（ADR-130「两条入口认领欠条的去向」那一节）。
   criterion('D21.b')
 
   const authority = fixture('authority-removal', [person('deleted', { fit: '✅', fit_reason: 'stale', outreach_draft: 'stale',
@@ -12062,7 +12062,7 @@ named('CLI render 阳性合法关联字段按账号契约规范化', rr.ok && by
     /(?:不是|并非|不代表|不等于|不能视为)[^。！？]{0,40}(?:实际|真实)[^。！？]{0,16}账单/.test(reportText) && jsonFile(join(rendered.taskDir, 'meta.json'))?.enriched === false &&
     sameStamp(join(rendered.taskDir, agentName), authoritative) && sameStamp(join(rendered.taskDir, manualName), manualRender) &&
     sameStamp(join(rendered.taskDir, 'creators.raw.json'), rawRender), '文本损坏、过期建议冒充当前或边界/磁盘所有权丢失')
-  // 重复交付：旧名单里的过期 fit 不定层级，正本已存的证据与草稿照样交付（ADR-130 末节）。
+  // 重复交付：旧名单里的过期 fit 不定层级，正本已存的证据与草稿照样交付（ADR-130「两条入口认领欠条的去向」那一节）。
   criterion('D21.c')
 
   const empty = fixture('empty-tiers', [person('only', { email: 'only@example.com' })])

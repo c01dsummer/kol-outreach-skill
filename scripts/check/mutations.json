@@ -30169,7 +30169,7 @@
       "find": "  if (na !== nb) return na - nb",
       "replace": "  void 0",
       "by": "test",
-      "kills": ["同一天按编号的数比：ADR-80 排在 ADR-120 前面"]
+      "kills": ["同一天按编号的数比：ADR-80 排在 ADR-121 前面"]
     },
     {
       "id": "M-H211-ar",
@@ -31674,16 +31674,6 @@
       "kills": ["基线上还没有这道闸门：待挪不比基线，登记整份列出"]
     },
     {
-      "id": "M-H217-t",
-      "req": "harness",
-      "file": "scripts/check/child-process-use-rule.ts",
-      "why": "主干上也判红 —— 推送之后 CI 才跑，判红只会让主干变红",
-      "find": "  if (onTrunk) {\n    out.push(...faults",
-      "replace": "  if (false) {\n    out.push(...faults",
-      "by": "test",
-      "kills": ["主干上只报不判：不红，不对的照样列出"]
-    },
-    {
       "id": "M-H217-u",
       "req": "harness",
       "file": "scripts/check/child-process-use-rule.ts",
@@ -31691,7 +31681,7 @@
       "find": "u.sites.map(s => `第 ${s.line} 行（${s.kind}）`).join('、')",
       "replace": "u.sites.length",
       "by": "test",
-      "kills": ["分支上有不对的就红，每一样都点出文件", "入口：没 git add 的新文件碰了也算，以 1 退出、点出文件与行号"]
+      "kills": ["有不对的逐条列出、每条以 ✗ 开头点出文件与行号，报告里只有要打出的行、没有判失败的那一项", "入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出"]
     },
     {
       "id": "M-H217-v",
@@ -31701,7 +31691,7 @@
       "find": "'--cached', '--others', '--exclude-standard'",
       "replace": "'--cached'",
       "by": "test",
-      "kills": ["入口：没 git add 的新文件碰了也算，以 1 退出、点出文件与行号"]
+      "kills": ["入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出"]
     },
     {
       "id": "M-H217-w",
@@ -31721,7 +31711,7 @@
       "find": "() => tryGit('cat-file', 'blob', `${base}:${REGISTRY_PATH}`))",
       "replace": "() => readFileSync(REGISTRY_PATH, 'utf8'))",
       "by": "test",
-      "kills": ["入口：把新文件塞进「待挪」以 1 退出，点出待挪多了它"]
+      "kills": ["入口：把新文件塞进「待挪」照样在标准输出点出待挪多了它，以 0 退出"]
     },
     {
       "id": "M-H217-y",
@@ -31761,7 +31751,7 @@
       "find": "tryGit('ls-tree', '-z', '--full-tree', '--name-only', base, '--', path)",
       "replace": "tryGit('ls-tree', '-z', '--name-only', base, '--', path)",
       "by": "test",
-      "kills": ["入口：在子目录里跑，基线那份登记表照样读得到，待挪多了照样以 1 退出"]
+      "kills": ["入口：在子目录里跑，基线那份登记表照样读得到，待挪多了照样列出"]
     },
     {
       "id": "M-H217-ac",
@@ -32257,18 +32247,6 @@
       "by": "test",
       "kills": [
         "入口：git ls-files 出错时说无从判断、以 1 结束"
-      ]
-    },
-    {
-      "id": "M-H220-q",
-      "req": "harness",
-      "file": "scripts/check/child-process-use.ts",
-      "why": "HEAD 在主干上也照判：主干上的推送一来就红",
-      "find": "  const onTrunk = baseline.kind === 'not-applicable' || baseline.onTrunk",
-      "replace": "  const onTrunk = baseline.kind === 'not-applicable'",
-      "by": "test",
-      "kills": [
-        "入口：HEAD 就在主干上时，待挪多了照样列出、只报不判，以 0 退出"
       ]
     }
 ,
@@ -32800,7 +32778,7 @@
       "replace": "  for (const u of report.outsideTestFiles) {\n    out.push(",
       "by": "test",
       "kills": [
-        "提到了却不在「测试文件」里就红，点出文件与行号；多出的测试文件列给评审看"
+        "提到了却不在「测试文件」里照样以 ✗ 列出、算进不对的处数，点出文件与行号；多出的测试文件列给评审看"
       ]
     },
     {
@@ -32836,7 +32814,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "入口：不在「测试文件」里的文件导入了 git 夹具，以 1 退出、点出文件与行号（基线上还没有这一节）"
+        "入口：不在「测试文件」里的文件导入了 git 夹具，在标准输出点出文件与行号、只报数，以 0 退出（基线上还没有这一节）"
       ]
     },
     {
@@ -41110,6 +41088,78 @@
       "by": "test",
       "kills": [
         "核对：数份数的目录写成 d/、./d、/d、. 或空，目录在也报：按「<目录>/」开头比 git 列出的路径，这几种写法一份都比不上"
+      ]
+    },
+    {
+      "id": "M-H256-a",
+      "req": "harness",
+      "file": "scripts/check/child-process-use.ts",
+      "why": "查出不对又让入口以 1 结束：退成只报数以后，闸门照样挡合并",
+      "find": "  return 0\n}",
+      "replace": "  return useLines(judgeUse(sites, now, base, mentions), scope, base.kind === 'no-gate').out.some(l => l.includes('✗')) ? 1 : 0\n}",
+      "by": "test",
+      "kills": [
+        "入口：没 git add 的新文件碰了也算，在标准输出点出文件与行号、只报数，以 0 退出"
+      ]
+    },
+    {
+      "id": "M-H256-b",
+      "req": "harness",
+      "file": "scripts/check/child-process-use-rule.ts",
+      "why": "有不对时不说只报数、也不报几处：读日志的人以为没查出东西",
+      "find": ",\n    `✓ 起子进程的接口：${faults.length} 处不对，**只报数、不挡合并**（ADR-256）`)",
+      "replace": ")",
+      "by": "test",
+      "kills": [
+        "有不对的时最后一行说只报数、不挡合并，带着一共几处不对"
+      ]
+    },
+    {
+      "id": "M-H256-c",
+      "req": "harness",
+      "file": "scripts/check/child-process-use-rule.ts",
+      "why": "都对时报告里少了 ✓ 那一行：读日志的人看不出这一步查完了、没查出东西",
+      "find": "    return { out }\n  }\n  out.push(...faults,",
+      "replace": "    return { 'out': out.slice(0, 1) }\n  }\n  out.push(...faults,",
+      "by": "test",
+      "kills": [
+        "都对时打出 ✓ 那一行、没有 ✗ 也没有只报数那一行，挪走的文件列出"
+      ]
+    },
+    {
+      "id": "M-H256-d",
+      "req": "harness",
+      "file": "scripts/check/audit-rule.ts",
+      "why": "没人守的判定模块那一行不说只报数：读的人以为审计还会挡合并",
+      "find": "（process/4-VERIFY.md 的第三拍）；只报数，不挡合并（ADR-256）`)",
+      "replace": "（process/4-VERIFY.md 的第三拍）`)",
+      "by": "test",
+      "kills": [
+        "没人守的判定模块每个一行，点名文件、说它是判定模块但没有变异守着、只报数不挡合并（ADR-256）"
+      ]
+    },
+    {
+      "id": "M-H256-e",
+      "req": "harness",
+      "file": "scripts/check/audit-rule.ts",
+      "why": "有没人守的判定模块，总结仍说全部有变异守着：审计说假话",
+      "find": "  return naked.length ? `检查链有",
+      "replace": "  return false ? `检查链有",
+      "by": "test",
+      "kills": [
+        "有没人守的判定模块时，总结那半句说出几个、说只报数，不再说全部有变异守着"
+      ]
+    },
+    {
+      "id": "M-H256-f",
+      "req": "harness",
+      "file": "scripts/check/child-process-use-rule.ts",
+      "why": "有不对时不带怎么改的提示：只报数以后，看日志的人不知道往哪挪",
+      "find": "    `  起进程走通用启动函数 scripts/check/start-process.ts；",
+      "replace": "    `  起进程走通用启动函数；",
+      "by": "test",
+      "kills": [
+        "有不对的时带着怎么改的提示：点出通用启动函数、git 入口与登记表的路径；都对时不带这些提示"
       ]
     }
   ],

@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { JUDGMENT_EXEMPT, auditBook, deprecatedBlock, judgmentModules, ledger, type AuditSources } from './audit-rule.js'
+import { JUDGMENT_EXEMPT, auditBook, deprecatedBlock, judgmentGaps, judgmentModules, judgmentSummary, ledger, type AuditSources } from './audit-rule.js'
 import {
   CLAIMS_PATH, ENTRY_CLAIMS_PATH, claimInputs, claimsFresh, claimsReadFault, claimsWellFormed,
   fingerprint,
@@ -189,16 +189,14 @@ for (const r of reqs) {
 // ---- 3. 检查链自己的判定模块，是否都有变异守着 ----
 /**
  * 红线那一段查的是「产品的需求有没有被证明过」；这一段查的是「闸门自己有没有被证明过」。
- * 判据在 `audit-rule.ts`：scripts/check/ 下不带 shebang 的文件都是判定，每个都得有变异指向它。
- * 这不是待办（`·`），是硬失败 —— 一道没被证明过的闸门，和红线没变异是同一级的事。
+ * 判据在 `audit-rule.ts`：scripts/check/ 下不带 shebang 的文件都是判定，每个都该有变异指向它。
+ * 原先是硬失败；ADR-81 改写过的那条退路照字面满了（四周、二十跑以上、其间新加过判定模块，一次没报过缺口），
+ * 需求所有者 2026-11-30 在周回访里接受，退成只报数：没人守的照样列进待办、末尾照样数，不再让审计以 1 结束（ADR-256）。
  */
 const judgments = judgmentModules(walk('scripts/check').map(f =>
   ({ path: f, entry: readFileSync(f, 'utf8').startsWith('#!') })))
 const naked = book.naked(judgments)
-for (const f of naked) {
-  hard++
-  gaps.push(`${f} 是判定模块但没有变异守着 —— 它的测试没被证明过会红（process/4-VERIFY.md 的第三拍）`)
-}
+gaps.push(...judgmentGaps(naked))
 
 // ---- 4. 需求之间的交点，裁决有没有被证明过 ----
 /**
@@ -304,4 +302,4 @@ if (hard) { console.error(`\n✗ 审计：${hard} 项硬失败`); process.exit(1
 // 交点那一半仍是「测试认领」—— 自检不认领交点，那一栏恒空（`claims.ts` 记着）。
 console.log('\n✓ 审计：红线需求全部有测试且被变异验证；未豁免的红线判据全部有认领（测试或自检）；' +
             '只由自检认领的判据都有一条 by: "selfcheck" 的负片；' +
-            '有红线的交点全部有测试认领；检查链的判定模块全部有变异守着')
+            `有红线的交点全部有测试认领；${judgmentSummary(naked)}`)

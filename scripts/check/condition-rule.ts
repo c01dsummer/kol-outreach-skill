@@ -71,25 +71,6 @@ export interface Condition {
  * 参数填错（PR 号写错）检查链拦不住，只能靠评审对着原文看 —— 每行后面写着原文怎么说的。
  */
 export const CONDITIONS: readonly Condition[] = [
-  // 原文：「重启条件：PR #73 已合入」（后半句另有所等的话，越线时由人判）
-  { binds: 'ADR-69 第 20 行', kind: '欠条',
-    pin: '7e71ac9548ca4913',
-    name: 'PR #73 合入', probe: { judge: 'pr-merged', pr: 73 } },
-  // 原文：「本登记合入 main 后」，本登记就是 #255；若原意是等另一条改动，就是多报，越线时由人判
-  { binds: 'ADR-130 第 110 行', kind: '欠条',
-    pin: 'c07fd2c7187f6d33',
-    name: 'PR #255（本登记）合入', probe: { judge: 'pr-merged', pr: 255 } },
-  // 原文：「重启条件：#376 已合入」
-  { binds: 'ADR-180 第 62 行', kind: '欠条',
-    pin: 'e1a396b4a574641d',
-    name: 'PR #376 合入', probe: { judge: 'pr-merged', pr: 376 } },
-  // 原文：#417 合入后（D13 缺省预算那一片）
-  { binds: 'ADR-184 第 217 行', kind: '欠条',
-    pin: '826fbf0a0127fa2a',
-    name: 'PR #417 合入', probe: { judge: 'pr-merged', pr: 417 } },
-  { binds: 'ADR-184 第 219 行', kind: '欠条',
-    pin: '8446f7f33346b81a',
-    name: 'PR #417 合入', probe: { judge: 'pr-merged', pr: 417 } },
   // 原文写的是「独立测试包」那条分支合入（记录里写着分支名）；那条分支开的 PR 是 #425，合入时压成一个提交，标题末尾「 (#425)」
   { binds: 'ADR-183 第 118 行', kind: '欠条',
     pin: 'fdd46bca636fcb0f',
