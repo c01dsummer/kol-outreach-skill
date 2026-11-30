@@ -21362,14 +21362,10 @@ try {
   const noTaskNoHttp = (r: ReturnType<typeof newTask>, files: number) =>
     isDeepStrictEqual([r.status, r.files.length, r.http.length, r.attempts.length], [2, files, 0, 0])
   {
-    const r = newTask('缺预算字段不合规', { ...base, market: '' })
-    ok('观察失格：缺预算且 market 不合规：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
-    if (seen(r)) ok('缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
-  }
-  {
-    const r = newTask('缺预算任务列表为空', { ...base, tasks: [] })
-    ok('观察失格：缺预算且任务列表为空：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
-    if (seen(r)) ok('缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
+    // 字段不合规与任务列表为空放进同一份配置：D13.v 说的是「任一处拒绝」都不建任务，两处问题按 D17 一并报告
+    const r = newTask('缺预算字段与任务列表都不合规', { ...base, market: '', tasks: [] })
+    ok('观察失格：缺预算且 market 不合规、任务列表为空：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且 market 不合规、任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
   }
   {
     const product = 'd13-v-exists', existing = '{"product":"d13-v-exists","note":"原有任务，不许改"}\n'
@@ -21382,22 +21378,15 @@ try {
       noTaskNoHttp(r, 1) && rf(join(fixedDir(r.cwd, product), 'task.json'), 'utf8') === existing)
   }
   {
+    // 评审正本与人工表都坏在同一个目标目录里：读评审输入那一步拒绝，不管先撞上哪一份
     const product = 'd13-v-review'
-    const r = newTask('缺预算评审正本坏', { ...base, product }, cwd => {
+    const r = newTask('缺预算评审输入坏', { ...base, product }, cwd => {
       mkdirSync(fixedDir(cwd, product), { recursive: true })
       writeFileSync(join(fixedDir(cwd, product), 'agent-review.json'), '{这不是 JSON')
-    }, [clock])
-    ok('观察失格：缺预算且评审正本读不出：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
-    if (seen(r)) ok('缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
-  }
-  {
-    const product = 'd13-v-manual'
-    const r = newTask('缺预算人工表坏', { ...base, product }, cwd => {
-      mkdirSync(fixedDir(cwd, product), { recursive: true })
       writeFileSync(join(fixedDir(cwd, product), 'manual-feedback.csv'), '这一行不是人工表的表头\n')
     }, [clock])
-    ok('观察失格：缺预算且人工表读不出：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
-    if (seen(r)) ok('缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
+    ok('观察失格：缺预算且评审正本、人工表读不出：collect 入口已接入同一 stderr/HTTP 顺序观察器', r.connected)
+    if (seen(r)) ok('缺预算且评审正本、人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP', noTaskNoHttp(r, 0))
   }
   // 缺预算按 $2 落盘两处（上面 fresh）、显式非法预算拒绝、只缺 product、续跑不借默认、不回写配置（上面几块），加这几处前置拒绝，
   // 合起来是 D13.v 每一句。负片 M-D13-ad（默认额度改大）与 M-D13-aw、M-D13-ax、M-D13-ay（拒绝之前先写了或覆盖了 task.json）

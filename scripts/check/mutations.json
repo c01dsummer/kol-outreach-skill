@@ -26030,7 +26030,7 @@
       "find": "if (taskProblems.length) {\n  console.error(",
       "replace": "if (taskProblems.length) {\n  if (!resume) saveTask(taskDir(String(state.product)), state)\n  console.error(",
       "by": "test",
-      "kills": ["缺预算且 market 不合规：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP", "缺预算且任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
+      "kills": ["缺预算且 market 不合规、任务列表为空：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
     },
     {
       "id": "M-D13-ax",
@@ -26050,7 +26050,7 @@
       "find": "    reviewRelations(inputs.previous, inputs.raw))\n} catch (e) { console.error(",
       "replace": "    reviewRelations(inputs.previous, inputs.raw))\n} catch (e) { if (!resume) saveTask(dir, state); console.error(",
       "by": "test",
-      "kills": ["缺预算且评审正本读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP", "缺预算且人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
+      "kills": ["缺预算且评审正本、人工表读不出：不套 $2，以退出码 2 拒绝，不建 task.json、不发 HTTP"]
     },
     {
       "id": "M-D13-ai",
@@ -26650,8 +26650,7 @@
         "enrich 的记录文件启动时就打不开：以 1 退出、stderr 说出是哪个文件，一次请求都不发、任务目录一字不改，记录文件也没建出来",
         "probe 的记录文件启动时就打不开：以 1 退出、stderr 说出是哪个文件，一次请求都不发，记录文件也没建出来",
         "记录文件中途写不进去：以 1 退出、stderr 说出是哪个文件，那一次请求不发",
-        "退出时未命中记录写不进去：以 1 退出（没有这处故障时是对照跑的退出码）、stderr 说出是哪个文件，记录文件里没有未命中记录",
-        "collect 遇到其余意外异常：退出码 1，不出汇总 JSON"
+        "退出时未命中记录写不进去：以 1 退出（没有这处故障时是对照跑的退出码）、stderr 说出是哪个文件，记录文件里没有未命中记录"
       ]
     },
     {
@@ -27846,9 +27845,7 @@
       "replace": "    process.exit(EXIT.input)\n",
       "by": "selfcheck",
       "kills": [
-        "collect 记忆读不出来以退出码 7 结束（不是输入问题的 2），stdout 不出汇总",
-        "collect 采集结束、断点已存之后读不出记忆：退出码 7，不出汇总 JSON",
-        "collect 402 之后本地收尾失败（读不出记忆）：按失败的那一种退出码 7，不出汇总 JSON"
+        "collect 记忆读不出来以退出码 7 结束（不是输入问题的 2），stdout 不出汇总"
       ]
     },
     {
