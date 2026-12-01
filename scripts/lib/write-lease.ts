@@ -14,8 +14,8 @@
  * （排队是一直等的，ADR-263）。Ctrl-C、被 SIGTERM／SIGHUP 叫停时先放锁，再照原来的信号结束，
  * 退出状态与没接锁时一样。
  */
-import { existsSync, realpathSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { mkdirDurable, writeTarget } from './atomic.js'
 import { memoryFile } from './memory.js'
 import { lessonsDir } from './lessons.js'
@@ -65,32 +65,39 @@ const ORDER = ['任务目录', '跨任务记忆', '经验库'] as const
  * 按先后拿一把：顺序不对（先拿了记忆又来拿任务目录）当场报错 —— 那样两个命令可能各拿一半、互相等下去。
  * `onError` 为 throw 时，建目录、拿锁出的错抛给调用方，不结束进程
  */
-function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, env: LockEnv, onError: 'exit' | 'throw' = 'exit'): void {
+function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, env: LockEnv, onError: 'exit' | 'throw' = 'exit'): boolean {
   // 同一把再要一次（collect 续跑时读之前拿过，后面又按目录拿）：已经拿着，不再排队
-  if (step === reached && dir === reachedDir) return
+  if (step === reached && dir === reachedDir) return true
   if (step <= reached) throw new Error(`拿锁的先后不对：已经拿了${ORDER[reached]}的锁，又来拿${ORDER[step]}的（先后固定是 ${ORDER.join(' → ')}）`)
   if (create) mkdirDurable(dir)
-  // 目录不在、又不新建：不拿锁，也不算拿过 —— 后面有人建了它再来拿，照样排队
-  if (!existsSync(dir)) return
+  // 目录不在、又不新建：不拿锁，也不算拿过，交回 false 由调用方处理
+  if (!existsSync(dir)) return false
   const real = realpathSync(dir)
   // 这一道要的目录已经以别的身份拿着了（比如记忆文件就放在任务目录里）：已经独占着，不再排在自己后面
-  if (heldReal.has(real)) { reached = step; reachedDir = dir; return }
+  if (heldReal.has(real)) { reached = step; reachedDir = dir; return true }
   listen(false)
   try { releases.push(holdLock(dir, ORDER[step], command, env, onError)) }
   finally { listen(releases.length > 0) }
   heldReal.add(real)
   reached = step; reachedDir = dir
+  return true
 }
 
 /**
  * 开跑时、读任务目录之前调：拿 `dir` 的锁（拿不到就排队等），之后 `dir` 在类型上就是 `TaskDir`，可以交给
  * `task.ts` 里的读写函数。锁在进程结束时放（正常结束、`process.exit`、没接住的异常、Ctrl-C／SIGTERM／SIGHUP）。
  *
- * 目录不存在、又不要新建（`create`）时不拿锁、照常往下走：这几个命令读不到 task.json 自会照原来那样报错，
- * 一个字节都不写。
+ * 新建任务的 collect 传 `{ create: true }`：先建目录再拿锁。其余命令传 `missing`：目录不存在时不拿锁、不建目录，
+ * 把真去读 task.json 得到的那个错误交给它，由它照原来读不到任务那样报错退出，一个字节都不写。
+ * 判「不在」到真去读之间别人刚把目录建好（新建任务的 collect）：读得到、或者目录已经在了，就回头去排队拿锁，
+ * 不在没拿锁时往下读（ADR-264）。
  */
-export function lockTaskDir(command: string, dir: string, opts: { create?: boolean } = {}, env: LockEnv = hostLockEnv()): asserts dir is TaskDir {
-  take(0, dir, opts.create === true, command, env)
+export function lockTaskDir(command: string, dir: string, opts: { create: true } | { missing: (e: unknown) => never },
+  env: LockEnv = hostLockEnv()): asserts dir is TaskDir {
+  while (!take(0, dir, 'create' in opts, command, env)) {
+    try { readFileSync(join(dir, 'task.json')) }
+    catch (e) { if (!existsSync(dir) && 'missing' in opts) opts.missing(e) }
+  }
 }
 
 /**

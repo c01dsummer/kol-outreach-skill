@@ -5133,10 +5133,11 @@ await group('d4-task-lock', () => {
       const said = f.said.at(-1)
       const mineNow = rf(join(d, LOCK_NAME), 'utf8').includes('"command":"render"')
       release()
-      lockTaskDir('render', join(root, '没有这个目录'), {}, f.env)
-      eq('入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；交回的放锁只删自己那一把；任务目录不存在、又不新建时不拿锁、不建目录',
-        [said, mineNow, existsSync(join(d, LOCK_NAME)), existsSync(join(root, '没有这个目录'))],
-        ['ℹ 这个任务目录留着一把1 秒没有心跳的锁（enrich（h2 上的进程 9，S 开始）），当它已经不在，这次接手了。', true, false, false])
+      let missingSaid = ''
+      try { lockTaskDir('render', join(root, '没有这个目录'), { missing: e => { missingSaid = String(e); throw e } }, f.env) } catch { /* 交给 missing 的就是读 task.json 的那个错 */ }
+      eq('入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；交回的放锁只删自己那一把；任务目录不存在、又不新建时不拿锁、不建目录，把真去读 task.json 得到的错误交给调用方',
+        [said, mineNow, existsSync(join(d, LOCK_NAME)), existsSync(join(root, '没有这个目录')), missingSaid.includes('ENOENT')],
+        ['ℹ 这个任务目录留着一把1 秒没有心跳的锁（enrich（h2 上的进程 9，S 开始）），当它已经不在，这次接手了。', true, false, false, true])
     }
     {
       // 本机心跳线程（真线程、真时间，每 20 毫秒跳一次）
@@ -5502,8 +5503,8 @@ await group('d4-task-lock-order', async () => {
       const reversed = startSpawnSync(process.execPath, ['--import', tsx, '--input-type=module', '-e',
         `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(orderDir, 'mem', 'creators.json'))})
 const first = ${JSON.stringify(join(orderDir, 'first'))}; (await import('node:fs')).mkdirSync(first)
-w.lockTaskDir('t', first); w.lockTaskDir('t', first); console.log('同一把再要一次照常往下走')
-w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}); console.log('拿到了') } catch (e) { console.log(e.message) }`], { encoding: 'utf8', timeout: 30000 })
+w.lockTaskDir('t', first, { create: true }); w.lockTaskDir('t', first, { create: true }); console.log('同一把再要一次照常往下走')
+w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}, { create: true }); console.log('拿到了') } catch (e) { console.log(e.message) }`], { encoding: 'utf8', timeout: 30000 })
       eq('同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队',
         [reversed.stdout.trim().split('\n'), existsSync(join(orderDir, LOCK_NAME))],
         [['同一把再要一次照常往下走', '拿锁的先后不对：已经拿了跨任务记忆的锁，又来拿任务目录的（先后固定是 任务目录 → 跨任务记忆 → 经验库）'], false])
@@ -5511,7 +5512,19 @@ w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}); consol
       const sameDir = join(root, 'same'); mkdirSync(sameDir); symlinkSync(sameDir, join(root, 'same-link'))
       const same = startSpawnSync(process.execPath, ['--import', tsx, '--input-type=module', '-e',
         `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(root, 'same-link', 'creators.json'))})
-w.lockTaskDir('t', ${JSON.stringify(sameDir)}); const p = w.lockMemory('t'); console.log('unavailable' in p ? p.unavailable : '拿到了')`], { encoding: 'utf8', timeout: 20000 })
+w.lockTaskDir('t', ${JSON.stringify(sameDir)}, { create: true }); const p = w.lockMemory('t'); console.log('unavailable' in p ? p.unavailable : '拿到了')`], { encoding: 'utf8', timeout: 20000 })
+      // 判「不在」之后、真去读之前别人刚把目录和 task.json 建好（新建任务的 collect）：读得到就回头排队拿锁，不在没拿锁时往下读。
+      // 这一刻造不出来，就在那一次读里造：第一次读 task.json 前先把目录和任务写好，再照常读
+      const appear = join(root, 'appear')
+      const appeared = startSpawnSync(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+        `const fs = (await import('node:fs')).default, { syncBuiltinESMExports } = await import('node:module'), { join } = await import('node:path')
+const dir = ${JSON.stringify(appear)}, read = fs.readFileSync; let first = true
+fs.readFileSync = (...a) => { if (first && String(a[0]) === join(dir, 'task.json')) { first = false; fs.mkdirSync(dir); fs.writeFileSync(join(dir, 'task.json'), '{}') } return read(...a) }
+syncBuiltinESMExports()
+const w = await import(${JSON.stringify(lease)})
+w.lockTaskDir('t', dir, { missing: () => { console.log('当成不在'); process.exit(3) } }); console.log(fs.existsSync(join(dir, ${JSON.stringify(LOCK_NAME)})) ? '拿着锁' : '没拿锁')`], { encoding: 'utf8', timeout: 20000 })
+      eq('判了目录不在、真去读时别人刚建好：回头排队拿锁，拿着锁才往下走',
+        [appeared.stdout.trim(), appeared.status], ['拿着锁', 0])
       eq('记忆目录与任务目录换个写法其实是同一个时，拿记忆的锁照常往下走，不排在自己后面',
         [same.stdout.trim(), existsSync(join(sameDir, LOCK_NAME))], ['拿到了', false])
       criterion('D4.am')
@@ -5519,7 +5532,7 @@ w.lockTaskDir('t', ${JSON.stringify(sameDir)}); const p = w.lockMemory('t'); con
       for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
         const d = join(root, `sig-${sig}`); mkdirSync(d)
         const k = track(sig, startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
-          `const w = await import(${JSON.stringify(lease)}); w.lockTaskDir('t', ${JSON.stringify(d)}); console.log('held'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'pipe'] }))
+          `const w = await import(${JSON.stringify(lease)}); w.lockTaskDir('t', ${JSON.stringify(d)}, { create: true }); console.log('held'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'pipe'] }))
         await waitFor(() => k.out.includes('held'), `等收 ${sig} 的那个拿到锁`, [k])
         const had = existsSync(join(d, LOCK_NAME))
         k.child.kill(sig); await done(k)
@@ -5531,8 +5544,8 @@ w.lockTaskDir('t', ${JSON.stringify(sameDir)}); const p = w.lockMemory('t'); con
       await waitFor(() => qHold.out.includes('held'), '等排队那组的锁被拿着', [qHold])
       // 第三个先拿了自己的任务目录、再排记忆的队（记忆文件放进被拿着的那个目录）：已经拿着一把时排下一把，同样一叫就停
       const ownDir = join(root, 'sig-queued-own'); mkdirSync(ownDir)
-      const queuedKids = ([['SIGINT', `w.lockTaskDir('t', ${JSON.stringify(qDir)})`], ['SIGTERM', `w.lockTaskDir('t', ${JSON.stringify(qDir)})`],
-        ['SIGTERM', `(await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(qDir, 'creators.json'))}); w.lockTaskDir('t', ${JSON.stringify(ownDir)}); w.lockMemory('t')`]] as const)
+      const queuedKids = ([['SIGINT', `w.lockTaskDir('t', ${JSON.stringify(qDir)}, { create: true })`], ['SIGTERM', `w.lockTaskDir('t', ${JSON.stringify(qDir)}, { create: true })`],
+        ['SIGTERM', `(await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(qDir, 'creators.json'))}); w.lockTaskDir('t', ${JSON.stringify(ownDir)}, { create: true }); w.lockMemory('t')`]] as const)
         .map(([sig, take], i) => ({ sig, k: track(`排队时收 ${sig} 的第 ${i + 1} 个`, startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
           `const w = await import(${JSON.stringify(lease)}); ${take}; console.log('拿到了')`], { stdio: ['ignore', 'pipe', 'pipe'] })) }))
       for (const { k } of queuedKids) await waitFor(() => k.err.includes('正被另一个命令用着：holder'), `等 ${k.name} 排上队`, [k, qHold])

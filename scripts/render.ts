@@ -48,15 +48,15 @@ const dir = i >= 0 ? process.argv[i + 1] : undefined
 if (!dir) { console.error('用法: tsx scripts/render.ts --dir <output/xxx>'); process.exit(2) }
 const ignoreMemory = process.argv.includes('--ignore-memory')
 // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
-lockTaskDir('render', dir)
-
 // D16.n–q：只把任务读取错误当作输入错误；校验先于名单、交付物和记忆写入。
-let state: TaskState
-try { state = loadTask(dir) }
-catch (e) {
+const unreadable: (e: unknown) => never = e => {
   console.error(`${taskFile(dir)} 无法读入任务：${e instanceof Error ? e.message : String(e)}`)
   process.exit(2)
 }
+lockTaskDir('render', dir, { missing: unreadable })
+let state: TaskState
+try { state = loadTask(dir) }
+catch (e) { unreadable(e) }
 const badTasks = taskListProblems(state.tasks)
 // D27.b：写重复的键先写出，在读名单与任何写入之前；任务列表有效时进度那一道照判，D19.k 那几处与坏进度在那里一起报
 const badDuplicates = duplicateKeyProblems(sourceDuplicates(state), true)
@@ -118,6 +118,11 @@ try {
   }
   throw e
 }
+// 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
+const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
+// 记忆的锁在写任何交付物之前拿（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就在这里排队等，
+// 不在写了一半交付物之后停下。首次就读不出来时不写回，也就不拿锁、不建目录；拿不到锁只算「没写回」，原因照样带进交付物（D4.n）
+const memoryPass = options === undefined ? lockMemory('render') : { unavailable: options.prior_unreadable }
 
 const accountKeysFor = (list: Creator[]): Set<string> => {
   const keys = new Set<string>()
@@ -183,12 +188,7 @@ const audienceGeo = creators.filter(c => c.audience_geo !== undefined).length
 // 记忆读不出来时不写回（绝不拿一份「谁都没联系过」去盖掉它，ADR-15），
 // 损失的是下一轮的「已推荐过」去重，属于覆盖；写回则会毁掉 contacted 与
 // blocked，属于可信。覆盖能补，可信补不回来。
-// 读不读得出以上面那一次为准：这里只把它原样交下去，写不写由 recordRecommendations 判（D4.t）。
-// 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
-const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
-// 写回之前拿记忆的锁（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就排队等。
-// 首次就读不出来时不写回，也就不拿锁、不建目录；拿不到锁只算「没写回」，原因照样带进交付物（D4.n）
-const memoryPass = options === undefined ? lockMemory('render') : { unavailable: options.prior_unreadable }
+// 读不读得出以上面那一次为准：上面只把它原样交下来，写不写由 recordRecommendations 判（D4.t）。
 const writeBack = recordRecommendations(memoryPass, creators, state.product, taskId(dir), options)
 if (!writeBack.written) {
   // 原因有两类：读不出来（去修 JSON）和写不进去（去看权限/磁盘）。

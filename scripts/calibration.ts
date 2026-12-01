@@ -22,7 +22,11 @@ for (let i = 0; i < args.length; i++) {
 }
 const taskDir = dir ?? usage()
 // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
-lockTaskDir('calibration', taskDir)
+// 目录不存在：照 runCalibrationVersion 读不到任务时那句说，以 2 结束（D20.l）
+lockTaskDir('calibration', taskDir, { missing: e => {
+  console.error(`${taskFile(taskDir)} 无法读取任务：${e instanceof Error ? e.message : String(e)}`)
+  process.exit(2)
+} })
 try {
   const result = runCalibrationVersion(taskDir)
   // D20.m：缺席照实说明，stdout 仍只有那一份 JSON

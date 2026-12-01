@@ -93,9 +93,10 @@ function run(): number {
   // read
   const dir = resolve(opts.get('--dir') as string)
   // 先拿任务目录的锁再读：别的命令正写着就排队等它写完（ADR-264）
-  lockTaskDir('lessons', dir)
+  const notTask = (e: unknown) => console.error(`${taskFile(dir)} 读不出来，不是一个任务目录：${e instanceof Error ? e.message : String(e)}`)
+  lockTaskDir('lessons', dir, { missing: e => { notTask(e); process.exit(EXIT.input) } })
   try { readFileSync(taskFile(dir)) }
-  catch (e) { console.error(`${taskFile(dir)} 读不出来，不是一个任务目录：${e instanceof Error ? e.message : String(e)}`); return EXIT.input }
+  catch (e) { notTask(e); return EXIT.input }
   const current = currentRuleVersion()
   const read = readLessons(category as string)
   const file = lessonsFile(category as string)

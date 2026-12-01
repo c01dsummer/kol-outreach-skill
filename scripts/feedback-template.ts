@@ -2,6 +2,7 @@
 import { join, resolve } from 'node:path'
 import { runManualFeedbackTemplate } from './lib/feedback-template-task.js'
 import { ReviewInputError } from './lib/review.js'
+import { taskFile } from './lib/task.js'
 import { lockTaskDir } from './lib/write-lease.js'
 
 const usage = (): never => {
@@ -24,7 +25,11 @@ for (let i = 0; i < args.length; i++) {
 }
 const taskDir = dir ?? usage()
 // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
-lockTaskDir('feedback-template', taskDir)
+// 目录不存在：照 runManualFeedbackTemplate 读不到任务时那句说，以 2 结束
+lockTaskDir('feedback-template', taskDir, { missing: e => {
+  console.error(`${taskFile(taskDir)} 无法读取任务：${String(e)}`)
+  process.exit(2)
+} })
 try {
   const result = runManualFeedbackTemplate(taskDir, append)
   console.log(JSON.stringify(result))

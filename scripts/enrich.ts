@@ -76,7 +76,7 @@ const usage = () => {
 if (!dir) usage()
 // 先拿任务目录的锁再看 task.json 在不在、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，
 // 读到的是它写完的那一份；目录不存在时不拿锁，照下一行以 2 拒收（ADR-264）
-lockTaskDir('enrich', dir)
+lockTaskDir('enrich', dir, { missing: usage })
 if (!existsSync(taskFile(dir))) usage()
 
 let task: TaskState

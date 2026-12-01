@@ -64,6 +64,9 @@ const arg = (n: string) => {
 
 // ---------- 载入或恢复 ----------
 
+/** 续跑的任务目录不存在：照「找不到 task.json」以 2 结束，不拿锁、不建目录 */
+const missingTask = (file: string) => (): never => { console.error(`找不到 ${file}`); process.exit(2) }
+
 let state: TaskState
 let productFrom: string
 let freshLimit: number | undefined
@@ -80,7 +83,7 @@ try {
     const taskPath = taskFile(resume)
     // 先拿任务目录的锁再看、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，
     // 读到的是它写完的那一份；目录不存在时不拿锁、不建目录，照下一行报找不到（ADR-264）
-    lockTaskDir('collect', resume)
+    lockTaskDir('collect', resume, { missing: missingTask(taskPath) })
     if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)
     state = loadTask(resume)
     productFrom = taskPath
@@ -165,7 +168,7 @@ if (!resume) {
 const given = resume ?? taskDir(state.product)
 // 续跑的锁读之前已经拿了（同一把，这里不再排队）；新建任务先建目录、拿锁，再看 task.json 在不在 ——
 // 同一分钟里同一个产品起了两次，后一个等前一个建完、照下面那句拒绝（ADR-264）
-lockTaskDir('collect', given, { create: !resume })
+lockTaskDir('collect', given, resume ? { missing: missingTask(taskFile(resume)) } : { create: true })
 const dir = given
 if (!resume && existsSync(taskFile(dir))) {
   console.error(`${taskFile(dir)} 已存在；请用 --resume 继续原任务，不能重新开账。`)
