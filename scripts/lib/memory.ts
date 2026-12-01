@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { isAbsence, mkdirDurable, writeFileAtomic, writeTarget } from './atomic.js'
 import { PLATFORMS, creatorKey, textProblem, type Creator, type MemoryStatus } from './types.js'
 import { normalizedAccountKey } from './review.js'
+import type { MemoryPass } from './write-lease.js'
 
 /** D4：本地单文件，不做多人共享。团队场景需另行设计。 */
 const DEFAULT_FILE = 'memory/creators.json'
@@ -10,6 +11,8 @@ const DEFAULT_FILE = 'memory/creators.json'
 /** 可注入路径 —— 否则这套规则只能靠「看起来对」，测不了 */
 let FILE = DEFAULT_FILE
 export function useMemoryFile(path: string): void { FILE = path }
+/** 记忆文件此刻在哪（`write-lease.ts` 拿它所在目录的锁） */
+export const memoryFile = (): string => FILE
 
 export type { MemoryStatus }
 
@@ -470,10 +473,12 @@ export type WriteBackResult =
  * 带进来的是空白也算首次读不出。不带时照旧这一次自己读、自己报。
  */
 export function recordRecommendations(
-  creators: Creator[], product: string, task?: string,
+  pass: MemoryPass | { unavailable: string }, creators: Creator[], product: string, task?: string,
   opts?: { prior_unreadable: string },
 ): WriteBackResult {
   if (opts?.prior_unreadable !== undefined) return { written: false, reason: opts.prior_unreadable }
+  // 记忆的锁没拿到（目录建不出来、写不进去）：同样只是「没写回」，交付照常（D4.n，ADR-264）
+  if ('unavailable' in pass) return { written: false, reason: pass.unavailable }
   // **写入侧不许写出读取侧会拒绝的东西。** 任务配置里的 product 是空白时，
   // 这里会存下一条 product 为空的推荐记录，而下一次读盘 shapeProblem 正是
   // 按「product 必须是非空字符串」判它损坏 —— 一次写回就把一份好好的记忆

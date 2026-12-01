@@ -1,11 +1,12 @@
 /** D20.k–D20.u：`calibration version` 的判定与读写（ADR-136 第一节第 1 条）。入口 scripts/calibration.ts 只接线。 */
-import { resolve } from 'node:path'
 import { brandCalibrationProblems, calibrationContentVersion } from './brand-calibration.js'
 import { sourceDuplicateKeys, sourceDuplicates } from './cost-json.js'
 import { duplicateKeyProblems } from './duplicate-keys.js'
 import { ReviewInputError } from './review.js'
 import { duplicateProgressProblems } from './resume-progress.js'
+import { resolve } from 'node:path'
 import { loadTask, saveTask, taskFile } from './task.js'
+import type { TaskDir } from './write-lease.js'
 
 /** 纯判定的四种结果；不读写文件、不改写输入。 */
 export type CalibrationVersionPlan =
@@ -43,8 +44,7 @@ export interface CalibrationVersionResult {
  * brand_calibration.version 再按任务保存的惯例写回（D20.q）。读不到任务、不合 D20.a、或要写盘而写了重复的键（D19.n、D27.c）抛 ReviewInputError
  * （入口以 2 退出）；保存错误原样传播（入口以 1 退出）。
  */
-export function runCalibrationVersion(dir: string): CalibrationVersionResult {
-  dir = resolve(dir)
+export function runCalibrationVersion(dir: TaskDir): CalibrationVersionResult {
   const file = taskFile(dir)
   let state: ReturnType<typeof loadTask>
   // D20.l：不存在、读不了、坏 JSON、根不是对象各有各的说法；只取 message，不带异常类名与堆栈

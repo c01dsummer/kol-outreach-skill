@@ -9,6 +9,7 @@ import { migrateLegacyAgentReviews, projectAgentReviews } from './review-project
 import { parseManualFeedbackCsv } from './manual-feedback.js'
 import type { ManualFeedbackRow } from './manual-feedback.js'
 import { projectManualFeedback } from './effective-priority.js'
+import type { TaskDir } from './write-lease.js'
 
 /** D21/D22/D23/D25：生产入口共享只读准备、当前投影与显式保存。 */
 export interface TaskReviews {
@@ -32,7 +33,7 @@ function readManualFile(file: string): string | undefined {
 
 /** D21/D22/D23：tasks 已由调用方校验；关系须为过滤前完整名单，不写盘。 */
 export function prepareTaskReviews(
-  dir: string, state: Pick<TaskState, 'tasks'>,
+  dir: TaskDir, state: Pick<TaskState, 'tasks'>,
   previousCreators: readonly Creator[], createdAt: string,
   fullRelations: readonly Creator[],
 ): TaskReviews {

@@ -8,6 +8,7 @@ import { planManualFeedbackTemplate } from './manual-feedback-template.js'
 import { readAgentReviewDocument, reviewRoundSourceProblems, ReviewInputError } from './review.js'
 import { taskListProblems } from './search-tasks.js'
 import { loadReviewCreatorInputs, loadTask, taskFile } from './task.js'
+import type { TaskDir } from './write-lease.js'
 
 export interface ManualFeedbackTemplateResult {
   file: string
@@ -27,8 +28,7 @@ function readTarget(file: string): Buffer | undefined {
 }
 
 /** D26：只消费已保存的任务与冻结池；准备阶段不写盘，保存错误原样传播。 */
-export function runManualFeedbackTemplate(dir: string, append = false): ManualFeedbackTemplateResult {
-  dir = resolve(dir)
+export function runManualFeedbackTemplate(dir: TaskDir, append = false): ManualFeedbackTemplateResult {
   let state: ReturnType<typeof loadTask>
   try { state = loadTask(dir) }
   catch (error) { throw new ReviewInputError([`${taskFile(dir)} 无法读取任务：${String(error)}`]) }

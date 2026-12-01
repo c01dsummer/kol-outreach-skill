@@ -131,7 +131,9 @@
 | `scripts/lib/atomic.ts` | 逻辑 | D4 | **唯一一份**整体替换写入：临时文件按最严权限建、目标原有的权限位带过去、失败清半成品、写之前清掉已死进程留下的残留（只认带本工具标记的临时名，临时名以目标名的定长摘要打头、长度与目标名无关；旧名字形状只点名提醒、不删；活着的、刚写下的、系统答不上在不在的不动，清不掉不算失败，ADR-257）、目标只读时不替换（改名会绕过文件自己的权限）、目标是软链时写它指向的那份；改名前刷文件、改名后与新建目录逐层尽力刷目录 —— 尽力而为，不作保证（ADR-50）。记忆、任务目录的状态文件、人工模板目标、四个交付物、以及两份覆盖记录（`test.ts` 的单元认领、`selfcheck.ts` 的入口认领）都经它落盘 —— 各写一份时同一个权限位的 bug 修好一次又原样重现 |
 | `scripts/lib/cost-ledger.ts` | 逻辑 | D12 D13 P1 P3 P5 | 精确金额、费用账校验与预留结算；只接收固定价目，不依赖文件或网络；总上限修改不重算历史项 |
 | `scripts/providers/tikhub-pricing.ts` | 适配 | D12 P5 | 固定公开价目的版本与完整端点报价，供费用账核对历史依据；不远程查价、不推断账户账单 |
-| `scripts/lib/task-lock.ts` | 逻辑 | D4 | 同一个目录同时只许一个命令写的锁：拿不到就排队等，拿锁的、排队的在不在只看心跳（做法与取舍见 ADR-263，取代 ADR-260 的判法）。时钟、睡眠、心跳与说话由调用方交进来（`LockEnv`），缺省取本机；`holdLock` 是给命令入口用的那一层。还没有命令接上（第二片）；需求测试组 `d4-task-lock`、`d4-task-lock-race` |
+| `scripts/lib/task-lock.ts` | 逻辑 | D4 | 同一个目录同时只许一个命令写的锁：拿不到就排队等，拿锁的、排队的在不在只看心跳（做法与取舍见 ADR-263，取代 ADR-260 的判法）。时钟、睡眠、心跳与说话由调用方交进来（`LockEnv`），缺省取本机；`holdLock` 是 `write-lease.ts` 用的那一层；心跳线程跑的代码在 `lock-beat-source.ts`。需求测试组 `d4-task-lock`、`d4-task-lock-race` |
+| `scripts/lib/write-lease.ts` | 逻辑 | D4 | 写任务目录、跨任务记忆、经验库的命令拿锁的唯一入口：拿锁的先后（任务目录 → 记忆 → 经验库）、被 Ctrl-C／SIGTERM／SIGHUP 叫停时放锁都只在这里；读写那三处的函数要它发的通行证（`TaskDir`、`MemoryPass`、`LessonsPass`），没拿锁去调类型检查就红（ADR-264）。需求测试组 `d4-task-lock-entries` |
+| `scripts/lib/lock-beat-source.ts` | 逻辑 | D4 | 心跳线程跑的那一段代码，单放一份、不 import 任何东西：观察器逐字比对它、只放过这一种线程（ADR-264） |
 | `scripts/lib/exit-codes.ts` | 逻辑 | D6 D14 D4 F3 | 四个入口共用的退出码名字（ADR-193），每个数对着调用方该做的一件事；`saving` 给一段保存抛的错误打不可枚举的记号、原样抛出，入口凭 `isSaveFailure` 分到保存失败 |
 | `scripts/lib/budget.ts` | 逻辑 | D13 D14 P3 F7 | 连接价目与费用账，延迟检查付费资格；同一 state 同步账目/次数，由任务入口注入费用保存回调（回调同时得知是哪个保存点、哪一次尝试），预留和终态保存失败锁定该实例；process 预算不落盘；每次预留尝试经 `obs.ts` 报一条记录（kol-test-observer/v1，平时关着）；钱不够付下一次请求停下时 collect、enrich 共用的收尾三行也在这里拼（`budgetStopLines`） |
 | `scripts/lib/obs.ts` | 逻辑 | — | 契约 kol-test-observer/v1（`output-format.md` 末节，需求方逐字确认，ADR-186、ADR-187）：设了 `KOL_TEST_OBSERVER_EVENTS` 时以追加方式打开它指的文件（最后一行没有换行就先补一个），同步写就绪记录与每次预留尝试的预留记录；这时 collect 启动时只读一次 `.kol-save-fault.json`，选中保存点的第 k 次抛出、与磁盘写失败同一条路，并写命中记录，没生效就在退出时写未命中记录。记录只写进那个文件、不带前缀，stdout 与 stderr 不因此多写；文件打不开、写不进时以 1 退出；没设时什么也不读、不写。入口第一句调它，保存点由 `budget.ts` 的保存回调与 collect 收尾那次断点保存报给它 |
@@ -488,6 +490,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 「这个任务问过第一页了」这条记录，只在响应真的到手之后写 | `scripts/collect.ts` | 预算恰好在这个词上用尽时，断点里写着它问过、而它一条数据都没拿到：续跑不会再碰它，它的第一页就永远丢了，中止时那句话还把它从「还没问到的」里少报一个 | M-F9-b |
 | 保存任务预留 → 发请求；保存真实终态 → 读正文或重试 | `scripts/lib/budget.ts`、`scripts/providers/tikhub.ts` | 请求先发会留下费用丢失窗口；保存失败后继续读正文或请求，会把本地错误当成供应商重试条件 | M-D14-a M-D14-b M-D14-c M-D14-d M-D14-e M-P3-c M-D13-m |
 | 恢复未结项先拒绝付费与改额；保存失败先锁定本运行 | `scripts/lib/budget.ts`、`scripts/collect.ts`、`scripts/enrich.ts` | 丢掉未结项会重新释放可花额度；费用失败若进入常规收尾，会被成功输出或后续记忆错误盖掉 | M-D14-f M-D14-h M-D14-i M-D14-j M-D6-m M-D13-p M-D6-bw |
+| collect 新建：先建任务目录、拿它的锁 → 目录里已有 task.json 就拒绝、不重新开账 → 才读评审输入、开账、预留或请求 | `scripts/collect.ts`、`scripts/lib/write-lease.ts` | 存在检查被拿掉，新配置盖掉已有任务，已花费用与未结项一起归零；先看再拿锁，同一分钟里同一产品起两次时，两个都看到「不存在」、后写的盖掉先写的 | 存在检查被拿掉：M-D13-d；新建不拿锁就看：M-D4-dn |
 | 费用检查点保留盘上业务状态；完成页或账号后再保存业务结果 | `scripts/lib/task.ts`、`scripts/collect.ts`、`scripts/enrich.ts` | 提前保存去重声明会替尚未写入的名单背书；只保存费用会丢掉已完成页与账号的业务进度 | M-D14-g M-P3-f M-D6-o |
 | 作者累加器落盘 → 才推进同一页的分页进度 | `scripts/collect.ts`（`persist()`） | 反过来的话，两次写之间被打断或累加器写失败时，盘上的分页进度已经前进而这一页的作者没存下：TikTok 续跑跳过这一页，IG 丢掉这一页、续跑也不再为这个任务请求（令牌不跨运行，D6.v）（D6.t，ADR-113） | M-D6-ac |
 | 硬来收尾：**收掉各 worker 底下的验证者那一组 → 才删隔离目录** | `scripts/check/jobs-rule.ts` | 反过来的话，刀落下之前那几组还能往一棵正在被删的树里写，盘上重新长出半成品，而「收干净了」那句已经说出口 —— 静默；丢掉按组那一半就回到「硬杀必漏一批跑着被改过源码的进程」 | M-H40-g M-H40-h M-H40-e |

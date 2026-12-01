@@ -38,6 +38,7 @@ import { resumeProgressProblems } from './lib/resume-progress.js'
 import { asMemoryStatus } from './lib/types.js'
 import type { Creator, ManualMeasurement, TaskState } from './lib/types.js'
 import { EXIT } from './lib/exit-codes.js'
+import { lockMemory, lockTaskDir } from './lib/write-lease.js'
 
 /** 名单与交付物写不进去：原样打出错误，以保存失败（6）退出，不往下写别的（ADR-193） */
 const saveFailed = (e: unknown): never => { console.error(e); process.exit(EXIT.save) }
@@ -46,14 +47,16 @@ const i = process.argv.indexOf('--dir')
 const dir = i >= 0 ? process.argv[i + 1] : undefined
 if (!dir) { console.error('用法: tsx scripts/render.ts --dir <output/xxx>'); process.exit(2) }
 const ignoreMemory = process.argv.includes('--ignore-memory')
-
+// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
 // D16.n–q：只把任务读取错误当作输入错误；校验先于名单、交付物和记忆写入。
-let state: TaskState
-try { state = loadTask(dir) }
-catch (e) {
+const unreadable: (e: unknown) => never = e => {
   console.error(`${taskFile(dir)} 无法读入任务：${e instanceof Error ? e.message : String(e)}`)
   process.exit(2)
 }
+lockTaskDir('render', dir, { missing: unreadable })
+let state: TaskState
+try { state = loadTask(dir) }
+catch (e) { unreadable(e) }
 const badTasks = taskListProblems(state.tasks)
 // D27.b：写重复的键先写出，在读名单与任何写入之前；任务列表有效时进度那一道照判，D19.k 那几处与坏进度在那里一起报
 const badDuplicates = duplicateKeyProblems(sourceDuplicates(state), true)
@@ -100,21 +103,31 @@ try {
 
 // The last delivery may predate a manual contacted/blocked edit. Recheck both
 // account identities before changing any task output or recommendation memory.
-let memoryStatus
-let firstUnreadable: string | undefined
-try {
-  const current = filterByMemory(creators, state.product, taskId(dir),
-    { ignoreUnreadable: ignoreMemory, knownRelations: relations })
-  creators = current.kept
-  memoryStatus = current.memory_status
-  firstUnreadable = current.unreadable_detail
-} catch (e) {
-  if (e instanceof MemoryUnreadable) {
-    console.error(`${e.message}\n修复记忆后重跑；只有明确接受不去重风险时才加 --ignore-memory。`)
-    process.exit(EXIT.memory)
+const unsieved = creators
+const sieve = () => {
+  try {
+    return filterByMemory(unsieved, state.product, taskId(dir), { ignoreUnreadable: ignoreMemory, knownRelations: relations })
+  } catch (e) {
+    if (e instanceof MemoryUnreadable) {
+      console.error(`${e.message}\n修复记忆后重跑；只有明确接受不去重风险时才加 --ignore-memory。`)
+      process.exit(EXIT.memory)
+    }
+    throw e
   }
-  throw e
 }
+let current = sieve()
+// 记忆读得出才拿它的锁（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就在这里排队等，
+// 拿到以后照锁里读到的那一份再筛一遍 —— 排队时别人刚记下的「已联系」「已推荐」也筛得掉；交付物一件还没写。
+// 首次就读不出来时不写回，也就不拿锁、不在记忆目录里写任何东西（D4.s、D4.t）；拿不到锁只算「没写回」，原因照样带进交付物（D4.n）
+let memoryLock: ReturnType<typeof lockMemory> | undefined
+if (current.unreadable_detail === undefined) { memoryLock = lockMemory('render'); current = sieve() }
+creators = current.kept
+const memoryStatus = current.memory_status
+const firstUnreadable = current.unreadable_detail
+// 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
+const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
+// 读得出（options 缺席）时上面已经拿了记忆的锁
+const memoryPass = options !== undefined ? { unavailable: options.prior_unreadable } : memoryLock!
 
 const accountKeysFor = (list: Creator[]): Set<string> => {
   const keys = new Set<string>()
@@ -180,10 +193,8 @@ const audienceGeo = creators.filter(c => c.audience_geo !== undefined).length
 // 记忆读不出来时不写回（绝不拿一份「谁都没联系过」去盖掉它，ADR-15），
 // 损失的是下一轮的「已推荐过」去重，属于覆盖；写回则会毁掉 contacted 与
 // blocked，属于可信。覆盖能补，可信补不回来。
-// 读不读得出以上面那一次为准：这里只把它原样交下去，写不写由 recordRecommendations 判（D4.t）。
-// 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
-const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
-const writeBack = recordRecommendations(creators, state.product, taskId(dir), options)
+// 读不读得出以上面那一次为准：上面只把它原样交下来，写不写由 recordRecommendations 判（D4.t）。
+const writeBack = recordRecommendations(memoryPass, creators, state.product, taskId(dir), options)
 if (!writeBack.written) {
   // 原因有两类：读不出来（去修 JSON）和写不进去（去看权限/磁盘）。
   // **不要替用户断定是哪一类** —— 让他拿着真实原因去修对的地方（ADR-20）。

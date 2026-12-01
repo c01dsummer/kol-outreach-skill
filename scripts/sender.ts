@@ -14,6 +14,7 @@ import { readCostDocument, sourceDuplicates } from './lib/cost-json.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import { saveTask, taskFile } from './lib/task.js'
 import { textProblem, type TaskState } from './lib/types.js'
+import { lockTaskDir } from './lib/write-lease.js'
 
 const usage = (): never => {
   console.error('用法：sender --dir <既有任务目录> --name <发件人姓名>')
@@ -44,16 +45,18 @@ if (bad !== undefined) {
   process.exit(2)
 }
 
+// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
 const file = taskFile(taskDir)
-let state: TaskState
-try {
-  // 坏 JSON、根不是对象都在这里拒（readCostDocument 只交回对象，并记下各数字的原文供写回）
-  state = readCostDocument<TaskState>(readFileSync(file, 'utf8'))
-} catch (e) {
-  // 目录里没有 task.json 也走这里：发件人姓名只补进已经建好的任务，新建任务时写进 collect 的配置根上
+// 目录里没有 task.json 也走这里：发件人姓名只补进已经建好的任务，新建任务时写进 collect 的配置根上
+const unreadable: (e: unknown) => never = e => {
   console.error(`${file} 读不成任务：${e instanceof Error ? e.message : String(e)}；没有改动。`)
   process.exit(2)
 }
+lockTaskDir('sender', taskDir, { missing: unreadable })
+let state: TaskState
+// 坏 JSON、根不是对象都在这里拒（readCostDocument 只交回对象，并记下各数字的原文供写回）
+try { state = readCostDocument<TaskState>(readFileSync(file, 'utf8')) }
+catch (e) { unreadable(e) }
 // 写重复的键：整份写回会悄悄只留最后一处，等于替用户改了别的键（D27）。先拒，让人先把重复的那几处理清
 const duplicates = duplicateKeyProblems(sourceDuplicates(state))
 if (duplicates.length) {
