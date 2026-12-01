@@ -14,12 +14,12 @@
  * （排队是一直等的，ADR-263）。Ctrl-C、被 SIGTERM／SIGHUP 叫停时先放锁，再照原来的信号结束，
  * 退出状态与没接锁时一样。
  */
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkdirDurable, writeTarget } from './atomic.js'
 import { memoryFile } from './memory.js'
 import { lessonsDir } from './lessons.js'
-import { holdLock, hostLockEnv, type LockEnv } from './task-lock.js'
+import { holdLock, hostLockEnv, LOCK_NAME, type LockEnv } from './task-lock.js'
 
 declare const taskBrand: unique symbol
 declare const memoryBrand: unique symbol
@@ -35,7 +35,6 @@ export type LessonsPass = { readonly [lessonsBrand]: true }
 const releases: Array<() => void> = []
 /** 已经拿到第几道：任务目录 0、记忆 1、经验库 2。后拿的不许排在先拿的前面 */
 let reached = -1
-let reachedDir = ''
 /** 已经拿着锁的目录（按真实路径）：记忆目录与任务目录换个写法是同一个时，再排就是排在自己后面 */
 const heldReal = new Set<string>()
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -63,29 +62,64 @@ function listen(on: boolean): void {
 const ORDER = ['任务目录', '跨任务记忆', '经验库'] as const
 /**
  * 按先后拿一把：顺序不对（先拿了记忆又来拿任务目录）当场报错 —— 那样两个命令可能各拿一半、互相等下去。
+ * 任务目录那一道可以连拿几把（任务目录与它软链终点所在的目录，按真实路径的先后）。
  * `onError` 为 throw 时，建目录、拿锁出的错抛给调用方，不结束进程
  */
-function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, env: LockEnv, onError: 'exit' | 'throw' = 'exit'): boolean {
-  // 同一把再要一次（collect 续跑时读之前拿过，后面又按目录拿）：已经拿着，不再排队
-  if (step === reached && dir === reachedDir) return true
-  if (step <= reached) throw new Error(`拿锁的先后不对：已经拿了${ORDER[reached]}的锁，又来拿${ORDER[step]}的（先后固定是 ${ORDER.join(' → ')}）`)
-  if (create) mkdirDurable(dir)
-  // 目录不在、又不新建：不拿锁，也不算拿过，交回 false 由调用方处理
-  if (!existsSync(dir)) return false
+function take(step: 0 | 1 | 2, dir: string, command: string, env: LockEnv, onError: 'exit' | 'throw' = 'exit'): void {
   const real = realpathSync(dir)
+  // 同一把再要一次（collect 续跑时读之前拿过，后面又按目录拿；记忆的锁再要一次）：已经拿着，不再排队
+  if (step === reached && heldReal.has(real)) return
+  if (step < reached || (step === reached && step !== 0)) throw new Error(`拿锁的先后不对：已经拿了${ORDER[reached]}的锁，又来拿${ORDER[step]}的（先后固定是 ${ORDER.join(' → ')}）`)
   // 这一道要的目录已经以别的身份拿着了（比如记忆文件就放在任务目录里）：已经独占着，不再排在自己后面
-  if (heldReal.has(real)) { reached = step; reachedDir = dir; return true }
+  if (!heldReal.has(real)) {
+    listen(false)
+    try { releases.push(holdLock(dir, ORDER[step], command, env, onError)) }
+    finally { listen(releases.length > 0) }
+    heldReal.add(real)
+  }
+  reached = step
+}
+
+/**
+ * 任务目录要排的那几把锁（真实路径，排好序）：任务目录自己，加上它顶层的软链顺着指到的文件所在的目录 ——
+ * 原子写顺着软链写到终点，两个任务目录里的软链指向同一个文件时，只排各自的任务目录就互相不等、后写的盖掉先写的。
+ * 终点所在目录不在（写也写不进去）、软链指向目录（命令只写任务目录顶层的文件）的不算。
+ * 终点落在跨任务记忆或经验库的目录里时当场报错：那两把要排在任务目录之后，混进来就可能两个命令各拿一半、互相等下去
+ */
+function taskLockSet(dir: string): string[] {
+  const own = realpathSync(dir), want = new Set([own])
+  const shared: Array<[string, string]> = [['跨任务记忆', dirname(writeTarget(memoryFile()))], ['经验库', lessonsDir()]]
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name)
+    if (name.startsWith(LOCK_NAME) || !lstatSync(p).isSymbolicLink()) continue
+    const end = writeTarget(p)
+    if (existsSync(end) && statSync(end).isDirectory()) continue
+    let real: string
+    try { real = realpathSync(dirname(end)) } catch { continue }
+    for (const [what, d] of shared) {
+      if (real === own || !existsSync(d) || realpathSync(d) !== real) continue
+      throw Object.assign(new Error(`${p} 是软链，指到了${what}所在的目录（${d}）：那把锁要排在任务目录之后，不能跟任务目录一起排。把它换成普通文件再跑`), { code: LINKED_SHARED })
+    }
+    want.add(real)
+  }
+  return [...want].sort()
+}
+
+const LINKED_SHARED = 'KOL_LINKED_SHARED'
+
+/** 放掉任务目录那一道拿着的锁（只在还没往后拿记忆、经验库时调） */
+function releaseTaskStep(): void {
+  while (releases.length) releases.pop()!()
+  heldReal.clear(); reached = -1
   listen(false)
-  try { releases.push(holdLock(dir, ORDER[step], command, env, onError)) }
-  finally { listen(releases.length > 0) }
-  heldReal.add(real)
-  reached = step; reachedDir = dir
-  return true
 }
 
 /**
  * 开跑时、读任务目录之前调：拿 `dir` 的锁（拿不到就排队等），之后 `dir` 在类型上就是 `TaskDir`，可以交给
  * `task.ts` 里的读写函数。锁在进程结束时放（正常结束、`process.exit`、没接住的异常、Ctrl-C／SIGTERM／SIGHUP）。
+ *
+ * 任务目录顶层有软链时，连同软链终点所在的目录一起排（`taskLockSet`）：几把按真实路径的先后一把一把拿，
+ * 谁都照同一个先后，就不会两个命令各拿一半、互相等；拿齐以后再看一遍软链，排队期间软链变了就全放掉、重来。
  *
  * 新建任务的 collect 传 `{ create: true }`：先建目录再拿锁。其余命令传 `missing`：目录不存在时不拿锁、不建目录，
  * 把真去读 task.json 得到的那个错误交给它，由它照原来读不到任务那样报错退出，一个字节都不写。
@@ -94,9 +128,26 @@ function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, en
  */
 export function lockTaskDir(command: string, dir: string, opts: { create: true } | { missing: (e: unknown) => never },
   env: LockEnv = hostLockEnv()): asserts dir is TaskDir {
-  while (!take(0, dir, 'create' in opts, command, env)) {
-    try { readFileSync(join(dir, 'task.json')) }
-    catch (e) { if (!existsSync(dir) && 'missing' in opts) opts.missing(e) }
+  for (;;) {
+    if ('create' in opts) mkdirDurable(dir)
+    let want: string[] | undefined
+    try { want = taskLockSet(dir) }
+    catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code === LINKED_SHARED) { console.error((e as Error).message); process.exit(2) }
+      if (code !== 'ENOENT') throw e
+    }
+    // 目录不在、又不新建：不拿锁，真去读一次 task.json。读不到、目录也不在，交给调用方；别人刚建好了就回头排队
+    if (want === undefined) {
+      try { readFileSync(join(dir, 'task.json')) }
+      catch (e) { if (!existsSync(dir) && 'missing' in opts) opts.missing(e) }
+      continue
+    }
+    for (const d of want) take(0, d, command, env)
+    let now: string[] | undefined
+    try { now = taskLockSet(dir) } catch (e) { if (![LINKED_SHARED, 'ENOENT'].includes(String((e as NodeJS.ErrnoException).code))) throw e }
+    if (now !== undefined && now.join('\0') === want.join('\0')) return
+    releaseTaskStep()
   }
 }
 
@@ -105,7 +156,7 @@ export function lockTaskDir(command: string, dir: string, opts: { create: true }
  * 拿不到（目录建不出来、写不进去、盘不支持硬链接）不结束进程，交回原因：写回记忆失败只算「没写回」，交付照常（D4.n）
  */
 export function lockMemory(command: string, env: LockEnv = hostLockEnv()): MemoryPass | { unavailable: string } {
-  try { take(1, dirname(writeTarget(memoryFile())), true, command, env, 'throw') }
+  try { const d = dirname(writeTarget(memoryFile())); mkdirDurable(d); take(1, d, command, env, 'throw') }
   catch (e) { return { unavailable: e instanceof Error ? e.message : String(e) } }
   return {} as MemoryPass
 }
@@ -115,6 +166,6 @@ export function lockMemory(command: string, env: LockEnv = hostLockEnv()): Memor
  * `lessons add` 在草稿校验过了、真要写的那一刻才调它，抛出的按保存失败报
  */
 export function lockLessons(command: string, env: LockEnv = hostLockEnv()): LessonsPass {
-  take(2, lessonsDir(), true, command, env, 'throw')
+  mkdirDurable(lessonsDir()); take(2, lessonsDir(), command, env, 'throw')
   return {} as LessonsPass
 }

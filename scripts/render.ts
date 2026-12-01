@@ -103,26 +103,31 @@ try {
 
 // The last delivery may predate a manual contacted/blocked edit. Recheck both
 // account identities before changing any task output or recommendation memory.
-let memoryStatus
-let firstUnreadable: string | undefined
-try {
-  const current = filterByMemory(creators, state.product, taskId(dir),
-    { ignoreUnreadable: ignoreMemory, knownRelations: relations })
-  creators = current.kept
-  memoryStatus = current.memory_status
-  firstUnreadable = current.unreadable_detail
-} catch (e) {
-  if (e instanceof MemoryUnreadable) {
-    console.error(`${e.message}\n修复记忆后重跑；只有明确接受不去重风险时才加 --ignore-memory。`)
-    process.exit(EXIT.memory)
+const unsieved = creators
+const sieve = () => {
+  try {
+    return filterByMemory(unsieved, state.product, taskId(dir), { ignoreUnreadable: ignoreMemory, knownRelations: relations })
+  } catch (e) {
+    if (e instanceof MemoryUnreadable) {
+      console.error(`${e.message}\n修复记忆后重跑；只有明确接受不去重风险时才加 --ignore-memory。`)
+      process.exit(EXIT.memory)
+    }
+    throw e
   }
-  throw e
 }
+let current = sieve()
+// 记忆读得出才拿它的锁（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就在这里排队等，
+// 拿到以后照锁里读到的那一份再筛一遍 —— 排队时别人刚记下的「已联系」「已推荐」也筛得掉；交付物一件还没写。
+// 首次就读不出来时不写回，也就不拿锁、不在记忆目录里写任何东西（D4.s、D4.t）；拿不到锁只算「没写回」，原因照样带进交付物（D4.n）
+let memoryLock: ReturnType<typeof lockMemory> | undefined
+if (current.unreadable_detail === undefined) { memoryLock = lockMemory('render'); current = sieve() }
+creators = current.kept
+const memoryStatus = current.memory_status
+const firstUnreadable = current.unreadable_detail
 // 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
 const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
-// 记忆的锁在写任何交付物之前拿（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就在这里排队等，
-// 不在写了一半交付物之后停下。首次就读不出来时不写回，也就不拿锁、不建目录；拿不到锁只算「没写回」，原因照样带进交付物（D4.n）
-const memoryPass = options === undefined ? lockMemory('render') : { unavailable: options.prior_unreadable }
+// 读得出（options 缺席）时上面已经拿了记忆的锁
+const memoryPass = options !== undefined ? { unavailable: options.prior_unreadable } : memoryLock!
 
 const accountKeysFor = (list: Creator[]): Set<string> => {
   const keys = new Set<string>()

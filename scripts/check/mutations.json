@@ -227,8 +227,8 @@
       "req": "P4.a",
       "why": "重复导出虽读取当前记忆，却仍把已联系账号写进新交付",
       "file": "scripts/render.ts",
-      "find": "  creators = current.kept",
-      "replace": "  /* 忽略此刻过滤出的名单 */",
+      "find": "creators = current.kept\n",
+      "replace": "/* 忽略此刻过滤出的名单 */\n",
       "by": "test",
       "kills": [
         "重复交付必须读取此刻联系状态"
@@ -22299,8 +22299,8 @@
       "req": "P4",
       "why": "render 重新读取当前记忆后仍保留已经联系或拉黑的账号，人工采用使它们重新进入交付。",
       "file": "scripts/render.ts",
-      "find": "  creators = current.kept",
-      "replace": "  void current.kept",
+      "find": "creators = current.kept\n",
+      "replace": "void current.kept\n",
       "by": "selfcheck",
       "kills": [
         "CLI render 当前memory不能被人工采用恢复"
@@ -22410,8 +22410,8 @@
       "req": "P4.a",
       "why": "交付主账号没有关联字段时，遗漏采集原件里已知的直接关联，已联系或已屏蔽账号再次进入名单。",
       "file": "scripts/render.ts",
-      "find": "    { ignoreUnreadable: ignoreMemory, knownRelations: relations })",
-      "replace": "    { ignoreUnreadable: ignoreMemory })",
+      "find": "{ ignoreUnreadable: ignoreMemory, knownRelations: relations })",
+      "replace": "{ ignoreUnreadable: ignoreMemory })",
       "by": "selfcheck",
       "kills": [
         "raw 正向 contacted 与 blocked 不因人工优先联系进入四种交付"
@@ -28898,11 +28898,71 @@
       "req": "D4.al",
       "why": "render 不拿记忆的锁就写回",
       "file": "scripts/render.ts",
-      "find": "options === undefined ? lockMemory('render') : { unavailable",
-      "replace": "options === undefined ? ({} as never) : { unavailable",
+      "find": "if (current.unreadable_detail === undefined) { memoryLock = lockMemory('render'); current = sieve() }",
+      "replace": "if (current.unreadable_detail === undefined) { memoryLock = {} as never; current = sieve() }",
       "by": "test",
       "kills": [
         "render 写回记忆前拿记忆目录的锁、lessons add 写之前拿经验库目录的锁：排队时都还在跑；放锁后 render 写回的记忆里还留着排队时别人写进去的人，add 读到被写坏的经验库就不写、以 2 结束；都不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-ej",
+      "req": "D4.al",
+      "why": "render 排到记忆的锁以后不再照锁里读到的那一份重筛：排队时别人刚在记忆里标成已联系的人漏筛，照样进了这次的名单",
+      "file": "scripts/render.ts",
+      "find": "memoryLock = lockMemory('render'); current = sieve()",
+      "replace": "memoryLock = lockMemory('render')",
+      "by": "test",
+      "kills": [
+        "render 拿到记忆的锁以后照锁里那一份再筛名单：排队时别人在记忆里标成已联系的人不进这次的名单，没人碰的照样在"
+      ]
+    },
+    {
+      "id": "M-D4-ek",
+      "req": "D4.ak",
+      "why": "任务目录里的软链指到别处时只排任务目录自己，不排终点所在的目录：两个任务目录经软链写同一个文件时互相不等、后写的盖掉先写的",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "    want.add(real)\n",
+      "replace": "    void real\n",
+      "by": "test",
+      "kills": [
+        "任务目录里的文件软链到别处时，连同终点所在的目录一起排：那个目录被别人拿着时排队等、还没拿到；放了才拿到，都不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-el",
+      "req": "D4.ak",
+      "why": "几把锁不按真实路径排先后、先拿自己的任务目录：两个任务目录互相软链时可能各拿一半、互相等下去",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "  return [...want].sort()",
+      "replace": "  return [...want]",
+      "by": "test",
+      "kills": [
+        "几把锁按真实路径的先后一把一把拿：排在前面那把上时，后面那把（连它自己的任务目录）还没拿 —— 谁都照同一个先后，两个任务目录互相软链也不会各拿一半、互相等"
+      ]
+    },
+    {
+      "id": "M-D4-em",
+      "req": "D4.ak",
+      "why": "拿齐以后不再看一遍软链：排队期间软链改指到别处，拿着的是旧终点的锁，新终点没人排",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "    if (now !== undefined && now.join('\\0') === want.join('\\0')) return",
+      "replace": "    return",
+      "by": "test",
+      "kills": [
+        "排队期间软链改指到别处：拿齐以后再看一遍，变了就全放掉、照新的重来 —— 拿着的是新终点所在目录的锁，旧的那把已经放了"
+      ]
+    },
+    {
+      "id": "M-D4-en",
+      "req": "D4.ak",
+      "why": "软链指进跨任务记忆所在的目录时不拦，跟任务目录一起排：记忆那把被提前拿、先后乱了",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "      if (real === own || !existsSync(d) || realpathSync(d) !== real) continue",
+      "replace": "      continue",
+      "by": "test",
+      "kills": [
+        "任务目录里的软链指进跨任务记忆所在的目录：以 2 结束、在 stderr 说清是哪个软链，不拿锁"
       ]
     },
     {
@@ -28922,11 +28982,11 @@
       "req": "D4.am",
       "why": "倒过来拿锁不报错，照样去排队",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  if (step <= reached) throw",
+      "find": "  if (step < reached || (step === reached && step !== 0)) throw",
       "replace": "  if (false) throw",
       "by": "test",
       "kills": [
-        "同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队"
+        "同一把锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要；记忆的锁再要一次）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队"
       ]
     },
     {
@@ -28934,11 +28994,11 @@
       "req": "D4.am",
       "why": "同一把再要一次当成先后不对",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  if (step === reached && dir === reachedDir) return true\n",
+      "find": "  if (step === reached && heldReal.has(real)) return\n",
       "replace": "",
       "by": "test",
       "kills": [
-        "同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队"
+        "同一把锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要；记忆的锁再要一次）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队"
       ]
     },
     {
@@ -28982,8 +29042,8 @@
       "req": "D4.an",
       "why": "排队等的时候还接着信号，叫不停",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  listen(false)\n",
-      "replace": "",
+      "find": "    listen(false)\n    try { releases.push",
+      "replace": "    try { releases.push",
       "by": "test",
       "kills": [
         "排着队时被 Ctrl-C（SIGINT）、SIGTERM 叫停：当场照那个信号结束，不等轮到；拿着锁的那个不受影响"
@@ -29249,8 +29309,8 @@
       "req": "D4.am",
       "why": "记忆目录与任务目录换个写法是同一个时，拿记忆的锁排在自己后面",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  if (heldReal.has(real)) { reached = step; reachedDir = dir; return true }\n",
-      "replace": "",
+      "find": "  if (!heldReal.has(real)) {",
+      "replace": "  if (true) {",
       "by": "test",
       "kills": [
         "记忆目录与任务目录换个写法其实是同一个时，拿记忆的锁照常往下走，不排在自己后面"
@@ -29285,8 +29345,8 @@
       "req": "D4.ak",
       "why": "判了目录不在、真去读时别人刚建好，不回头拿锁就往下走",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  while (!take(0, dir, 'create' in opts, command, env)) {",
-      "replace": "  if (!take(0, dir, 'create' in opts, command, env)) {",
+      "find": "      continue\n    }\n    for (const d of want)",
+      "replace": "      return\n    }\n    for (const d of want)",
       "by": "test",
       "kills": [
         "判了目录不在、真去读时别人刚建好：回头排队拿锁，拿着锁才往下走"
