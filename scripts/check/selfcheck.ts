@@ -12644,6 +12644,19 @@ fs.writeFileSync(process.env.KOL_TEMPLATE_ROOT+'/memory/creators.json','controll
     named('模板入口-unchanged零写', u.status === 0 && equal(read(join(unchanged, 'manual-feedback.csv')), fresh) && before.ino === after.ino && before.dev === after.dev && before.mtimeMs === after.mtimeMs && !!u.connected && !u.events!.some((e: any) => e.type === 'write' && e.file === join(unchanged, 'manual-feedback.csv')), 'D26.m: 有效保存屏障下保持字节/文件身份/mtime且目标零保存'); criterion('D26.m');
     named('模板入口-unchanged成功协议', !!protocol(u, unchanged, 'unchanged', 0), 'D26.n: 合法无变化的单份JSON');
   } finally { for (const dir of [failureCreate, failureAppend, unchanged]) { chmodSync(dir, 0o755); if (existsSync(join(dir, 'manual-feedback.csv'))) chmodSync(join(dir, 'manual-feedback.csv'), 0o644); } }
+  // D4.ak（ADR-264）：拿锁碰到「拒绝」，只有确认在这个目录底下什么也写不进去才不拿锁往下走。
+  // 两种不算：目录可写、只是现有的锁读不了；目录只读、但里面有软链（写会跟着软链写到别处）。两种都照拿不到锁以 1 结束、不建人工表
+  const lockUnreadable = fixture('lock-unreadable'), roLinked = fixture('ro-linked')
+  writeFileSync(join(lockUnreadable, '.kol-lock.json'), '{}\n'); chmodSync(join(lockUnreadable, '.kol-lock.json'), 0o000)
+  symlinkSync(join(base, 'elsewhere.csv'), join(roLinked, 'linked')); chmodSync(roLinked, 0o555)
+  try {
+    const lu = invoke('模板锁读不了运行', lockUnreadable, ['--dir', lockUnreadable], 1)
+    if (lu.ok) named('模板入口-锁读不了不当目录只读', lu.status === 1 && !lu.stdout.trim() && lu.stderr.includes('拿不了任务目录的锁') && !existsSync(join(lockUnreadable, 'manual-feedback.csv')),
+      'D4.ak: 目录可写、现有的锁读不了时照拿不到锁以1结束、不往下写；' + stderrTail(lu.stderr))
+    const rl = invoke('模板只读带软链运行', roLinked, ['--dir', roLinked], 1)
+    if (rl.ok) named('模板入口-只读目录带软链照样拿锁', rl.status === 1 && !rl.stdout.trim() && rl.stderr.includes('拿不了任务目录的锁') && !existsSync(join(roLinked, 'manual-feedback.csv')),
+      'D4.ak: 只读目录里有软链时照拿不到锁以1结束；' + stderrTail(rl.stderr))
+  } finally { chmodSync(join(lockUnreadable, '.kol-lock.json'), 0o644); chmodSync(roLinked, 0o755) }
   named('模板入口-观察接线有效', allConnections.length > 0 && allConnections.every(Boolean), SELFCHECK_FIXTURE_MARK + ' 实际模板入口未加载独立事件观察器'); if (!allConnections.every(Boolean)) return;
   named('模板入口-所有源文件原字节', allSourceChecks.length > 0 && allSourceChecks.every(x => x.ok), 'D26.p: 源文件发生变化的案例=' + allSourceChecks.filter(x => !x.ok).map(x => x.label).join(',')); criterion('D26.p');
   named('模板入口-零外部请求', allRequestChecks.length > 0 && allRequestChecks.every(x => x.ok), 'D26.q: 真实请求记录的案例=' + allRequestChecks.filter(x => !x.ok).map(x => x.label).join(',')); criterion('D26.q');

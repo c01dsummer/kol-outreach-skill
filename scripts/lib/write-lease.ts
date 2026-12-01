@@ -14,7 +14,7 @@
  * （排队是一直等的，ADR-263）。Ctrl-C、被 SIGTERM／SIGHUP 叫停时先放锁，再照原来的信号结束，
  * 退出状态与没接锁时一样。
  */
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { mkdirDurable, writeTarget } from './atomic.js'
 import { memoryFile } from './memory.js'
@@ -36,6 +36,8 @@ const releases: Array<() => void> = []
 /** 已经拿到第几道：任务目录 0、记忆 1、经验库 2。后拿的不许排在先拿的前面 */
 let reached = -1
 let reachedDir = ''
+/** 已经拿着锁的目录（按真实路径）：记忆目录与任务目录换个写法是同一个时，再排就是排在自己后面 */
+const heldReal = new Set<string>()
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const listening = new Map<NodeJS.Signals, () => void>()
 /**
@@ -70,9 +72,13 @@ function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, en
   if (create) mkdirDurable(dir)
   // 目录不在、又不新建：不拿锁，也不算拿过 —— 后面有人建了它再来拿，照样排队
   if (!existsSync(dir)) return
+  const real = realpathSync(dir)
+  // 这一道要的目录已经以别的身份拿着了（比如记忆文件就放在任务目录里）：已经独占着，不再排在自己后面
+  if (heldReal.has(real)) { reached = step; reachedDir = dir; return }
   listen(false)
   try { releases.push(holdLock(dir, ORDER[step], command, env, onError)) }
   finally { listen(releases.length > 0) }
+  heldReal.add(real)
   reached = step; reachedDir = dir
 }
 

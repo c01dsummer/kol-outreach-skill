@@ -69,12 +69,15 @@ const arg = (name: string) => {
 }
 
 const dir: string = arg('--dir') ?? ''   // 缺席记成空串，下一行照样以 2 拒收；续跑命令拼它时才有确定的类型
-if (!dir || !existsSync(taskFile(dir))) {
+const usage = () => {
   console.error('用法: tsx scripts/enrich.ts --dir <output/xxx> [--budget N] [--refresh]')
   process.exit(2)
 }
-// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+if (!dir) usage()
+// 先拿任务目录的锁再看 task.json 在不在、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，
+// 读到的是它写完的那一份；目录不存在时不拿锁，照下一行以 2 拒收（ADR-264）
 lockTaskDir('enrich', dir)
+if (!existsSync(taskFile(dir))) usage()
 
 let task: TaskState
 let inputs: ReturnType<typeof loadReviewCreatorInputs>

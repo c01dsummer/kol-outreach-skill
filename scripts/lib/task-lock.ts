@@ -294,6 +294,23 @@ export const hostLockEnv = (timing: LockTiming = HOST_TIMING): LockEnv => {
 }
 
 /**
+ * 拿锁碰到 EACCES、EROFS 时，确认「在这个目录底下什么也写不进去」才算数，不凭错误码猜：
+ * 那个错误码也可能来自读一把读不了的现有锁，并不说明目录不可写。
+ * 要两件都成立：在目录里另建一个新文件同样被拒（EACCES、EROFS）；目录里没有软链（写会跟着软链写到别处）。
+ * 写任务目录的命令只写这个目录第一层的文件，原子写总是先在目标所在的目录建临时文件，所以这时什么也写不进来
+ */
+function nothingWritableUnder(dir: string): boolean {
+  const probe = join(dir, `.kol-probe.${process.pid}.${randomBytes(6).toString('hex')}`)
+  try { closeSync(openSync(probe, 'wx')); unlinkSync(probe); return false }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code !== 'EACCES' && code !== 'EROFS') return false
+  }
+  try { return readdirSync(dir, { withFileTypes: true }).every(d => !d.isSymbolicLink()) }
+  catch { return false }
+}
+
+/**
  * 入口经 `write-lease.ts` 调这里：开跑先拿 `dir` 的锁（拿不到就排队等），拿到了才读写；
  * 进程结束时（正常结束、`process.exit`、没接住的异常）放掉，也交回放锁的函数给被信号叫停时用。
  * 接手了陈旧锁，在 stderr 说一句接手的是谁留下的。`dir` 要已经存在。文件错误（目录写不进去、所在的盘不支持硬链接）说成人话、
@@ -311,7 +328,7 @@ export function holdLock(dir: string, what: string, command: string, env: LockEn
     if (onError === 'throw') throw Object.assign(new Error(`${line}；${hint}`), { code })
     // 任务目录整个写不进去（没有写权限、只读的盘）：这个命令在这里一个文件也建不出来，原子写要先在同一个目录建临时文件，
     // 所以盖不掉别人写的。不拿锁、照常往下走：不用写的照常成功，要写的在写那一步照原来报保存失败（带目标路径，D26.o）
-    if (code === 'EACCES' || code === 'EROFS') {
+    if ((code === 'EACCES' || code === 'EROFS') && nothingWritableUnder(dir)) {
       env.say(`ℹ ${dir} 写不进去（${code}），这次不拿${what}的锁：这个命令在这里什么也写不进去，盖不掉别人写的。`)
       return () => {}
     }

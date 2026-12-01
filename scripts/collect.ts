@@ -78,9 +78,10 @@ try {
   }
   if (resume) {
     const taskPath = taskFile(resume)
-    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)
-    // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+    // 先拿任务目录的锁再看、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，
+    // 读到的是它写完的那一份；目录不存在时不拿锁、不建目录，照下一行报找不到（ADR-264）
     lockTaskDir('collect', resume)
+    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)
     state = loadTask(resume)
     productFrom = taskPath
   } else {

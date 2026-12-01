@@ -5417,6 +5417,23 @@ await group('d4-task-lock-new-collect', async () => {
         [freshWaiting, status(fresher), fresher.err.includes('已存在；请用 --resume 继续原任务'), rf(join(newDir, 'task.json'), 'utf8') === TASK, existsSync(join(newDir, LOCK_NAME))],
         [[null, null], [2, null], true, true, false])
       criterion('D4.ak')
+      // 续跑的 collect、enrich 也先拿锁、再看 task.json 在不在：新建任务的那个拿着锁、还没写下 task.json 时排队等它，
+      // 不当成任务不存在
+      const pending = (['collect', 'enrich'] as const).map(name => {
+        const cwd = join(root, `pending-${name}`), dir = join(cwd, 'task'), go = join(root, `pending-${name}-go`)
+        mkdirSync(dir, { recursive: true })
+        return { name, dir, go, hold: holder(dir, go), cwd }
+      })
+      for (const p of pending) await waitFor(() => p.hold.out.includes('held'), `等 ${p.hold.name} 拿到锁`, [p.hold])
+      const pend = pending.map(p => ({ ...p, ent: p.name === 'collect' ? entry('collect（续跑，任务还没写下）', 'collect.ts', p.cwd, ['--resume', p.dir])
+        : entry('enrich（任务还没写下）', 'enrich.ts', p.cwd, ['--dir', p.dir]) }))
+      for (const p of pend) await waitFor(() => p.ent.err.includes(`${p.dir} 正被另一个命令用着：holder`) || ended(p.ent), `等 ${p.name} 排上队`, [p.hold])
+      const pendWaiting = pend.map(p => status(p.ent))
+      for (const p of pend) { writeFileSync(join(p.dir, 'task.json'), TASK); writeFileSync(p.go, '') }
+      for (const p of pend) { await done(p.hold); await done(p.ent) }
+      eq('续跑的 collect、enrich 先拿锁再看 task.json 在不在：拿着锁的那个还没写下任务时排队等，等它写下了就不报找不到任务',
+        [pendWaiting, pend.map(p => p.ent.err.includes('找不到') || p.ent.err.includes('用法: tsx scripts/enrich.ts'))],
+        [[[null, null], [null, null]], [false, false]])
     }
   })
 })
@@ -5490,6 +5507,13 @@ w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}); consol
       eq('同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队',
         [reversed.stdout.trim().split('\n'), existsSync(join(orderDir, LOCK_NAME))],
         [['同一把再要一次照常往下走', '拿锁的先后不对：已经拿了跨任务记忆的锁，又来拿任务目录的（先后固定是 任务目录 → 跨任务记忆 → 经验库）'], false])
+      // 记忆文件就放在任务目录里、路径换个写法（经一条软链）：按真实路径认出已经拿着，不排在自己后面
+      const sameDir = join(root, 'same'); mkdirSync(sameDir); symlinkSync(sameDir, join(root, 'same-link'))
+      const same = startSpawnSync(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+        `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(root, 'same-link', 'creators.json'))})
+w.lockTaskDir('t', ${JSON.stringify(sameDir)}); const p = w.lockMemory('t'); console.log('unavailable' in p ? p.unavailable : '拿到了')`], { encoding: 'utf8', timeout: 20000 })
+      eq('记忆目录与任务目录换个写法其实是同一个时，拿记忆的锁照常往下走，不排在自己后面',
+        [same.stdout.trim(), existsSync(join(sameDir, LOCK_NAME))], ['拿到了', false])
       criterion('D4.am')
       const stopped: unknown[] = []
       for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
