@@ -279,7 +279,7 @@
       "why": "render 加 --ignore-memory、记忆首次读不出时，入口不把这一次首次读不出的原因交给写回：写回前再读得出就改写 memory/creators.json（D4.t），memory_written 报 true；再读也读不出时 memory_write_error 报的是第二次的原因",
       "file": "scripts/render.ts",
       "find": "import { filterByMemory, MemoryUnreadable, recordRecommendations } from './lib/memory.js'",
-      "replace": "import { filterByMemory, MemoryUnreadable, recordRecommendations as recordWithFirstFailure } from './lib/memory.js'\nconst recordRecommendations = (creators: Parameters<typeof recordWithFirstFailure>[0], product: string, task?: string) =>\n  recordWithFirstFailure(creators, product, task)",
+      "replace": "import { filterByMemory, MemoryUnreadable, recordRecommendations as recordWithFirstFailure } from './lib/memory.js'\nconst recordRecommendations = (_pass: unknown, creators: Parameters<typeof recordWithFirstFailure>[1], product: string, task?: string) =>\n  recordWithFirstFailure(lockMemory('render'), creators, product, task)",
       "by": "selfcheck",
       "kills": [
         "D4.t 入口：首次读不出、第二次读得出时，记忆文件停在修好的那一份，记忆目录里没有一次写入",
@@ -11468,7 +11468,7 @@
       "why": "拒绝坏任务之前已经把当前名单写入跨任务推荐记忆",
       "file": "scripts/render.ts",
       "find": "if (badTasks.length) {",
-      "replace": "if (badTasks.length) {\n  recordRecommendations((await import('./lib/task.js')).loadCreators(dir), state.product, taskId(dir))",
+      "replace": "if (badTasks.length) {\n  recordRecommendations(lockMemory('render'), (await import('./lib/task.js')).loadCreators(dir), state.product, taskId(dir))",
       "by": "selfcheck",
       "kills": [
         "render 输入：坏任务不改任何已有文件，也不创建名单交付物或记忆"
@@ -28795,7 +28795,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+        "排队的时候七个命令都还在跑"
       ]
     },
     {
@@ -28819,7 +28819,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+        "排队的时候七个命令都还在跑"
       ]
     },
     {
@@ -28831,7 +28831,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+        "排队的时候七个命令都还在跑"
       ]
     },
     {
@@ -28867,7 +28867,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+        "排队的时候七个命令都还在跑"
       ]
     },
     {

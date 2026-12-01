@@ -238,6 +238,9 @@ const GROUPS: readonly Group[] = [
   { id: 'd4-task-lock', needs: [] },
   { id: 'd4-task-lock-race', needs: [] },
   { id: 'd4-task-lock-entries', needs: [] },
+  { id: 'd4-task-lock-new-collect', needs: [] },
+  { id: 'd4-task-lock-memory', needs: [] },
+  { id: 'd4-task-lock-order', needs: [] },
   { id: 'd4t-ignore-memory', needs: [] },
   { id: 'd4s-independent-claim', needs: [] },
   { id: 'd4t-independent-claim', needs: [] },
@@ -5312,10 +5315,20 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
 })
 // 锁接到七个命令上（ADR-264）：另一个进程先拿着锁，命令要排队等、等它放了才读 —— 等的时候测试把任务目录里的东西换掉，
 // 命令最后读到、报出、写回的必须是换过的那一份；没接锁（或接在读之后）的命令读到的是换之前的
-await group('d4-task-lock-entries', async () => {
-  suite('D4', '写任务目录、记忆、经验库的七个命令开跑先拿锁：别人拿着就排队，等它写完才读')
+// 锁接到入口上的那几组共用：先拿着锁的进程、起入口、等到某件事成立；每组一个临时根目录，结束时杀掉没结束的子进程
+type Kid = { name: string; child: ChildProcess; out: string; err: string; done: Promise<void> }
+async function withLockKit(run: (kit: ReturnType<typeof makeLockKit>) => Promise<void>): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'kol-lockentry-'))
   try {
+    const kit = makeLockKit(root)
+    try { await run(kit) }
+    finally {
+      for (const k of kit.kids) if (k.child.exitCode === null && k.child.signalCode === null) k.child.kill('SIGKILL')
+      await Promise.all(kit.kids.map(k => k.done))
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
+}
+function makeLockKit(root: string) {
     const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
     const mod = pathToFileURL(resolve('scripts/lib/task-lock.ts')).href
     // 先拿着锁的那个进程：拿到了说 held，停到 go 文件出现再放
@@ -5324,7 +5337,6 @@ const [dir, go] = process.argv.slice(1)
 const h = m.acquireLock(dir, 'holder', m.hostLockEnv()); console.log('held')
 const nap = new Int32Array(new SharedArrayBuffer(4)); while (!fs.existsSync(go)) Atomics.wait(nap, 0, 0, 10)
 h.release()`
-    type Kid = { name: string; child: ChildProcess; out: string; err: string; done: Promise<void> }
     const kids: Kid[] = []
     const track = (name: string, child: ChildProcess): Kid => {
       const k: Kid = { name, child, out: '', err: '', done: new Promise<void>(c => { child.on('close', () => c()) }) }
@@ -5348,9 +5360,15 @@ h.release()`
       }
     }
     const done = async (k: Kid) => { await waitFor(() => k.child.exitCode !== null || k.child.signalCode !== null, `等 ${k.name} 结束`, []); await k.done }
-    try {
+    const ended = (k: Kid) => k.child.exitCode !== null || k.child.signalCode !== null
+    const TASK = JSON.stringify({ product: 'p', market: 'US', target_count: 1, tasks: [], done: [], created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' })
+    return { root, tsx, kids, track, holder, entry, status, waitFor, done, ended, TASK }
+}
+await group('d4-task-lock-entries', async () => {
+  suite('D4', '写任务目录的七个命令开跑先拿锁：别人拿着就排队，等它写完才读')
+  await withLockKit(async ({ root, tsx, track, holder, entry, status, waitFor, done, ended, TASK }) => {
+    {
       // 一、任务目录：七个命令一起起，各对着自己的任务目录；那个目录的锁先被别的进程拿着
-      const TASK = JSON.stringify({ product: 'p', market: 'US', target_count: 1, tasks: [], done: [], created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' })
       const cases: [string, string, (dir: string) => string[]][] = [
         ['collect', 'collect.ts', d => ['--resume', d]], ['enrich', 'enrich.ts', d => ['--dir', d]], ['render', 'render.ts', d => ['--dir', d]],
         ['sender', 'sender.ts', d => ['--dir', d, '--name', 'Ann']], ['calibration', 'calibration.ts', d => ['version', '--dir', d]],
@@ -5365,7 +5383,6 @@ h.release()`
       const ents = runs.map(r => ({ ...r, ent: entry(r.name, r.script, r.cwd, r.args) }))
       // 每个命令都在 stderr 点名拿着锁的那个、说在排队；这时它还没读任务目录，测试把 task.json 拿走。
       // 没排队就先结束了的（没接锁）不在这里报错，记下来交给下面的断言报红
-      const ended = (k: Kid) => k.child.exitCode !== null || k.child.signalCode !== null
       for (const e of ents) await waitFor(() => e.ent.err.includes(`${e.dir} 正被另一个命令用着：holder`) || ended(e.ent), `等 ${e.name} 排上队`, [e.hold])
       const waiting = ents.map(e => [e.name, status(e.ent)])
       for (const e of ents) { rmSync(join(e.dir, 'task.json')); writeFileSync(e.go, '') }
@@ -5374,6 +5391,14 @@ h.release()`
         ents.map(e => [e.name, status(e.ent), existsSync(join(e.dir, 'task.json')), existsSync(join(e.dir, LOCK_NAME))]),
         cases.map(([name]) => [name, [2, null], false, false]))
       eq('排队的时候七个命令都还在跑', waiting, cases.map(([name]) => [name, [null, null]]))
+    }
+  })
+})
+// 新建任务的 collect：先建目录、拿锁，再看 task.json 在不在
+await group('d4-task-lock-new-collect', async () => {
+  suite('D4', '新建任务的 collect 先建目录、拿锁，再看任务在不在')
+  await withLockKit(async ({ root, tsx, track, holder, entry, status, waitFor, done, ended, TASK }) => {
+    {
       // 新建任务的 collect：先建目录、拿锁，再看 task.json 在不在。目录名由产品名与此刻（UTC，到分钟）拼成：
       // 离下一分钟不到 30 秒就等到下一分钟再起，让测试先建、先拿锁的那个目录正是 collect 要用的
       const fresh = join(root, 'collect-new'); mkdirSync(fresh)
@@ -5392,7 +5417,14 @@ h.release()`
         [freshWaiting, status(fresher), fresher.err.includes('已存在；请用 --resume 继续原任务'), rf(join(newDir, 'task.json'), 'utf8') === TASK, existsSync(join(newDir, LOCK_NAME))],
         [[null, null], [2, null], true, true, false])
       criterion('D4.ak')
-
+    }
+  })
+})
+// 记忆与经验库的锁：排队、拿不到时各自的去向
+await group('d4-task-lock-memory', async () => {
+  suite('D4', 'render 写回记忆、lessons add 写经验库之前拿各自目录的锁')
+  await withLockKit(async ({ root, tsx, track, holder, entry, status, waitFor, done, ended, TASK }) => {
+    {
       // 二、记忆与经验库：render 写回记忆前拿记忆目录的锁，lessons add 写之前拿经验库目录的锁；
       // 排队时测试往记忆里加一个人、把经验库写坏，放锁以后 render 写回的记忆里还有那个人，add 照经验库读不出拒绝
       const home = join(root, 'shared'), task = join(home, 'task'), memDir = join(home, 'memory'), lessonsDir = join(memDir, 'lessons')
@@ -5439,7 +5471,14 @@ h.release()`
           status(bAdd), existsSync(join(broken, 'memory', 'lessons', '护肤.json')), status(rejected), existsSync(join(plain, 'memory'))],
         [[0, null], false, true, false, [6, null], false, [2, null], false])
       criterion('D4.al')
-
+    }
+  })
+})
+// 拿锁的先后与被信号叫停
+await group('d4-task-lock-order', async () => {
+  suite('D4', '拿锁的先后固定；拿着锁、排着队时被信号叫停')
+  await withLockKit(async ({ root, tsx, track, holder, entry, status, waitFor, done, ended, TASK }) => {
+    {
       // 三、拿锁的先后固定（任务目录 → 记忆 → 经验库）：倒过来拿当场报错；Ctrl-C、SIGTERM 叫停时先放锁，再照那个信号结束
       const lease = pathToFileURL(resolve('scripts/lib/write-lease.ts')).href, memMod = pathToFileURL(resolve('scripts/lib/memory.ts')).href
       const orderDir = join(root, 'order'); mkdirSync(orderDir)
@@ -5485,11 +5524,8 @@ w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}); consol
       eq('拿着锁时被 Ctrl-C（SIGINT）、SIGTERM、SIGHUP 叫停：先放锁，再照那个信号结束（退出状态和没接锁时一样）',
         stopped, [['SIGINT', true, [null, 'SIGINT'], false], ['SIGTERM', true, [null, 'SIGTERM'], false], ['SIGHUP', true, [null, 'SIGHUP'], false]])
       criterion('D4.an')
-    } finally {
-      for (const k of kids) if (k.child.exitCode === null && k.child.signalCode === null) k.child.kill('SIGKILL')
-      await Promise.all(kids.map(k => k.done))
     }
-  } finally { rmSync(root, { recursive: true, force: true }) }
+  })
 })
 // D4.t 那一次（显式 --ignore-memory）：首次读记忆读不出、写回前再读却读得出 —— ADR-185 第 173 行那张欠条。
 // 期望只出自 D4.t（结束后记忆文件逐字节不变）、D4.n（交付物带出失败原因原文）、D4.d（报错原样带出真实原因）、
