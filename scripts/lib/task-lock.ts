@@ -309,6 +309,12 @@ export function holdLock(dir: string, what: string, command: string, env: LockEn
     const line = `拿不了${what}的锁（${join(dir, LOCK_NAME)}）：${e instanceof Error ? e.message : String(e)}`
     // 记忆、经验库那两把拿不到时由调用方按「没写回」「保存失败」那条路报，不在这里结束进程
     if (onError === 'throw') throw Object.assign(new Error(`${line}；${hint}`), { code })
+    // 任务目录整个写不进去（没有写权限、只读的盘）：这个命令在这里一个文件也建不出来，原子写要先在同一个目录建临时文件，
+    // 所以盖不掉别人写的。不拿锁、照常往下走：不用写的照常成功，要写的在写那一步照原来报保存失败（带目标路径，D26.o）
+    if (code === 'EACCES' || code === 'EROFS') {
+      env.say(`ℹ ${dir} 写不进去（${code}），这次不拿${what}的锁：这个命令在这里什么也写不进去，盖不掉别人写的。`)
+      return () => {}
+    }
     env.say(`✗ ${line}\n  ${hint}`)
     process.exit(EXIT.runtime)
   }
