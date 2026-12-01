@@ -22571,8 +22571,7 @@
       "replace": "  const inputs = (() => { try { return loadReviewCreatorInputs(dir) } catch (error) { if (String(error).includes('creators.raw.json')) return { previous: [], raw: [], rawPresent: false }; throw error } })()",
       "by": "selfcheck",
       "kills": [
-        "模板入口-raw坏原件拒绝",
-        "模板入口-raw悬空不是缺席"
+        "模板入口-raw坏原件拒绝"
       ]
     },
     {
@@ -22590,13 +22589,13 @@
     {
       "id": "M-D26-h",
       "req": "D26.h",
-      "why": "把人工目标的读取失败当成缺席，悬空目标被生成替代内容。",
+      "why": "把人工目标的读取失败当成缺席，读不了的旧表被生成替代内容。",
       "file": "scripts/lib/feedback-template-task.ts",
       "find": "  catch (error) { throw new ReviewInputError([`${file} 无法读取：${String(error)}`]) }",
       "replace": "  catch (error) { return undefined }",
       "by": "selfcheck",
       "kills": [
-        "模板入口-人工已存在不可读"
+        "模板入口-人工读不了拒绝"
       ]
     },
     {
@@ -28920,73 +28919,50 @@
     {
       "id": "M-D4-ek",
       "req": "D4.ak",
-      "why": "任务目录里的软链指到别处时只排任务目录自己，不排终点所在的目录：两个任务目录经软链写同一个文件时互相不等、后写的盖掉先写的",
+      "why": "任务目录里有软链也照常往下走：写会顺着软链写到别处，跟拿着别的目录锁的命令互相盖掉",
       "file": "scripts/lib/write-lease.ts",
-      "find": "    if (!want.has(real)) { want.add(real); via.set(real, p) }\n",
-      "replace": "    void via\n",
+      "find": "  if (link !== undefined) { console.error(linkRefusal('任务目录', link)); process.exit(2) }\n",
+      "replace": "",
       "by": "test",
       "kills": [
-        "任务目录里的文件软链到别处时，连同终点所在的目录一起排：那个目录被别人拿着时排队等、还没拿到；放了才拿到，都不留下锁"
+        "任务目录里有软链：以 2 结束、在 stderr 点名是哪个软链、指向哪里，不往下走，不留下锁"
       ]
     },
     {
       "id": "M-D4-el",
       "req": "D4.ak",
-      "why": "几把锁不按真实路径排先后、先拿自己的任务目录：两个任务目录互相软链时可能各拿一半、互相等下去",
+      "why": "看不出软链：任务目录、经验库目录里的软链都当成普通文件",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  return [...want].sort()",
-      "replace": "  return [...want]",
+      "find": "    if (lstatSync(join(dir, name)).isSymbolicLink()) return join(dir, name)\n",
+      "replace": "",
       "by": "test",
       "kills": [
-        "几把锁按真实路径的先后一把一把拿：排在前面那把上时，后面那把（连它自己的任务目录）还没拿 —— 谁都照同一个先后，两个任务目录互相软链也不会各拿一半、互相等"
-      ]
-    },
-    {
-      "id": "M-D4-em",
-      "req": "D4.ak",
-      "why": "拿齐以后不再看一遍软链：排队期间软链改指到别处，拿着的是旧终点的锁，新终点没人排",
-      "file": "scripts/lib/write-lease.ts",
-      "find": "    if (now !== undefined && now.join('\\0') === want.join('\\0')) return",
-      "replace": "    return",
-      "by": "test",
-      "kills": [
-        "排队期间软链改指到别处：拿齐以后再看一遍，变了就全放掉、照新的重来 —— 拿着的是新终点所在目录的锁，旧的那把已经放了"
+        "任务目录里有软链：以 2 结束、在 stderr 点名是哪个软链、指向哪里，不往下走，不留下锁",
+        "经验库目录里有软链：拿经验库的锁时抛出、点名是哪个软链，不交回写经验库的通行证"
       ]
     },
     {
       "id": "M-D4-en",
       "req": "D4.ak",
-      "why": "软链指进跨任务记忆所在的目录时不拦，跟任务目录一起排：记忆那把被提前拿、先后乱了",
+      "why": "经验库目录里有软链也交回通行证：lessons add 顺着软链写到别处",
       "file": "scripts/lib/write-lease.ts",
-      "find": "    if (!want.has(real)) continue\n    const link",
-      "replace": "    continue\n    const link",
+      "find": "  if (link !== undefined) throw new Error(linkRefusal('经验库目录', link))\n",
+      "replace": "",
       "by": "test",
       "kills": [
-        "任务目录里的软链指进跨任务记忆所在的目录：以 2 结束、在 stderr 说清是哪个软链，不拿锁"
+        "经验库目录里有软链：拿经验库的锁时抛出、点名是哪个软链，不交回写经验库的通行证"
       ]
     },
     {
       "id": "M-D4-eo",
       "req": "D4.ak",
-      "why": "任务目录自己就是记忆所在的目录、又有软链指到别处时不拦：拿着记忆那把排别的任务目录，别人拿着那个任务目录又来排记忆，两边一直等",
+      "why": "悬空软链也说成那里有文件：用户看不出要修的是软链指向的那一头",
       "file": "scripts/lib/write-lease.ts",
-      "find": "    const link = via.get(real)\n",
-      "replace": "    const link = via.get(real)\n    if (link === undefined) continue\n",
+      "find": "existsSync(end) ? '那里有文件' : '那里不存在'",
+      "replace": "'那里有文件'",
       "by": "test",
       "kills": [
-        "任务目录自己就是跨任务记忆所在的目录、里面又有软链指到别处：以 2 结束、说清两样凑不到一起，不拿锁"
-      ]
-    },
-    {
-      "id": "M-D4-ep",
-      "req": "D4.ak",
-      "why": "没有软链的任务目录也去解析记忆所在的目录：记忆目录进不去时连不写记忆的命令也拿不到任务目录的锁、报错结束",
-      "file": "scripts/lib/write-lease.ts",
-      "find": "  if (want.size === 1) return [own]\n",
-      "replace": "",
-      "by": "test",
-      "kills": [
-        "没有软链指到别处的任务目录不去碰记忆、经验库的目录：记忆所在的目录进不去时照常拿到任务目录的锁"
+        "任务目录里的软链指向的文件不存在：同样以 2 结束，说清那里不存在"
       ]
     },
     {
@@ -29006,7 +28982,7 @@
       "req": "D4.am",
       "why": "倒过来拿锁不报错，照样去排队",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  if (step < reached || (step === reached && step !== 0)) throw",
+      "find": "  if (step <= reached) throw",
       "replace": "  if (false) throw",
       "by": "test",
       "kills": [
@@ -29018,7 +28994,7 @@
       "req": "D4.am",
       "why": "同一把再要一次当成先后不对",
       "file": "scripts/lib/write-lease.ts",
-      "find": "  if (step === reached && heldReal.has(real)) return\n",
+      "find": "  if (step === reached && heldReal.has(real)) return true\n",
       "replace": "",
       "by": "test",
       "kills": [
@@ -29369,8 +29345,8 @@
       "req": "D4.ak",
       "why": "判了目录不在、真去读时别人刚建好，不回头拿锁就往下走",
       "file": "scripts/lib/write-lease.ts",
-      "find": "      continue\n    }\n    for (const d of want)",
-      "replace": "      return\n    }\n    for (const d of want)",
+      "find": "  while (!take(0, dir, 'create' in opts, command, env)) {",
+      "replace": "  if (!take(0, dir, 'create' in opts, command, env)) {",
       "by": "test",
       "kills": [
         "判了目录不在、真去读时别人刚建好：回头排队拿锁，拿着锁才往下走"

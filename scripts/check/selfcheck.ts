@@ -12539,6 +12539,10 @@ fs.writeFileSync(process.env.KOL_TEMPLATE_ROOT+'/memory/creators.json','controll
   const manual = fixture('manual'); symlinkSync(join(manual, 'manual-missing'), join(manual, 'manual-feedback.csv'));
   const h = invoke('模板悬空人工运行', manual, ['--dir', manual, '--append'], 2); if (!h.ok) return;
   named('模板入口-人工已存在不可读', inputError(h, manual, 'manual-feedback.csv') && /ENOENT|不存在|no such/i.test(h.stderr) && symbolic(join(manual, 'manual-feedback.csv')), 'D26.h: 不替换悬空目标'); criterion('D26.h');
+  // 悬空软链现在在拿锁那一步就被拒（D4.ak），走不到读人工表；「已有但读不了」改用读不了的普通文件来核（需以普通用户跑）
+  const locked = fixture('manual-locked'), lockedCsv = join(locked, 'manual-feedback.csv'); writeFileSync(lockedCsv, old); json(locked, 'creators.raw.json', []); chmodSync(lockedCsv, 0o000);
+  let hu: ReturnType<typeof invoke>; try { hu = invoke('模板不可读人工运行', locked, ['--dir', locked, '--append'], 2); } finally { chmodSync(lockedCsv, 0o644); } if (!hu.ok) return;
+  named('模板入口-人工读不了拒绝', inputError(hu, locked, 'manual-feedback.csv') && /EACCES|permission/i.test(hu.stderr) && equal(read(lockedCsv), old), 'D26.h: 已有但读不了不当缺席，不换成新文件');
   const one = { version: 1, updated_at: 'saved', reviews: {}, rounds: [{ round_id: 'one', created_at: 'saved', source: 'task.json', candidates: [{ account_key: 'tiktok:alpha', source_tasks: null }] }] };
   const invalid = fixture('invalid', one), invalidCsv = Buffer.from(header + '\n' + 'one,tiktok,alpha,Yes,,,,,,\n'); writeFileSync(join(invalid, 'manual-feedback.csv'), invalidCsv);
   const v = invoke('模板旧表校验运行', invalid, ['--dir', invalid, '--append'], 2); if (!v.ok) return;

@@ -5571,77 +5571,41 @@ w.lockTaskDir('t', dir, { missing: () => { console.log('当成不在'); process.
     }
   })
 })
-// 任务目录里的文件经软链指到别处：连同终点所在的目录一起排
+// 任务目录、经验库目录里不收软链：锁按目录拿，写却会顺着软链写到别处
 await group('d4-task-lock-links', async () => {
-  suite('D4', '任务目录里的软链指到别处时，连同终点所在的目录一起排')
-  await withLockKit(async ({ root, tsx, track, holder, status, waitFor, done }) => {
+  suite('D4', '任务目录、经验库目录里有软链时停下，不顺着软链去猜该排哪几把锁')
+  await withLockKit(async ({ root, tsx, track, status, done }) => {
     {
-      const lease = pathToFileURL(resolve('scripts/lib/write-lease.ts')).href, memMod = pathToFileURL(resolve('scripts/lib/memory.ts')).href
+      const lease = pathToFileURL(resolve('scripts/lib/write-lease.ts')).href, lessonsMod = pathToFileURL(resolve('scripts/lib/lessons.ts')).href
       const kid = (name: string, body: string) => track(name, startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
-        `const w = await import(${JSON.stringify(lease)}); const fs = await import('node:fs'); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(root, 'mem', 'creators.json'))})
-${body}`], { stdio: ['ignore', 'pipe', 'pipe'] }))
-      const linked = (dir: string, name: string, to: string) => { mkdirSync(dir, { recursive: true }); symlinkSync(to, join(dir, name)) }
-      // 一、两个任务目录里的软链指向同一个文件：终点所在的目录被别人拿着时，另一个任务目录的命令排队等，放了才拿到
+        `const w = await import(${JSON.stringify(lease)}); ${body}`], { stdio: ['ignore', 'pipe', 'pipe'] }))
       const shared = join(root, 'shared'); mkdirSync(shared); writeFileSync(join(shared, 'creators.json'), '[]')
-      linked(join(root, 'task-a'), 'creators.json', join(shared, 'creators.json')); linked(join(root, 'task-b'), 'creators.json', join(shared, 'creators.json'))
-      const sGo = join(root, 'shared-go'), sHold = holder(shared, sGo)
-      await waitFor(() => sHold.out.includes('held'), '等终点所在的目录被拿着', [sHold])
-      const b = kid('任务 b', `w.lockTaskDir('t', ${JSON.stringify(join(root, 'task-b'))}, { create: true }); console.log('拿到了')`)
-      await waitFor(() => b.err.includes('正被另一个命令用着：holder') || b.out.includes('拿到了') || status(b)[0] !== null || status(b)[1] !== null, '等任务 b 排上队', [sHold])
-      const bWaiting = [status(b), b.out.includes('拿到了')]
-      writeFileSync(sGo, ''); await done(sHold); await done(b)
-      eq('任务目录里的文件软链到别处时，连同终点所在的目录一起排：那个目录被别人拿着时排队等、还没拿到；放了才拿到，都不留下锁',
-        [bWaiting, status(b), b.out.includes('拿到了'), existsSync(join(shared, LOCK_NAME)), existsSync(join(root, 'task-b', LOCK_NAME))],
-        [[[null, null], false], [0, null], true, false, false])
-      // 二、几把按真实路径的先后拿：link-b 的软链指进 link-a，link-a 被别人拿着时，link-b 排在 link-a 上、自己那把还没拿
-      mkdirSync(join(root, 'link-a')); writeFileSync(join(root, 'link-a', 'creators.json'), '[]')
-      linked(join(root, 'link-b'), 'creators.json', join(root, 'link-a', 'creators.json'))
-      const aGo = join(root, 'link-a-go'), aHold = holder(join(root, 'link-a'), aGo)
-      await waitFor(() => aHold.out.includes('held'), '等 link-a 被拿着', [aHold])
-      const lb = kid('link-b', `w.lockTaskDir('t', ${JSON.stringify(join(root, 'link-b'))}, { create: true }); console.log('拿到了')`)
-      await waitFor(() => lb.err.includes('正被另一个命令用着：holder') || status(lb)[0] !== null || status(lb)[1] !== null, '等 link-b 排上队', [aHold])
-      const ownWhileQueued = existsSync(join(root, 'link-b', LOCK_NAME))
-      writeFileSync(aGo, ''); await done(aHold); await done(lb)
-      eq('几把锁按真实路径的先后一把一把拿：排在前面那把上时，后面那把（连它自己的任务目录）还没拿 —— 谁都照同一个先后，两个任务目录互相软链也不会各拿一半、互相等',
-        [ownWhileQueued, status(lb), lb.out.includes('拿到了')], [false, [0, null], true])
-      // 三、排队期间软链改指到别处：拿齐以后再看一遍，变了就全放掉、照新的重来，拿着的是新终点所在目录的锁
-      const old = join(root, 'old'), now = join(root, 'now'); mkdirSync(old); mkdirSync(now)
-      writeFileSync(join(old, 'creators.json'), '[]'); writeFileSync(join(now, 'creators.json'), '[]')
-      linked(join(root, 'task-c'), 'creators.json', join(old, 'creators.json'))
-      const oGo = join(root, 'old-go'), oHold = holder(old, oGo)
-      await waitFor(() => oHold.out.includes('held'), '等旧终点所在的目录被拿着', [oHold])
-      const c = kid('任务 c', `w.lockTaskDir('t', ${JSON.stringify(join(root, 'task-c'))}, { create: true }); console.log([fs.existsSync(${JSON.stringify(join(now, LOCK_NAME))}), fs.existsSync(${JSON.stringify(join(old, LOCK_NAME))})].join(' '))`)
-      await waitFor(() => c.err.includes('正被另一个命令用着：holder') || status(c)[0] !== null || status(c)[1] !== null, '等任务 c 排上队', [oHold])
-      rmSync(join(root, 'task-c', 'creators.json')); symlinkSync(join(now, 'creators.json'), join(root, 'task-c', 'creators.json'))
-      writeFileSync(oGo, ''); await done(oHold); await done(c)
-      eq('排队期间软链改指到别处：拿齐以后再看一遍，变了就全放掉、照新的重来 —— 拿着的是新终点所在目录的锁，旧的那把已经放了',
-        [status(c), c.out.trim()], [[0, null], 'true false'])
-      // 四、软链指进跨任务记忆所在的目录：那把要排在任务目录之后，不能一起排 —— 以 2 结束、说清是哪个软链，不拿锁
-      mkdirSync(join(root, 'mem')); writeFileSync(join(root, 'mem', 'other.json'), '{}')
-      linked(join(root, 'task-m'), 'creators.json', join(root, 'mem', 'other.json'))
-      const m = kid('任务 m', `w.lockTaskDir('t', ${JSON.stringify(join(root, 'task-m'))}, { create: true }); console.log('拿到了')`)
-      await done(m)
-      eq('任务目录里的软链指进跨任务记忆所在的目录：以 2 结束、在 stderr 说清是哪个软链，不拿锁',
-        [status(m), m.err.includes(`${join(root, 'task-m', 'creators.json')} 是软链，指到了跨任务记忆所在的目录`), existsSync(join(root, 'task-m', LOCK_NAME)), existsSync(join(root, 'mem', LOCK_NAME))],
-        [[2, null], true, false, false])
-      // 五、任务目录自己就是记忆所在的目录、里面又有软链指到别处：以 2 结束，不拿锁
-      const own = join(root, 'own-mem'), there = join(root, 'there'); mkdirSync(there); writeFileSync(join(there, 'x.json'), '[]')
-      linked(own, 'x.json', join(there, 'x.json'))
-      const o = track('任务 own-mem', startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
-        `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(own, 'creators.json'))})
-w.lockTaskDir('t', ${JSON.stringify(own)}, { create: true }); console.log('拿到了')`], { stdio: ['ignore', 'pipe', 'pipe'] }))
-      await done(o)
-      eq('任务目录自己就是跨任务记忆所在的目录、里面又有软链指到别处：以 2 结束、说清两样凑不到一起，不拿锁',
-        [status(o), o.err.includes(`${own} 就是跨任务记忆所在的目录，里面又有软链指到别处`), existsSync(join(own, LOCK_NAME)), existsSync(join(there, LOCK_NAME))],
-        [[2, null], true, false, false])
-      // 六、没有软链指到别处的任务目录不去碰记忆的目录：记忆所在的目录进不去（权限 000）也照常拿到任务目录的锁
-      const shut = join(root, 'shut'), plain = join(root, 'plain'); mkdirSync(join(shut, 'mem'), { recursive: true }); mkdirSync(plain); chmodSync(shut, 0o000)
-      const q = track('任务 plain', startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
-        `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(shut, 'mem', 'creators.json'))})
-w.lockTaskDir('t', ${JSON.stringify(plain)}, { create: true }); console.log('拿到了')`], { stdio: ['ignore', 'pipe', 'pipe'] }))
-      await done(q); chmodSync(shut, 0o755)
-      eq('没有软链指到别处的任务目录不去碰记忆、经验库的目录：记忆所在的目录进不去时照常拿到任务目录的锁',
-        [status(q), q.out.trim()], [[0, null], '拿到了'])
+      // 一、任务目录里有软链指到别处：拿到锁以后看见就以 2 结束、点名是哪个、指向哪里，不往下读写，锁也放掉
+      const a = join(root, 'task-a'); mkdirSync(a); symlinkSync(join(shared, 'creators.json'), join(a, 'creators.json'))
+      const ka = kid('任务 a', `w.lockTaskDir('t', ${JSON.stringify(a)}, { create: true }); console.log('拿到了')`)
+      await done(ka)
+      eq('任务目录里有软链：以 2 结束、在 stderr 点名是哪个软链、指向哪里，不往下走，不留下锁',
+        [status(ka), ka.out.includes('拿到了'), ka.err.includes(`${join(a, 'creators.json')} 是软链，指向 ${join(shared, 'creators.json')}（那里有文件）`), existsSync(join(a, LOCK_NAME)), existsSync(join(shared, LOCK_NAME))],
+        [[2, null], false, true, false, false])
+      // 二、悬空的软链（指向的文件不存在）：同样停下，说清那里不存在
+      const b = join(root, 'task-b'); mkdirSync(b); symlinkSync(join(shared, 'gone.csv'), join(b, 'manual-feedback.csv'))
+      const kb = kid('任务 b', `w.lockTaskDir('t', ${JSON.stringify(b)}, { create: true }); console.log('拿到了')`)
+      await done(kb)
+      eq('任务目录里的软链指向的文件不存在：同样以 2 结束，说清那里不存在',
+        [status(kb), kb.err.includes(`${join(b, 'manual-feedback.csv')} 是软链，指向 ${join(shared, 'gone.csv')}（那里不存在）`)], [[2, null], true])
+      // 三、任务目录列不出内容（只有写、执行权限）：看不出有没有软链。拿锁要先列出排队条，列不出就照拿不到锁以 1 结束
+      const c = join(root, 'task-c'); mkdirSync(c); chmodSync(c, 0o300)
+      const kc = kid('任务 c', `w.lockTaskDir('t', ${JSON.stringify(c)}, { create: true }); console.log('拿到了')`)
+      await done(kc); chmodSync(c, 0o755)
+      const unlistable = process.getuid?.() === 0 ? [[0, null], true, false] : [[1, null], false, true]
+      eq('任务目录列不出内容时看不出有没有软链：照拿不到锁以 1 结束、不往下走（root 读得出所有目录，照常拿到）',
+        [status(kc), kc.out.includes('拿到了'), kc.err.includes('拿不了任务目录的锁')], unlistable)
+      // 四、经验库目录里有软链：lessons add 要的那把拿到以后看见就抛，按保存失败报，库不动
+      const lib = join(root, 'lib'); mkdirSync(lib); symlinkSync(join(shared, 'creators.json'), join(lib, '护肤.json'))
+      const kd = kid('经验库', `(await import(${JSON.stringify(lessonsMod)})).useLessonsDir(${JSON.stringify(lib)}); try { w.lockLessons('t'); console.log('拿到了') } catch (e) { console.log(e.message) }`)
+      await done(kd)
+      eq('经验库目录里有软链：拿经验库的锁时抛出、点名是哪个软链，不交回写经验库的通行证',
+        [status(kd), kd.out.includes(`${join(lib, '护肤.json')} 是软链`) && kd.out.includes('经验库目录里不收软链')], [[0, null], true])
       criterion('D4.ak')
     }
   })
