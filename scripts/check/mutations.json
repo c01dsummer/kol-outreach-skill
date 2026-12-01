@@ -20616,11 +20616,22 @@
       "replace": "catch { return { file, status: 'absent' } }",
       "by": "selfcheck",
       "kills": [
-        "calibration version 任务目录不存在：以 2 拒绝，stderr 写出 task.json 路径与不存在，不建目录，无异常类名与堆栈",
         "calibration version task.json 不存在：以 2 拒绝，stderr 写出路径与不存在，不建 task.json，无异常类名与堆栈",
         "calibration version task.json 不是合法 JSON：以 2 拒绝，stderr 写出路径与解析问题而不说成不存在，原字节不变",
         "calibration version task.json 根是数组：以 2 拒绝，stderr 写出路径与根不是对象，三种原因的说法互不相同",
         "calibration version task.json 是目录（无法读取）：以 2 拒绝，stderr 写出路径与读取问题而不说成不存在，无异常类名与堆栈，那个目录原样留着"
+      ]
+    },
+    {
+      "id": "M-D20-as",
+      "req": "D20.l",
+      "why": "任务目录不存在时入口拿锁那一步把读不到任务当成没事、以 0 结束，而不是以 2 拒绝并写出 task.json 路径与不存在（ADR-264 起目录不存在由拿锁那一步先接住，走不到读任务的那一句）",
+      "file": "scripts/calibration.ts",
+      "find": "  process.exit(2)\n} })",
+      "replace": "  process.exit(0)\n} })",
+      "by": "selfcheck",
+      "kills": [
+        "calibration version 任务目录不存在：以 2 拒绝，stderr 写出 task.json 路径与不存在，不建目录，无异常类名与堆栈"
       ]
     },
     {
