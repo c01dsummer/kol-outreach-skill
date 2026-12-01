@@ -87,8 +87,7 @@ function take(step: 0 | 1 | 2, dir: string, command: string, env: LockEnv, onErr
  * 终点落在跨任务记忆或经验库的目录里时当场报错：那两把要排在任务目录之后，混进来就可能两个命令各拿一半、互相等下去
  */
 function taskLockSet(dir: string): string[] {
-  const own = realpathSync(dir), want = new Set([own])
-  const shared: Array<[string, string]> = [['跨任务记忆', dirname(writeTarget(memoryFile()))], ['经验库', lessonsDir()]]
+  const own = realpathSync(dir), want = new Set([own]), via = new Map<string, string>()
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
     if (name.startsWith(LOCK_NAME) || !lstatSync(p).isSymbolicLink()) continue
@@ -96,11 +95,20 @@ function taskLockSet(dir: string): string[] {
     if (existsSync(end) && statSync(end).isDirectory()) continue
     let real: string
     try { real = realpathSync(dirname(end)) } catch { continue }
-    for (const [what, d] of shared) {
-      if (real === own || !existsSync(d) || realpathSync(d) !== real) continue
-      throw Object.assign(new Error(`${p} 是软链，指到了${what}所在的目录（${d}）：那把锁要排在任务目录之后，不能跟任务目录一起排。把它换成普通文件再跑`), { code: LINKED_SHARED })
-    }
-    want.add(real)
+    if (!want.has(real)) { want.add(real); via.set(real, p) }
+  }
+  // 没有软链指到别处（只排任务目录自己）时不去碰记忆、经验库的目录：它们读不了也不挡这个命令
+  if (want.size === 1) return [own]
+  // 有软链指到别处时，这一道的几把里不许有记忆、经验库所在的目录（任务目录自己就是它也不行）：
+  // 拿着它排别的任务目录的锁，别的命令拿着那个任务目录又来排记忆，就两边一直等下去
+  for (const [what, d] of [['跨任务记忆', dirname(writeTarget(memoryFile()))], ['经验库', lessonsDir()]] as const) {
+    if (!existsSync(d)) continue
+    const real = realpathSync(d)
+    if (!want.has(real)) continue
+    const link = via.get(real)
+    throw Object.assign(new Error(link !== undefined
+      ? `${link} 是软链，指到了${what}所在的目录（${d}）：那把锁要排在任务目录之后，不能跟任务目录一起排。把它换成普通文件再跑`
+      : `${dir} 就是${what}所在的目录，里面又有软链指到别处：那几把要跟任务目录一起排、${what}那把要排在任务目录之后，两样凑不到一起。把软链换成普通文件，或者把${what}挪到别处再跑`), { code: LINKED_SHARED })
   }
   return [...want].sort()
 }
@@ -128,6 +136,9 @@ function releaseTaskStep(): void {
  */
 export function lockTaskDir(command: string, dir: string, opts: { create: true } | { missing: (e: unknown) => never },
   env: LockEnv = hostLockEnv()): asserts dir is TaskDir {
+  // 已经拿着这个任务目录（collect 续跑时读之前拿过，后面又按目录要一次）：不再看软链、不再排 ——
+  // 再看一遍要是变了就得全放掉重来，读进来的那一份就不是拿着锁读的了
+  if (reached === 0 && existsSync(dir) && heldReal.has(realpathSync(dir))) return
   for (;;) {
     if ('create' in opts) mkdirDurable(dir)
     let want: string[] | undefined

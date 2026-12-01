@@ -28922,8 +28922,8 @@
       "req": "D4.ak",
       "why": "任务目录里的软链指到别处时只排任务目录自己，不排终点所在的目录：两个任务目录经软链写同一个文件时互相不等、后写的盖掉先写的",
       "file": "scripts/lib/write-lease.ts",
-      "find": "    want.add(real)\n",
-      "replace": "    void real\n",
+      "find": "    if (!want.has(real)) { want.add(real); via.set(real, p) }\n",
+      "replace": "    void via\n",
       "by": "test",
       "kills": [
         "任务目录里的文件软链到别处时，连同终点所在的目录一起排：那个目录被别人拿着时排队等、还没拿到；放了才拿到，都不留下锁"
@@ -28958,11 +28958,35 @@
       "req": "D4.ak",
       "why": "软链指进跨任务记忆所在的目录时不拦，跟任务目录一起排：记忆那把被提前拿、先后乱了",
       "file": "scripts/lib/write-lease.ts",
-      "find": "      if (real === own || !existsSync(d) || realpathSync(d) !== real) continue",
-      "replace": "      continue",
+      "find": "    if (!want.has(real)) continue\n    const link",
+      "replace": "    continue\n    const link",
       "by": "test",
       "kills": [
         "任务目录里的软链指进跨任务记忆所在的目录：以 2 结束、在 stderr 说清是哪个软链，不拿锁"
+      ]
+    },
+    {
+      "id": "M-D4-eo",
+      "req": "D4.ak",
+      "why": "任务目录自己就是记忆所在的目录、又有软链指到别处时不拦：拿着记忆那把排别的任务目录，别人拿着那个任务目录又来排记忆，两边一直等",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "    const link = via.get(real)\n",
+      "replace": "    const link = via.get(real)\n    if (link === undefined) continue\n",
+      "by": "test",
+      "kills": [
+        "任务目录自己就是跨任务记忆所在的目录、里面又有软链指到别处：以 2 结束、说清两样凑不到一起，不拿锁"
+      ]
+    },
+    {
+      "id": "M-D4-ep",
+      "req": "D4.ak",
+      "why": "没有软链的任务目录也去解析记忆所在的目录：记忆目录进不去时连不写记忆的命令也拿不到任务目录的锁、报错结束",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "  if (want.size === 1) return [own]\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "没有软链指到别处的任务目录不去碰记忆、经验库的目录：记忆所在的目录进不去时照常拿到任务目录的锁"
       ]
     },
     {

@@ -132,7 +132,7 @@
     {"config":"[\"test\",[\"d4-p3-budget-memory\"]]","launches":2,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"d4-task-lock\"]]","launches":0,"maxPaid":null,"running":24,"stopping":0},
     {"config":"[\"test\",[\"d4-task-lock-entries\"]]","launches":14,"maxPaid":null,"running":7,"stopping":0},
-    {"config":"[\"test\",[\"d4-task-lock-links\"]]","launches":7,"maxPaid":null,"running":4,"stopping":0},
+    {"config":"[\"test\",[\"d4-task-lock-links\"]]","launches":9,"maxPaid":null,"running":6,"stopping":0},
     {"config":"[\"test\",[\"d4-task-lock-memory\"]]","launches":7,"maxPaid":null,"running":5,"stopping":0},
     {"config":"[\"test\",[\"d4-task-lock-new-collect\"]]","launches":6,"maxPaid":null,"running":3,"stopping":0},
     {"config":"[\"test\",[\"d4-task-lock-order\"]]","launches":10,"maxPaid":null,"running":6,"stopping":0},

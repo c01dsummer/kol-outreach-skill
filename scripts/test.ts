@@ -5624,6 +5624,24 @@ ${body}`], { stdio: ['ignore', 'pipe', 'pipe'] }))
       eq('任务目录里的软链指进跨任务记忆所在的目录：以 2 结束、在 stderr 说清是哪个软链，不拿锁',
         [status(m), m.err.includes(`${join(root, 'task-m', 'creators.json')} 是软链，指到了跨任务记忆所在的目录`), existsSync(join(root, 'task-m', LOCK_NAME)), existsSync(join(root, 'mem', LOCK_NAME))],
         [[2, null], true, false, false])
+      // 五、任务目录自己就是记忆所在的目录、里面又有软链指到别处：以 2 结束，不拿锁
+      const own = join(root, 'own-mem'), there = join(root, 'there'); mkdirSync(there); writeFileSync(join(there, 'x.json'), '[]')
+      linked(own, 'x.json', join(there, 'x.json'))
+      const o = track('任务 own-mem', startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+        `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(own, 'creators.json'))})
+w.lockTaskDir('t', ${JSON.stringify(own)}, { create: true }); console.log('拿到了')`], { stdio: ['ignore', 'pipe', 'pipe'] }))
+      await done(o)
+      eq('任务目录自己就是跨任务记忆所在的目录、里面又有软链指到别处：以 2 结束、说清两样凑不到一起，不拿锁',
+        [status(o), o.err.includes(`${own} 就是跨任务记忆所在的目录，里面又有软链指到别处`), existsSync(join(own, LOCK_NAME)), existsSync(join(there, LOCK_NAME))],
+        [[2, null], true, false, false])
+      // 六、没有软链指到别处的任务目录不去碰记忆的目录：记忆所在的目录进不去（权限 000）也照常拿到任务目录的锁
+      const shut = join(root, 'shut'), plain = join(root, 'plain'); mkdirSync(join(shut, 'mem'), { recursive: true }); mkdirSync(plain); chmodSync(shut, 0o000)
+      const q = track('任务 plain', startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+        `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(shut, 'mem', 'creators.json'))})
+w.lockTaskDir('t', ${JSON.stringify(plain)}, { create: true }); console.log('拿到了')`], { stdio: ['ignore', 'pipe', 'pipe'] }))
+      await done(q); chmodSync(shut, 0o755)
+      eq('没有软链指到别处的任务目录不去碰记忆、经验库的目录：记忆所在的目录进不去时照常拿到任务目录的锁',
+        [status(q), q.out.trim()], [[0, null], '拿到了'])
       criterion('D4.ak')
     }
   })
