@@ -28887,8 +28887,8 @@
       "req": "D4.al",
       "why": "render 不拿记忆的锁就写回",
       "file": "scripts/render.ts",
-      "find": "recordRecommendations(lockMemory('render'), creators",
-      "replace": "recordRecommendations({} as never, creators",
+      "find": "options === undefined ? lockMemory('render') : { unavailable",
+      "replace": "options === undefined ? ({} as never) : { unavailable",
       "by": "test",
       "kills": [
         "render 写回记忆前拿记忆目录的锁、lessons add 写之前拿经验库目录的锁：排队时都还在跑；放锁后 render 写回的记忆里还留着排队时别人写进去的人，add 读到被写坏的经验库就不写、以 2 结束；都不留下锁"
@@ -28898,9 +28898,9 @@
       "id": "M-D4-dv",
       "req": "D4.al",
       "why": "lessons add 不拿经验库的锁就写",
-      "file": "scripts/lessons.ts",
-      "find": "addLesson(lockLessons('lessons'), category",
-      "replace": "addLesson({} as never, category",
+      "file": "scripts/lib/lessons.ts",
+      "find": "  lock()\n  const read = readLessons(category)",
+      "replace": "  const read = readLessons(category)",
       "by": "test",
       "kills": [
         "render 写回记忆前拿记忆目录的锁、lessons add 写之前拿经验库目录的锁：排队时都还在跑；放锁后 render 写回的记忆里还留着排队时别人写进去的人，add 读到被写坏的经验库就不写、以 2 结束；都不留下锁"
@@ -28940,6 +28940,42 @@
       "by": "test",
       "kills": [
         "拿着锁时被 Ctrl-C（SIGINT）、SIGTERM、SIGHUP 叫停：先放锁，再照那个信号结束（退出状态和没接锁时一样）"
+      ]
+    },
+    {
+      "id": "M-D4-dz",
+      "req": "D4.al",
+      "why": "记忆的锁拿不到时 render 照样去写记忆",
+      "file": "scripts/lib/memory.ts",
+      "find": "  if ('unavailable' in pass) return { written: false, reason: pass.unavailable }\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "记忆的锁拿不到时 render 照常交付、以 0 结束，meta 写明没写回和原因；经验库的锁拿不到时 add 按保存失败以 6 结束、库没写；草稿不合格的 add 不拿锁、不建经验库目录"
+      ]
+    },
+    {
+      "id": "M-D4-ea",
+      "req": "D4.al",
+      "why": "记忆的锁拿不到时把错往上抛、render 交付不了",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "catch (e) { return { unavailable:",
+      "replace": "catch (e) { if (e) throw e; return { unavailable:",
+      "by": "test",
+      "kills": [
+        "记忆的锁拿不到时 render 照常交付、以 0 结束，meta 写明没写回和原因；经验库的锁拿不到时 add 按保存失败以 6 结束、库没写；草稿不合格的 add 不拿锁、不建经验库目录"
+      ]
+    },
+    {
+      "id": "M-D4-eb",
+      "req": "D4.an",
+      "why": "排队等的时候还接着信号，叫不停",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "  listen(false)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "排着队时被 Ctrl-C（SIGINT）、SIGTERM 叫停：当场照那个信号结束，不等轮到；拿着锁的那个不受影响"
       ]
     },
     {

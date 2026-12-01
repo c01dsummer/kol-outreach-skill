@@ -210,10 +210,10 @@ import { enrichmentSchemaProblems } from './lib/enrichment-check.js'
 import { loadRawCreators, loadReviewCreatorInputs, loadTask, persistListAndStatus, saveCostCheckpoint, saveRawCreators, saveTask } from './lib/task.js'
 import { isAbsence, mkdirDurable, writeFileAtomic } from './lib/atomic.js'
 import { LOCK_FORMAT, LOCK_NAME, TAKEOVER_NAME, TICKET_PREFIX, Watch, acquireLock, holdLock, parseHolder, takeOver, threadBeater, type LockEnv } from './lib/task-lock.js'
-import { lockTaskDir, type LessonsPass, type MemoryPass, type TaskDir } from './lib/write-lease.js'
-/** 测试直接调读写任务目录、记忆、经验库的函数时不拿锁（临时目录只给这一个测试用），通行证在这里现做；入口只能经 write-lease 拿（ADR-264） */
+import { lockTaskDir, type MemoryPass, type TaskDir } from './lib/write-lease.js'
+/** 测试直接调读写任务目录、记忆、经验库的函数时不拿锁（临时目录只给这一个测试用），通行证在这里现做（经验库只经 lessons 入口测，不用）；入口只能经 write-lease 拿（ADR-264） */
 const leased = (d: string): TaskDir => d as TaskDir
-const MEMORY_PASS = {} as MemoryPass, LESSONS_PASS = {} as LessonsPass
+const MEMORY_PASS = {} as MemoryPass
 
 let fail = 0
 let cur = ''
@@ -5375,10 +5375,10 @@ h.release()`
         cases.map(([name]) => [name, [2, null], false, false]))
       eq('排队的时候七个命令都还在跑', waiting, cases.map(([name]) => [name, [null, null]]))
       // 新建任务的 collect：先建目录、拿锁，再看 task.json 在不在。目录名由产品名与此刻（UTC，到分钟）拼成：
-      // 离下一分钟不到 20 秒就等到下一分钟再起，让测试先建、先拿锁的那个目录正是 collect 要用的
+      // 离下一分钟不到 30 秒就等到下一分钟再起，让测试先建、先拿锁的那个目录正是 collect 要用的
       const fresh = join(root, 'collect-new'); mkdirSync(fresh)
       writeFileSync(join(fresh, 'cfg.json'), JSON.stringify({ product: 'P', tasks: [{ keyword: 'k', dimension: 'scene', platform: 'tiktok' }] }))
-      if (new Date().getUTCSeconds() >= 40) await new Promise(r => setTimeout(r, (61 - new Date().getUTCSeconds()) * 1000))
+      if (new Date().getUTCSeconds() >= 30) await new Promise(r => setTimeout(r, (61 - new Date().getUTCSeconds()) * 1000))
       const newDir = join(fresh, 'output', `P-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)}`), newGo = join(root, 'collect-new-go')
       mkdirSync(newDir, { recursive: true })
       const newHold = holder(newDir, newGo)
@@ -5422,6 +5422,23 @@ h.release()`
           existsSync(join(memDir, LOCK_NAME)), existsSync(join(lessonsDir, LOCK_NAME)), existsSync(join(task, LOCK_NAME))],
         [[[null, null], [null, null]], [0, null], '排队时别人写进去的', [2, null], true, '{', false, false, false])
       criterion('D4.al')
+      // 记忆、经验库的锁拿不到（这里让锁文件名被一个目录占着，读它就出错）：render 照常交付、只说没写回（D4.n），
+      // lessons add 按保存失败以 6 结束；草稿不合格的 add 不拿锁，也不为它建经验库目录
+      const broken = join(root, 'broken'), bTask = join(broken, 'task')
+      mkdirSync(bTask, { recursive: true }); mkdirSync(join(broken, 'memory', LOCK_NAME), { recursive: true }); mkdirSync(join(broken, 'memory', 'lessons', LOCK_NAME), { recursive: true })
+      for (const f of ['task.json', 'creators.json', 'creators.raw.json']) writeFileSync(join(bTask, f), rf(join(task, f), 'utf8'))
+      const bRender = entry('render（记忆锁拿不到）', 'render.ts', broken, ['--dir', 'task'])
+      const bAdd = entry('lessons add（经验库锁拿不到）', 'lessons.ts', broken, ['add', '--category', '护肤', '--entry', draft, '--confirmed-by-user'])
+      const plain = join(root, 'plain'); mkdirSync(plain)
+      const badDraft = join(root, 'bad-draft.json'); writeFileSync(badDraft, '{}')
+      const rejected = entry('lessons add（草稿不合格）', 'lessons.ts', plain, ['add', '--category', '护肤', '--entry', badDraft, '--confirmed-by-user'])
+      for (const k of [bRender, bAdd, rejected]) await done(k)
+      const bMeta = existsSync(join(bTask, 'meta.json')) ? JSON.parse(rf(join(bTask, 'meta.json'), 'utf8')) : {}
+      eq('记忆的锁拿不到时 render 照常交付、以 0 结束，meta 写明没写回和原因；经验库的锁拿不到时 add 按保存失败以 6 结束、库没写；草稿不合格的 add 不拿锁、不建经验库目录',
+        [status(bRender), bMeta.memory_written, String(bMeta.memory_write_error).startsWith('拿不了跨任务记忆的锁'), existsSync(join(broken, 'memory', 'creators.json')),
+          status(bAdd), existsSync(join(broken, 'memory', 'lessons', '护肤.json')), status(rejected), existsSync(join(plain, 'memory'))],
+        [[0, null], false, true, false, [6, null], false, [2, null], false])
+      criterion('D4.al')
 
       // 三、拿锁的先后固定（任务目录 → 记忆 → 经验库）：倒过来拿当场报错；Ctrl-C、SIGTERM 叫停时先放锁，再照那个信号结束
       const lease = pathToFileURL(resolve('scripts/lib/write-lease.ts')).href, memMod = pathToFileURL(resolve('scripts/lib/memory.ts')).href
@@ -5445,6 +5462,26 @@ w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}); consol
         k.child.kill(sig); await done(k)
         stopped.push([sig, had, status(k), existsSync(join(d, LOCK_NAME))])
       }
+      // 排着队时被叫停：等是原地停着、接收函数轮不到跑，所以等的那一段不接，照默认当场结束；拿着锁的那个不受影响
+      const qDir = join(root, 'sig-queued'), qGo = join(root, 'sig-queued-go'); mkdirSync(qDir)
+      const qHold = holder(qDir, qGo)
+      await waitFor(() => qHold.out.includes('held'), '等排队那组的锁被拿着', [qHold])
+      // 第三个先拿了自己的任务目录、再排记忆的队（记忆文件放进被拿着的那个目录）：已经拿着一把时排下一把，同样一叫就停
+      const ownDir = join(root, 'sig-queued-own'); mkdirSync(ownDir)
+      const queuedKids = ([['SIGINT', `w.lockTaskDir('t', ${JSON.stringify(qDir)})`], ['SIGTERM', `w.lockTaskDir('t', ${JSON.stringify(qDir)})`],
+        ['SIGTERM', `(await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(qDir, 'creators.json'))}); w.lockTaskDir('t', ${JSON.stringify(ownDir)}); w.lockMemory('t')`]] as const)
+        .map(([sig, take], i) => ({ sig, k: track(`排队时收 ${sig} 的第 ${i + 1} 个`, startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+          `const w = await import(${JSON.stringify(lease)}); ${take}; console.log('拿到了')`], { stdio: ['ignore', 'pipe', 'pipe'] })) }))
+      for (const { k } of queuedKids) await waitFor(() => k.err.includes('正被另一个命令用着：holder'), `等 ${k.name} 排上队`, [k, qHold])
+      for (const { sig, k } of queuedKids) k.child.kill(sig)
+      // 信号被吞了的那个会一直排下去：最多等 10 秒就记下当时的样子、再放锁，不卡住整组
+      for (const until = Date.now() + 10000; Date.now() < until && !queuedKids.every(({ k }) => ended(k));) await new Promise(r => setTimeout(r, 10))
+      const qResult = queuedKids.map(({ sig, k }) => [sig, status(k), k.out.includes('拿到了')])
+      const holderStill = rf(join(qDir, LOCK_NAME), 'utf8').includes('"command":"holder"') && status(qHold)[0] === null
+      writeFileSync(qGo, ''); await done(qHold)
+      for (const { k } of queuedKids) await done(k)
+      eq('排着队时被 Ctrl-C（SIGINT）、SIGTERM 叫停：当场照那个信号结束，不等轮到；拿着锁的那个不受影响',
+        [qResult, holderStill], [[['SIGINT', [null, 'SIGINT'], false], ['SIGTERM', [null, 'SIGTERM'], false], ['SIGTERM', [null, 'SIGTERM'], false]], true])
       eq('拿着锁时被 Ctrl-C（SIGINT）、SIGTERM、SIGHUP 叫停：先放锁，再照那个信号结束（退出状态和没接锁时一样）',
         stopped, [['SIGINT', true, [null, 'SIGINT'], false], ['SIGTERM', true, [null, 'SIGTERM'], false], ['SIGHUP', true, [null, 'SIGHUP'], false]])
       criterion('D4.an')

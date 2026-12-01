@@ -79,8 +79,8 @@ function run(): number {
     try { draft = JSON.parse(readFileSync(entryFile, 'utf8')) }
     catch (e) { console.error(`${entryFile} 读不成草稿：${e instanceof Error ? e.message : String(e)}；没有写入。`); return EXIT.input }
     try {
-      // 写之前拿经验库的锁：别的命令正往库里加就排队等它加完，不互相盖掉（ADR-264）
-      const r = addLesson(lockLessons('lessons'), category as string, draft, new Date().toISOString())
+      // 草稿校验过了、真要读库写库的那一刻才拿经验库的锁：别的命令正往库里加就排队等它加完，不互相盖掉（ADR-264）
+      const r = addLesson(() => lockLessons('lessons'), category as string, draft, new Date().toISOString())
       console.log(JSON.stringify(r))
       return EXIT.done
     } catch (e) {

@@ -299,14 +299,17 @@ export const hostLockEnv = (timing: LockTiming = HOST_TIMING): LockEnv => {
  * 接手了陈旧锁，在 stderr 说一句接手的是谁留下的。`dir` 要已经存在。文件错误（目录写不进去、所在的盘不支持硬链接）说成人话、
  * 以 `EXIT.runtime` 结束 —— 那时还没读写任何东西。被 SIGKILL 杀掉时放不了锁，留下的锁一分钟没心跳就由下一个接手。
  */
-export function holdLock(dir: string, what: string, command: string, env: LockEnv = hostLockEnv()): () => void {
+export function holdLock(dir: string, what: string, command: string, env: LockEnv = hostLockEnv(), onError: 'exit' | 'throw' = 'exit'): () => void {
   let h: Held
   try { h = acquireLock(dir, command, env) }
   catch (e) {
     const code = (e as NodeJS.ErrnoException).code
     const hint = code === 'EPERM' || code === 'ENOTSUP' || code === 'EOPNOTSUPP'
-      ? '这个目录所在的盘可能不支持硬链接（有些 U 盘、网络盘）；锁要靠硬链接一步建成。' : '没有读写任何文件。'
-    env.say(`✗ 拿不了${what}的锁（${join(dir, LOCK_NAME)}）：${e instanceof Error ? e.message : String(e)}\n  ${hint}`)
+      ? '可能是没有写这个目录的权限，也可能是它所在的盘不支持硬链接（有些 U 盘、网络盘）；锁要靠硬链接一步建成。' : '没有读写任何文件。'
+    const line = `拿不了${what}的锁（${join(dir, LOCK_NAME)}）：${e instanceof Error ? e.message : String(e)}`
+    // 记忆、经验库那两把拿不到时由调用方按「没写回」「保存失败」那条路报，不在这里结束进程
+    if (onError === 'throw') throw Object.assign(new Error(`${line}；${hint}`), { code })
+    env.say(`✗ ${line}\n  ${hint}`)
     process.exit(EXIT.runtime)
   }
   if (h.tookOver !== undefined) env.say(`ℹ ${what}留着一把${spell(env.timing.staleMs)}没有心跳的锁（${describe(h.tookOver)}），当它已经不在，这次接手了。`)

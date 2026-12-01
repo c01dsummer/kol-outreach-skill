@@ -490,6 +490,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 「这个任务问过第一页了」这条记录，只在响应真的到手之后写 | `scripts/collect.ts` | 预算恰好在这个词上用尽时，断点里写着它问过、而它一条数据都没拿到：续跑不会再碰它，它的第一页就永远丢了，中止时那句话还把它从「还没问到的」里少报一个 | M-F9-b |
 | 保存任务预留 → 发请求；保存真实终态 → 读正文或重试 | `scripts/lib/budget.ts`、`scripts/providers/tikhub.ts` | 请求先发会留下费用丢失窗口；保存失败后继续读正文或请求，会把本地错误当成供应商重试条件 | M-D14-a M-D14-b M-D14-c M-D14-d M-D14-e M-P3-c M-D13-m |
 | 恢复未结项先拒绝付费与改额；保存失败先锁定本运行 | `scripts/lib/budget.ts`、`scripts/collect.ts`、`scripts/enrich.ts` | 丢掉未结项会重新释放可花额度；费用失败若进入常规收尾，会被成功输出或后续记忆错误盖掉 | M-D14-f M-D14-h M-D14-i M-D14-j M-D6-m M-D13-p M-D6-bw |
+| collect 新建：先建任务目录、拿它的锁 → 目录里已有 task.json 就拒绝、不重新开账 → 才读评审输入、开账、预留或请求 | `scripts/collect.ts`、`scripts/lib/write-lease.ts` | 存在检查被拿掉，新配置盖掉已有任务，已花费用与未结项一起归零；先看再拿锁，同一分钟里同一产品起两次时，两个都看到「不存在」、后写的盖掉先写的 | 存在检查被拿掉：M-D13-d；新建不拿锁就看：M-D4-dn |
 | 费用检查点保留盘上业务状态；完成页或账号后再保存业务结果 | `scripts/lib/task.ts`、`scripts/collect.ts`、`scripts/enrich.ts` | 提前保存去重声明会替尚未写入的名单背书；只保存费用会丢掉已完成页与账号的业务进度 | M-D14-g M-P3-f M-D6-o |
 | 作者累加器落盘 → 才推进同一页的分页进度 | `scripts/collect.ts`（`persist()`） | 反过来的话，两次写之间被打断或累加器写失败时，盘上的分页进度已经前进而这一页的作者没存下：TikTok 续跑跳过这一页，IG 丢掉这一页、续跑也不再为这个任务请求（令牌不跨运行，D6.v）（D6.t，ADR-113） | M-D6-ac |
 | 硬来收尾：**收掉各 worker 底下的验证者那一组 → 才删隔离目录** | `scripts/check/jobs-rule.ts` | 反过来的话，刀落下之前那几组还能往一棵正在被删的树里写，盘上重新长出半成品，而「收干净了」那句已经说出口 —— 静默；丢掉按组那一半就回到「硬杀必漏一批跑着被改过源码的进程」 | M-H40-g M-H40-h M-H40-e |

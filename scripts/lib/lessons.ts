@@ -182,7 +182,7 @@ export class LessonRejected extends Error {}
  * 规则版本与写入时刻由这里填，草稿里带了就拒 —— 不许起草的一方替这条经验报版本（D31.e）。
  * 五项不齐不写（D31.d）；原文件读不出来不写，也不新建一份去盖它（D31.u）。
  */
-export function addLesson(_pass: LessonsPass, category: string, draft: unknown, now: string): { file: string; count: number } {
+export function addLesson(lock: () => LessonsPass, category: string, draft: unknown, now: string): { file: string; count: number } {
   const badName = categoryProblem(category)
   if (badName) throw new LessonRejected(`品类名 ${badName}（这里是 ${JSON.stringify(category)}）`)
   if (isObject(draft) && (Object.hasOwn(draft, 'rule_version') || Object.hasOwn(draft, 'added_at'))) {
@@ -192,6 +192,8 @@ export function addLesson(_pass: LessonsPass, category: string, draft: unknown, 
   const bad = lessonProblems(entry)
   if (bad.length) throw new LessonRejected(`这条经验不收：${bad.join('；')}`)
   const file = lessonsFile(category)
+  // 读库之前拿锁（ADR-264）：拿不到照原样抛，入口按保存失败报
+  lock()
   const read = readLessons(category)
   if (read.status === 'unreadable') throw new LessonRejected(`${file} 读不出来，没有写入（不新建一份去盖它）：${read.detail}`)
   const lessons = read.status === 'ok' ? [...read.lessons, entry as Lesson] : [entry as Lesson]

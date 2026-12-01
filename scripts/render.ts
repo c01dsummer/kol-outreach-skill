@@ -186,8 +186,10 @@ const audienceGeo = creators.filter(c => c.audience_geo !== undefined).length
 // 读不读得出以上面那一次为准：这里只把它原样交下去，写不写由 recordRecommendations 判（D4.t）。
 // 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
 const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
-// 写回之前拿记忆的锁（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就排队等
-const writeBack = recordRecommendations(lockMemory('render'), creators, state.product, taskId(dir), options)
+// 写回之前拿记忆的锁（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就排队等。
+// 首次就读不出来时不写回，也就不拿锁、不建目录；拿不到锁只算「没写回」，原因照样带进交付物（D4.n）
+const memoryPass = options === undefined ? lockMemory('render') : { unavailable: options.prior_unreadable }
+const writeBack = recordRecommendations(memoryPass, creators, state.product, taskId(dir), options)
 if (!writeBack.written) {
   // 原因有两类：读不出来（去修 JSON）和写不进去（去看权限/磁盘）。
   // **不要替用户断定是哪一类** —— 让他拿着真实原因去修对的地方（ADR-20）。

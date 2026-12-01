@@ -36,32 +36,44 @@ const releases: Array<() => void> = []
 /** 已经拿到第几道：任务目录 0、记忆 1、经验库 2。后拿的不许排在先拿的前面 */
 let reached = -1
 let reachedDir = ''
-let signalsHooked = false
-/** 被 Ctrl-C、SIGTERM、SIGHUP 叫停：先放锁，再拿掉自己的接收、照原来的信号结束（退出状态和没接锁时一样） */
-function hookSignals(): void {
-  if (signalsHooked) return
-  signalsHooked = true
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-    const on = () => {
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+const listening = new Map<NodeJS.Signals, () => void>()
+/**
+ * 拿着锁时被 Ctrl-C、SIGTERM、SIGHUP 叫停：先放锁，再拿掉自己的接收、照原来的信号结束（退出状态和没接锁时一样）。
+ * 排队等的时候不接：等是原地停着（`Atomics.wait`），接了也轮不到它跑，信号就被吞了、命令叫不停。
+ * 所以等的那一段把接收拿掉，信号照默认当场结束进程；它的排队条与已经拿着的锁不再有心跳，一分钟后不再挡人（D4.aj、D4.ag）
+ */
+function listen(on: boolean): void {
+  for (const sig of SIGNALS) {
+    const had = listening.get(sig)
+    if (had !== undefined) { process.removeListener(sig, had); listening.delete(sig) }
+    if (!on) continue
+    const handler = () => {
       while (releases.length) releases.pop()!()
-      process.removeListener(sig, on)
+      process.removeListener(sig, handler); listening.delete(sig)
       process.kill(process.pid, sig)
     }
-    process.on(sig, on)
+    listening.set(sig, handler)
+    process.on(sig, handler)
   }
 }
 
 const ORDER = ['任务目录', '跨任务记忆', '经验库'] as const
-/** 按先后拿一把：顺序不对（先拿了记忆又来拿任务目录）当场报错 —— 那样两个命令可能各拿一半、互相等下去 */
-function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, env: LockEnv): void {
+/**
+ * 按先后拿一把：顺序不对（先拿了记忆又来拿任务目录）当场报错 —— 那样两个命令可能各拿一半、互相等下去。
+ * `onError` 为 throw 时，建目录、拿锁出的错抛给调用方，不结束进程
+ */
+function take(step: 0 | 1 | 2, dir: string, create: boolean, command: string, env: LockEnv, onError: 'exit' | 'throw' = 'exit'): void {
   // 同一把再要一次（collect 续跑时读之前拿过，后面又按目录拿）：已经拿着，不再排队
   if (step === reached && dir === reachedDir) return
   if (step <= reached) throw new Error(`拿锁的先后不对：已经拿了${ORDER[reached]}的锁，又来拿${ORDER[step]}的（先后固定是 ${ORDER.join(' → ')}）`)
-  reached = step; reachedDir = dir
-  hookSignals()
   if (create) mkdirDurable(dir)
+  // 目录不在、又不新建：不拿锁，也不算拿过 —— 后面有人建了它再来拿，照样排队
   if (!existsSync(dir)) return
-  releases.push(holdLock(dir, ORDER[step], command, env))
+  listen(false)
+  try { releases.push(holdLock(dir, ORDER[step], command, env, onError)) }
+  finally { listen(releases.length > 0) }
+  reached = step; reachedDir = dir
 }
 
 /**
@@ -75,14 +87,21 @@ export function lockTaskDir(command: string, dir: string, opts: { create?: boole
   take(0, dir, opts.create === true, command, env)
 }
 
-/** 拿跨任务记忆（`memory/creators.json` 所在目录）的锁，交回写记忆要的通行证；要在任务目录之后拿 */
-export function lockMemory(command: string, env: LockEnv = hostLockEnv()): MemoryPass {
-  take(1, dirname(writeTarget(memoryFile())), true, command, env)
+/**
+ * 拿跨任务记忆（`memory/creators.json` 所在目录）的锁，交回写记忆要的通行证；要在任务目录之后拿。
+ * 拿不到（目录建不出来、写不进去、盘不支持硬链接）不结束进程，交回原因：写回记忆失败只算「没写回」，交付照常（D4.n）
+ */
+export function lockMemory(command: string, env: LockEnv = hostLockEnv()): MemoryPass | { unavailable: string } {
+  try { take(1, dirname(writeTarget(memoryFile())), true, command, env, 'throw') }
+  catch (e) { return { unavailable: e instanceof Error ? e.message : String(e) } }
   return {} as MemoryPass
 }
 
-/** 拿经验库目录的锁，交回写经验库要的通行证；要在任务目录、记忆之后拿 */
+/**
+ * 拿经验库目录的锁，交回写经验库要的通行证；要在任务目录、记忆之后拿。拿不到照原样抛：
+ * `lessons add` 在草稿校验过了、真要写的那一刻才调它，抛出的按保存失败报
+ */
 export function lockLessons(command: string, env: LockEnv = hostLockEnv()): LessonsPass {
-  take(2, lessonsDir(), true, command, env)
+  take(2, lessonsDir(), true, command, env, 'throw')
   return {} as LessonsPass
 }

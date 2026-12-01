@@ -473,10 +473,12 @@ export type WriteBackResult =
  * 带进来的是空白也算首次读不出。不带时照旧这一次自己读、自己报。
  */
 export function recordRecommendations(
-  _pass: MemoryPass, creators: Creator[], product: string, task?: string,
+  pass: MemoryPass | { unavailable: string }, creators: Creator[], product: string, task?: string,
   opts?: { prior_unreadable: string },
 ): WriteBackResult {
   if (opts?.prior_unreadable !== undefined) return { written: false, reason: opts.prior_unreadable }
+  // 记忆的锁没拿到（目录建不出来、写不进去）：同样只是「没写回」，交付照常（D4.n，ADR-264）
+  if ('unavailable' in pass) return { written: false, reason: pass.unavailable }
   // **写入侧不许写出读取侧会拒绝的东西。** 任务配置里的 product 是空白时，
   // 这里会存下一条 product 为空的推荐记录，而下一次读盘 shapeProblem 正是
   // 按「product 必须是非空字符串」判它损坏 —— 一次写回就把一份好好的记忆
