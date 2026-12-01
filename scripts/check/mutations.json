@@ -25861,7 +25861,7 @@
       "req": "harness",
       "why": "入口起 Worker 线程不拦：不带预加载的线程里发的请求、吞掉的连接失败观察器都看不到，主线程照常收尾就成了零请求通过",
       "file": "scripts/check/observer-preload.ts",
-      "find": "if (!loaderThread(file, options)) refuse('Worker 线程')()",
+      "find": "if (!loaderThread(file, options) && !beatThread(file, options)) refuse('Worker 线程')()",
       "replace": "if (false) refuse('Worker 线程')()",
       "by": "test",
       "kills": ["观察器线程：入口起不带预加载的 Worker、线程里直连吞掉失败，观察器在构造时记故障、叫停入口"]
@@ -27107,8 +27107,8 @@
       "req": "harness",
       "why": "collect 先读命令行参数与配置、再写就绪记录：参数或配置不对就退出的那一跑没有 ready 记录",
       "file": "scripts/collect.ts",
-      "find": "obsReady('collect')\nconst saveFault = loadSaveFault('collect')\n\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\n",
-      "replace": "\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\nobsReady('collect')\nconst saveFault = loadSaveFault('collect')\n",
+      "find": "obsReady('collect')\nconst saveFault = loadSaveFault('collect')\n\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）\n    lockTaskDir('collect', resume)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\n",
+      "replace": "\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）\n    lockTaskDir('collect', resume)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\nobsReady('collect')\nconst saveFault = loadSaveFault('collect')\n",
       "by": "selfcheck",
       "kills": [
         "collect 读不到输入也先写恰好一条 ready 记录：entry 是 collect、contract 是 kol-test-observer/v1",
@@ -28640,7 +28640,7 @@
       "id": "M-D4-cs",
       "req": "D4.af",
       "why": "心跳线程不刷新修改时间：拿着锁的命令过了陈旧线就被别人接手",
-      "file": "scripts/lib/task-lock.ts",
+      "file": "scripts/lib/lock-beat-source.ts",
       "find": "try { const t = new Date(); fs.utimesSync(file, t, t) } catch {}",
       "replace": "",
       "by": "test",
@@ -28674,7 +28674,7 @@
       "find": "if (h.tookOver !== undefined) env.say(",
       "replace": "if (false) env.say(",
       "by": "test",
-      "kills": ["入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；目录不存在时不拿锁、照常往下走"]
+      "kills": ["入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；交回的放锁只删自己那一把；任务目录不存在、又不新建时不拿锁、不建目录"]
     },
     {
       "id": "M-D4-cw",
@@ -28690,7 +28690,7 @@
       "id": "M-D4-cx",
       "req": "D4.af",
       "why": "排队条被人当成死的删了，主人的心跳线程不补回去：它的位置没了",
-      "file": "scripts/lib/task-lock.ts",
+      "file": "scripts/lib/lock-beat-source.ts",
       "find": "try { fs.writeFileSync(file, w.text, { flag: 'wx' }) } catch {}",
       "replace": "",
       "by": "test",
@@ -28700,7 +28700,7 @@
       "id": "M-D4-cy",
       "req": "D4.ae",
       "why": "心跳线程看不到主线对排队条记下的「不跳了」：撤掉的排队条又被补回来、挡住后面的人（只改排队条这一路：锁那一路也改的话，放掉的锁被当成被人接手、整个测试进程被结束，判成跑不起来而不是被抓到）",
-      "file": "scripts/lib/task-lock.ts",
+      "file": "scripts/lib/lock-beat-source.ts",
       "find": "const dropped = w => Atomics.load(w.off, 0) === 1",
       "replace": "const dropped = w => w.kind === 'lock' && Atomics.load(w.off, 0) === 1",
       "by": "test",
@@ -28750,7 +28750,7 @@
       "id": "M-D4-dc",
       "req": "D4.ah",
       "why": "锁被接手了，原来拿锁的那个继续时不停下：两个命令同时写",
-      "file": "scripts/lib/task-lock.ts",
+      "file": "scripts/lib/lock-beat-source.ts",
       "find": "if (w.kind === 'lock') { try { fs.writeSync(2, w.lost) } catch {} process.kill(process.pid, 'SIGKILL') }",
       "replace": "",
       "by": "test",
@@ -28785,6 +28785,162 @@
       "replace": "if (mine.get(file) === text) mine.delete(file);",
       "by": "test",
       "kills": ["放锁只放自己那一把：放掉后锁文件不在、心跳停下；同一进程同一时刻先后拿两次，旧的那次再放一遍不删新拿的锁、也不停新拿那把的心跳"]
+    },
+    {
+      "id": "M-D4-dm",
+      "req": "D4.ak",
+      "why": "collect 续跑先读任务、不拿锁",
+      "file": "scripts/collect.ts",
+      "find": "    lockTaskDir('collect', resume)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dn",
+      "req": "D4.ak",
+      "why": "新建任务的 collect 不拿锁就看 task.json 在不在",
+      "file": "scripts/collect.ts",
+      "find": "lockTaskDir('collect', given, { create: !resume })",
+      "replace": "if (resume) lockTaskDir('collect', given, { create: !resume })",
+      "by": "test",
+      "kills": [
+        "新建任务的 collect 先建目录、拿锁，再看 task.json 在不在：同一分钟里同一个产品的目录被别人拿着时排队等；等的时候那边建好了任务，就照「已存在，请用 --resume」拒绝，不盖掉它"
+      ]
+    },
+    {
+      "id": "M-D4-do",
+      "req": "D4.ak",
+      "why": "enrich 不拿锁就读任务",
+      "file": "scripts/enrich.ts",
+      "find": "lockTaskDir('enrich', dir)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dp",
+      "req": "D4.ak",
+      "why": "render 不拿锁就读任务",
+      "file": "scripts/render.ts",
+      "find": "lockTaskDir('render', dir)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dq",
+      "req": "D4.ak",
+      "why": "sender 不拿锁就读任务",
+      "file": "scripts/sender.ts",
+      "find": "lockTaskDir('sender', taskDir)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dr",
+      "req": "D4.ak",
+      "why": "calibration 不拿锁就读任务",
+      "file": "scripts/calibration.ts",
+      "find": "lockTaskDir('calibration', taskDir)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-ds",
+      "req": "D4.ak",
+      "why": "feedback-template 不拿锁就读任务",
+      "file": "scripts/feedback-template.ts",
+      "find": "lockTaskDir('feedback-template', taskDir)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dt",
+      "req": "D4.ak",
+      "why": "lessons read 不拿锁就读任务",
+      "file": "scripts/lessons.ts",
+      "find": "  lockTaskDir('lessons', dir)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-du",
+      "req": "D4.al",
+      "why": "render 不拿记忆的锁就写回",
+      "file": "scripts/render.ts",
+      "find": "recordRecommendations(lockMemory('render'), creators",
+      "replace": "recordRecommendations({} as never, creators",
+      "by": "test",
+      "kills": [
+        "render 写回记忆前拿记忆目录的锁、lessons add 写之前拿经验库目录的锁：排队时都还在跑；放锁后 render 写回的记忆里还留着排队时别人写进去的人，add 读到被写坏的经验库就不写、以 2 结束；都不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dv",
+      "req": "D4.al",
+      "why": "lessons add 不拿经验库的锁就写",
+      "file": "scripts/lessons.ts",
+      "find": "addLesson(lockLessons('lessons'), category",
+      "replace": "addLesson({} as never, category",
+      "by": "test",
+      "kills": [
+        "render 写回记忆前拿记忆目录的锁、lessons add 写之前拿经验库目录的锁：排队时都还在跑；放锁后 render 写回的记忆里还留着排队时别人写进去的人，add 读到被写坏的经验库就不写、以 2 结束；都不留下锁"
+      ]
+    },
+    {
+      "id": "M-D4-dw",
+      "req": "D4.am",
+      "why": "倒过来拿锁不报错，照样去排队",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "  if (step <= reached) throw",
+      "replace": "  if (false) throw",
+      "by": "test",
+      "kills": [
+        "同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队"
+      ]
+    },
+    {
+      "id": "M-D4-dx",
+      "req": "D4.am",
+      "why": "同一把再要一次当成先后不对",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "  if (step === reached && dir === reachedDir) return\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队"
+      ]
+    },
+    {
+      "id": "M-D4-dy",
+      "req": "D4.an",
+      "why": "被信号叫停时不放锁",
+      "file": "scripts/lib/write-lease.ts",
+      "find": "      while (releases.length) releases.pop()!()\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "拿着锁时被 Ctrl-C（SIGINT）、SIGTERM、SIGHUP 叫停：先放锁，再照那个信号结束（退出状态和没接锁时一样）"
+      ]
     },
     {
       "id": "M-P1-aj",

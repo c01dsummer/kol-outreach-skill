@@ -6,6 +6,7 @@ import { readCostDocument, stringifyCostJson } from './cost-json.js'
 import type { CostSnapshot } from './cost-ledger.js'
 import { ReviewInputError } from './review.js'
 import { enrichmentSchemaProblems } from './enrichment-check.js'
+import type { TaskDir } from './write-lease.js'
 
 /**
  * D29.a：新任务的目录由产品名拼成、建在 `output/` 底下（下面的 `taskDir`）。这三种字符拼不成一层目录名：
@@ -39,25 +40,25 @@ export function taskDir(product: string, timestamp?: string): string {
  */
 export const taskFile = (dir: string): string => join(dir, 'task.json')
 
-export function loadTask(dir: string): TaskState {
+export function loadTask(dir: TaskDir): TaskState {
   return readCostDocument<TaskState>(readFileSync(taskFile(dir), 'utf8'))
 }
 
-export function saveTask(dir: string, state: TaskState): void {
+export function saveTask(dir: TaskDir, state: TaskState): void {
   mkdirDurable(dir)
   state.updated_at = new Date().toISOString()
   writeFileAtomic(taskFile(dir), stringifyCostJson(state))
 }
 
 /** D14.g：只更新既有任务的费用，业务进度与根预算沿用盘上原值。 */
-export function saveCostCheckpoint(dir: string, snapshot: CostSnapshot): void {
+export function saveCostCheckpoint(dir: TaskDir, snapshot: CostSnapshot): void {
   const stored = loadTask(dir)
   stored.cost_ledger = snapshot.cost_ledger
   stored.requests = snapshot.requests
   saveTask(dir, stored)
 }
 
-export function loadCreators(dir: string): Creator[] {
+export function loadCreators(dir: TaskDir): Creator[] {
   const p = join(dir, 'creators.json')
   return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : []
 }
@@ -135,7 +136,7 @@ function recordShapeProblems(file: string, index: number, creator: unknown): str
 }
 
 /** D21/D23：只读原名单与累加器；只有确认路径缺席才采用旧名单 clone。 */
-export function loadReviewCreatorInputs(dir: string): {
+export function loadReviewCreatorInputs(dir: TaskDir): {
   previous: Creator[]; raw: Creator[]; rawPresent: boolean
 } {
   // 两个文件各自读完再一起报，用户改一次就能把两处都改对
@@ -150,7 +151,7 @@ export function loadReviewCreatorInputs(dir: string): {
   return { previous, raw: raw ?? structuredClone(previous), rawPresent: raw !== undefined }
 }
 
-export function saveCreators(dir: string, creators: Creator[]): void {
+export function saveCreators(dir: TaskDir, creators: Creator[]): void {
   mkdirDurable(dir)
   writeFileAtomic(join(dir, 'creators.json'), JSON.stringify(creators, null, 2))
 }
@@ -179,7 +180,7 @@ export function saveCreators(dir: string, creators: Creator[]): void {
  * 传一个只填了几个字段的对象，盘上其余字段（费用账、进度、配置）就没了。
  */
 export function persistListAndStatus(
-  dir: string, state: TaskState, creators: Creator[], status: MemoryStatus,
+  dir: TaskDir, state: TaskState, creators: Creator[], status: MemoryStatus,
 ): void {
   // 一、撤掉旧断言。此后到第三步之间，盘上的状态都不替任何一份名单打包票
   state.memory_status = 'unknown'
@@ -207,14 +208,14 @@ const RAW = 'creators.raw.json'
  * 「本产品已推荐过」，creators.json 被清成空数组 —— 已经付费采集的数据
  * 不可恢复地消失。累加器只增不减，过滤只作用于交付物。
  */
-export function loadRawCreators(dir: string): Creator[] {
+export function loadRawCreators(dir: TaskDir): Creator[] {
   const raw = join(dir, RAW)
   if (existsSync(raw)) return JSON.parse(readFileSync(raw, 'utf8'))
   // 兼容分文件之前产生的任务目录
   return loadCreators(dir)
 }
 
-export function saveRawCreators(dir: string, creators: Creator[]): void {
+export function saveRawCreators(dir: TaskDir, creators: Creator[]): void {
   mkdirDurable(dir)
   writeFileAtomic(join(dir, RAW), JSON.stringify(creators, null, 2))
 }
@@ -227,7 +228,7 @@ const ENRICHMENT = 'enrichment.json'
  * 以 ReviewInputError 拒收（入口以 2 结束），逐处点名文件、账号、哪一格、读到什么；enrich 与 render 都在写任何文件、
  * 发任何请求之前读它，所以拒收时什么都还没动。
  */
-export function loadEnrichment(dir: string): EnrichmentState | undefined {
+export function loadEnrichment(dir: TaskDir): EnrichmentState | undefined {
   const p = join(dir, ENRICHMENT)
   if (!existsSync(p)) return undefined
   let state: unknown
@@ -240,7 +241,7 @@ export function loadEnrichment(dir: string): EnrichmentState | undefined {
   return state as EnrichmentState
 }
 
-export function saveEnrichment(dir: string, state: EnrichmentState): void {
+export function saveEnrichment(dir: TaskDir, state: EnrichmentState): void {
   mkdirDurable(dir)
   state.updated_at = new Date().toISOString()
   writeFileAtomic(join(dir, ENRICHMENT), JSON.stringify(state, null, 2))

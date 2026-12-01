@@ -57,6 +57,7 @@ import type {
 } from './lib/types.js'
 import { obsReady } from './lib/obs.js'
 import { EXIT, isSaveFailure, saving } from './lib/exit-codes.js'
+import { lockTaskDir } from './lib/write-lease.js'
 
 // kol-test-observer/v1（`skill/references/output-format.md`）：就绪记录在读任何输入之前，平时关着
 obsReady('enrich')
@@ -72,6 +73,8 @@ if (!dir || !existsSync(taskFile(dir))) {
   console.error('用法: tsx scripts/enrich.ts --dir <output/xxx> [--budget N] [--refresh]')
   process.exit(2)
 }
+// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+lockTaskDir('enrich', dir)
 
 let task: TaskState
 let inputs: ReturnType<typeof loadReviewCreatorInputs>

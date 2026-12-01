@@ -240,7 +240,9 @@ export const facilityFiles = (): { path: string; sha256: string }[] =>
   ['scripts/check/observer-rule.ts', 'scripts/check/observer-preload.ts', 'scripts/check/observer-run.ts', 'scripts/check/observer-cert.ts',
     'scripts/check/observer-cert.sh', 'package-lock.json',
     // 设施起进程、问 git 都经这几份（ADR-221）：起进程的通用函数与它认 git 的那一句、git 入口与它钉死的配置。任一改了都要重新认证
-    'scripts/check/start-process.ts', 'scripts/check/launch-count.ts', 'scripts/check/git-entry.ts', 'scripts/check/git-config.ts'].map(p => ({ path: p, sha256: existsSync(join(REPO, p)) ? sha(readFileSync(join(REPO, p))) : '（不存在）' }))
+    'scripts/check/start-process.ts', 'scripts/check/launch-count.ts', 'scripts/check/git-entry.ts', 'scripts/check/git-config.ts',
+    // 预加载放过的那一种线程跑的代码（ADR-264）：它改了，放过的就是另一段代码
+    'scripts/lib/lock-beat-source.ts'].map(p => ({ path: p, sha256: existsSync(join(REPO, p)) ? sha(readFileSync(join(REPO, p))) : '（不存在）' }))
 /** 一个目录下每个文件的相对路径与 SHA256（按路径排），整张表再取一次 SHA256 */
 const treeSha = (root: string): string => {
   const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)])

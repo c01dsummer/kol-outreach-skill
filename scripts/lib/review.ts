@@ -6,6 +6,7 @@ import {
   type AdoptionPriority, type Creator, type Dimension, type Eligibility, type Fit, type Platform, type TaskState,
 } from './types.js'
 import { draftSourceProblems, type DraftSource } from './draft-sources.js'
+import type { TaskDir } from './write-lease.js'
 
 /** D21：任务级 Agent 评审正本；采集原件与人工反馈由其他文件拥有。 */
 export interface AgentReview {
@@ -356,7 +357,7 @@ export function readAgentReviewDocument(dir: string): AgentReviewRead {
   return { status: 'present', document: validatedDocument(value, file) }
 }
 
-export function writeAgentReviewDocument(dir: string, document: unknown): void {
+export function writeAgentReviewDocument(dir: TaskDir, document: unknown): void {
   const file = reviewFile(dir)
   const valid = validatedDocument(document, file)
   writeFileAtomic(file, `${JSON.stringify(valid, null, 2)}\n`)

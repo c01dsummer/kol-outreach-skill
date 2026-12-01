@@ -210,6 +210,10 @@ import { enrichmentSchemaProblems } from './lib/enrichment-check.js'
 import { loadRawCreators, loadReviewCreatorInputs, loadTask, persistListAndStatus, saveCostCheckpoint, saveRawCreators, saveTask } from './lib/task.js'
 import { isAbsence, mkdirDurable, writeFileAtomic } from './lib/atomic.js'
 import { LOCK_FORMAT, LOCK_NAME, TAKEOVER_NAME, TICKET_PREFIX, Watch, acquireLock, holdLock, parseHolder, takeOver, threadBeater, type LockEnv } from './lib/task-lock.js'
+import { lockTaskDir, type LessonsPass, type MemoryPass, type TaskDir } from './lib/write-lease.js'
+/** 测试直接调读写任务目录、记忆、经验库的函数时不拿锁（临时目录只给这一个测试用），通行证在这里现做；入口只能经 write-lease 拿（ADR-264） */
+const leased = (d: string): TaskDir => d as TaskDir
+const MEMORY_PASS = {} as MemoryPass, LESSONS_PASS = {} as LessonsPass
 
 let fail = 0
 let cur = ''
@@ -233,6 +237,7 @@ const GROUPS: readonly Group[] = [
   { id: 'd4-memory', needs: [] },
   { id: 'd4-task-lock', needs: [] },
   { id: 'd4-task-lock-race', needs: [] },
+  { id: 'd4-task-lock-entries', needs: [] },
   { id: 'd4t-ignore-memory', needs: [] },
   { id: 'd4s-independent-claim', needs: [] },
   { id: 'd4t-independent-claim', needs: [] },
@@ -663,11 +668,11 @@ suite('P1', '缺失数据不得用默认值填充')
   // 逐条写标量，不并成数组：`eq` 走 JSON.stringify，而数组里的 undefined 会被
   // 序列化成 null —— 并起来写，这几条恰好分不出本条要防的那两个态。
   const rawDir = mkdtempSync(join(tmpdir(), 'kol-p1-raw-'))
-  saveRawCreators(rawDir, [
+  saveRawCreators(leased(rawDir), [
     mk('tiktok', 'a', { bio: undefined, email: undefined, followers: undefined }),
     mk('tiktok', 'b', { bio: null, email: null, followers: 0 }),
   ])
-  const back = loadRawCreators(rawDir)
+  const back = loadRawCreators(leased(rawDir))
   rmSync(rawDir, { recursive: true, force: true })
   eq('未查询过一趟持久化仍是未查询：bio', back[0].bio, undefined)
   eq('未查询过一趟持久化仍是未查询：email', back[0].email, undefined)
@@ -2397,7 +2402,7 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     const doc = (sources: unknown): AgentReviewDocument => ({ version: 1, updated_at: '2026-11-15T00:00:00Z', rounds: [],
       reviews: { [key]: { account_keys: [key], outreach_draft: 'Your series. that stuck with me', draft_sources: sources } as unknown as AgentReview } })
     // 写不进去时不在这里抛错（整组会死在半路），交给下面「读写往返不丢」那条报红。
-    try { writeAgentReviewDocument(root, doc(SOURCES)) } catch { writeAgentReviewDocument(root, doc([])) }
+    try { writeAgentReviewDocument(leased(root), doc(SOURCES)) } catch { writeAgentReviewDocument(leased(root), doc([])) }
     const file = join(root, 'agent-review.json'), bytes = rf(file, 'utf8')
     const read = readAgentReviewDocument(root)
     eq('P2.e 合规的 draft_sources 读写往返不丢', read.document.reviews[key].draft_sources, SOURCES)
@@ -2418,7 +2423,7 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
       ['第二项坏也指出第几项', [SOURCES[0], { draft: 'x', from: 'bio' }], 'draft_sources[1].quote 必须是非空字符串'],
     ]
     eq('P2.e 不合规的逐种拒绝，指出哪条评审、第几项、哪个键；已有正本保持原字节', bad.map(([name, value, want]) => {
-      try { writeAgentReviewDocument(root, doc(value)); return [name, 'accepted'] }
+      try { writeAgentReviewDocument(leased(root), doc(value)); return [name, 'accepted'] }
       catch (error) {
         const text = error instanceof ReviewInputError ? error.message + JSON.stringify((error as unknown as { problems?: string[] }).problems ?? []) : String(error)
         return [name, error instanceof ReviewInputError && text.includes(want) && text.includes(key), rf(file, 'utf8') === bytes]
@@ -3993,7 +3998,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   eq('显式跳过不得伪装成 absent', ignored.memory_status, 'unreadable_ignored')
 
   // 四、读不出来时绝不写回 —— 盖掉它就永久抹掉了「谁联系过」
-  const wb = recordRecommendations(ignored.kept, 'p')
+  const wb = recordRecommendations(MEMORY_PASS, ignored.kept, 'p')
   eq('读不出来时不写回', wb.written, false)
   eq('磁盘上仍是那份读不出来的文件，一个字节没动', rf(tmp, 'utf8'), broken)
 
@@ -4177,7 +4182,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
       target_count: 1, done: [], requests: 0, budget_usd: 1,
       memory_status: 'unreadable_ignored' }))
     let threw = false
-    try { persistListAndStatus(d, st, [mk('tiktok', 'zoe')], 'ok') } catch { threw = true }
+    try { persistListAndStatus(leased(d), st, [mk('tiktok', 'zoe')], 'ok') } catch { threw = true }
     ok('名单写不进去时确实抛出来', threw)
     eq('而盘上的状态停在「无从确认」，不是刚要断言的那个 ok',
       existsSync(join(d, 'task.json')) ? JSON.parse(rf(join(d, 'task.json'), 'utf8')).memory_status : '（没有 task.json）',
@@ -4191,7 +4196,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     const st = readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
       target_count: 1, done: [], requests: 0, budget_usd: 1,
       memory_status: 'unreadable_ignored' }))
-    persistListAndStatus(d, st, [mk('tiktok', 'zoe')], 'ok')
+    persistListAndStatus(leased(d), st, [mk('tiktok', 'zoe')], 'ok')
     eq('两边都落成时，状态才是那个肯定的断言',
       JSON.parse(rf(join(d, 'task.json'), 'utf8')).memory_status, 'ok')
     eq('名单也确实换了', JSON.parse(rf(join(d, 'creators.json'), 'utf8')).length, 1)
@@ -4209,7 +4214,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   rmSync(blocker, { recursive: true, force: true })
   mkdirSync(blocker, { recursive: true })
   eq('这一步记忆仍然读得出来', filterByMemory(batch, 'p').memory_status, 'ok')
-  const blocked = writeOf(() => recordRecommendations([mk('tiktok', 'erin')], 'p'))
+  const blocked = writeOf(() => recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p'))
   eq('写不进去时不抛', blocked.threw, '')
   eq('而是报「没写回」', blocked.written, false)
   ok('并带上原因', !blocked.written && blocked.reason.length > 0)
@@ -4227,7 +4232,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     const planted = writebackTemp(tmp, process.pid)
     rmSync(planted, { recursive: true, force: true })
     symlinkSync(elsewhere, planted)
-    const r = writeOf(() => recordRecommendations([mk('tiktok', 'erin')], 'p'))
+    const r = writeOf(() => recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p'))
     eq('临时名上有残留时删掉重建，写回照常成功', r.written, true)
     eq('没有顺着残留的软链写到别处去', rf(elsewhere, 'utf8'), '别处的文件')
     ok('写回的是一个普通文件', !lstatSync(tmp).isSymbolicLink())
@@ -4265,12 +4270,12 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     const st = readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
       target_count: 1, done: [], requests: 0, budget_usd: 1,
       memory_status: 'ok' }))
-    saveTask(d, st)
+    saveTask(leased(d), st)
     const before = rf(join(d, 'task.json'), 'utf8')
     // 拿一个同名目录占住临时文件名，写入必定失败
     mkdirSync(writebackTemp(join(d, 'task.json'), process.pid), { recursive: true })
     let threw = false
-    try { saveTask(d, readCostDocument<TaskState>(JSON.stringify({ ...st, product: '改过的' }))) } catch { threw = true }
+    try { saveTask(leased(d), readCostDocument<TaskState>(JSON.stringify({ ...st, product: '改过的' }))) } catch { threw = true }
     ok('任务目录写不进去时抛出来', threw)
     eq('而原来那份 task.json 一个字节没动', rf(join(d, 'task.json'), 'utf8'), before)
     ok('它仍然解析得出来', (() => {
@@ -4287,23 +4292,23 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   //        就被放开一次，而它记着谁联系过、备注写了什么（ADR-40）。
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
   chmodSync(tmp, 0o600)
-  recordRecommendations([mk('tiktok', 'erin')], 'p')
+  recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   eq('写回保留目标文件原有的权限位', modeOf(tmp), 0o600)
   // 再验一个**不等于临时文件那档**的权限：临时文件是按最严建的，
   // 只断言 0600 的话，「建得严」和「事后调回目标」这两件事分不开 ——
   // 删掉后者，测试照样绿
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
   chmodSync(tmp, 0o640)
-  recordRecommendations([mk('tiktok', 'erin')], 'p')
+  recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   eq('目标比临时文件宽时也照样还原，不是停在最严那一档', modeOf(tmp), 0o640)
   {
     const d2 = join(tmpdir(), `kol-d4-mode-${process.pid}`)
     rmSync(d2, { recursive: true, force: true })
     const st2 = readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
       target_count: 1, done: [], requests: 0, budget_usd: 1 }))
-    saveTask(d2, st2)
+    saveTask(leased(d2), st2)
     chmodSync(join(d2, 'task.json'), 0o640)
-    saveTask(d2, st2)
+    saveTask(leased(d2), st2)
     eq('任务目录的落盘同样保住权限位', modeOf(join(d2, 'task.json')), 0o640)
     rmSync(d2, { recursive: true, force: true })
   }
@@ -4313,7 +4318,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   //        只读（评审第三轮）。看权限位而不是 accessSync：root 跑的时候后者对什么都说可写。
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
   chmodSync(tmp, 0o400)
-  const ro = writeOf(() => recordRecommendations([mk('tiktok', 'erin')], 'p'))
+  const ro = writeOf(() => recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p'))
   eq('只读的记忆不被替换 —— 报未写回', ro.written, false)
   ok('原因说的是权限', !ro.written && ro.reason.includes('EACCES'))
   ok('原文件没被动过', JSON.parse(rf(tmp, 'utf8')).creators.erin === undefined)
@@ -4325,11 +4330,11 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     rmSync(d3, { recursive: true, force: true })
     const st3 = readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
       target_count: 1, done: [], requests: 0, budget_usd: 1 }))
-    saveTask(d3, st3)
+    saveTask(leased(d3), st3)
     chmodSync(join(d3, 'task.json'), 0o444)
     const before3 = rf(join(d3, 'task.json'), 'utf8')
     let threw3 = false
-    try { saveTask(d3, readCostDocument<TaskState>(JSON.stringify({ ...st3, product: '改过的' }))) } catch { threw3 = true }
+    try { saveTask(leased(d3), readCostDocument<TaskState>(JSON.stringify({ ...st3, product: '改过的' }))) } catch { threw3 = true }
     ok('只读的 task.json 写不进去时抛出来', threw3)
     eq('而它一个字节没动', rf(join(d3, 'task.json'), 'utf8'), before3)
     rmSync(d3, { recursive: true, force: true })
@@ -4411,13 +4416,13 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   const deadPid = deadBelow(fixtureCeiling), deadPid2 = deadBelow(deadPid)
   const orphan = writebackTemp(tmp, deadPid)
   writeFileSync(orphan, '上一次被硬杀时留下的', 'utf8')
-  recordRecommendations([mk('tiktok', 'erin')], 'p')
+  recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   eq('死掉的进程留下的临时文件被清掉', existsSync(orphan), false)
 
   // 但活着的进程正在写的那份不许动 —— 两个 render 同时跑时那是人家的
   const otherLive = writebackTemp(tmp, process.ppid)
   writeFileSync(otherLive, '别的进程正在写', 'utf8')
-  recordRecommendations([mk('tiktok', 'erin')], 'p')
+  recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   ok('活着的进程的临时文件不动', existsSync(otherLive))
 
   // 但「pid 还活着」不等于「它就是写这个文件的那个进程」—— 系统会回收 pid。
@@ -4426,12 +4431,12 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000)
   writeFileSync(otherLive, '别的进程正在写', 'utf8')   // 这一步自己备好文件，不依赖上一步没删它
   utimesSync(otherLive, twoHoursAgo, twoHoursAgo)
-  recordRecommendations([mk('tiktok', 'erin')], 'p')
+  recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   eq('pid 被回收给别的进程时，靠年龄兜底清掉孤儿', existsSync(otherLive), false)
 
   // 兜底不能反过来误伤：刚写下的那份还是不许动
   writeFileSync(otherLive, '别的进程正在写', 'utf8')
-  recordRecommendations([mk('tiktok', 'erin')], 'p')
+  recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   ok('刚写下的仍然不动 —— 年龄兜底不误伤并发写', existsSync(otherLive))
   rmSync(otherLive, { force: true })
 
@@ -4444,7 +4449,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     const alien = writebackTemp(tmp, spelled)
     writeFileSync(alien, '别人的文件，名字只是长得像', 'utf8')
     utimesSync(alien, twoHoursAgo, twoHoursAgo)
-    recordRecommendations([mk('tiktok', 'erin')], 'p')
+    recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
     ok(`名字没有哪个进程写得出来的（${spelled}）不动`, existsSync(alien))
     rmSync(alien, { force: true })
   }
@@ -4460,26 +4465,26 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     const said: string[] = []
     const realWrite = process.stderr.write
     process.stderr.write = ((chunk: string | Uint8Array): boolean => { said.push(String(chunk)); return true }) as typeof process.stderr.write
-    try { recordRecommendations([mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
+    try { recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
     ok('没有本工具标记的同形名字不动，写它的进程已死、文件已老也一样', existsSync(unmarked))
     ok('旧名字形状的文件写回时点名提醒，带着它的完整路径', said.some(line => line.includes(unmarked)))
     // 一跑里写回好几次，同一个文件只提醒一次：每次写回都打一遍，真正要看的那几行会被淹掉
     const again: string[] = []
     process.stderr.write = ((chunk: string | Uint8Array): boolean => { again.push(String(chunk)); return true }) as typeof process.stderr.write
-    try { recordRecommendations([mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
+    try { recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p') } finally { process.stderr.write = realWrite }
     ok('同一个旧名字形状的文件一跑只提醒一次', existsSync(unmarked) && !again.some(line => line.includes(unmarked)))
     rmSync(unmarked, { force: true })
     const between = `${tmp}.123456.tmp`
     writeFileSync(between, '别的程序起的同形名字', 'utf8')
     utimesSync(between, twoHoursAgo, twoHoursAgo)
-    recordRecommendations([mk('tiktok', 'erin')], 'p')
+    recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
     ok('数落在 99999 与 4194304 之间、没有标记的同形名字不动', existsSync(between))
     rmSync(between, { force: true })
     // 别的程序的标记与本工具的一样长，切掉结尾后中间那段照样是个进程号：只看结尾才分得开。
     const otherTool = `${writebackStem(tmp)}.${deadPid}.abc-writeback.tmp`
     writeFileSync(otherTool, '别的程序的标记', 'utf8')
     utimesSync(otherTool, twoHoursAgo, twoHoursAgo)
-    recordRecommendations([mk('tiktok', 'erin')], 'p')
+    recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
     ok('标记不是本工具的不动', existsSync(otherTool))
     rmSync(otherTool, { force: true })
     // 标记后面多一截、进程号与标记之间多一截：都不是本工具协议写得出来的名字
@@ -4487,7 +4492,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
       ['进程号与标记之间多一截的不动', writebackTemp(tmp, `${deadPid}x`)]] as const) {
       writeFileSync(name, '别人的文件', 'utf8')
       utimesSync(name, twoHoursAgo, twoHoursAgo)
-      recordRecommendations([mk('tiktok', 'erin')], 'p')
+      recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
       ok(label, existsSync(name))
       rmSync(name, { force: true })
     }
@@ -4510,7 +4515,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     const stuck = writebackTemp(tmp, deadPid2)
     rmSync(stuck, { recursive: true, force: true })
     mkdirSync(stuck, { recursive: true })
-    const r = writeOf(() => recordRecommendations([mk('tiktok', 'erin')], 'p'))
+    const r = writeOf(() => recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p'))
     eq('残留清不掉时写回照常成功', r.written, true)
     rmSync(stuck, { recursive: true, force: true })
   }
@@ -4529,7 +4534,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     useMemoryFile(link)
     const orphan2 = writebackTemp(real, deadPid)     // 死掉的进程留下的
     writeFileSync(orphan2, '{}', 'utf8')
-    recordRecommendations([mk('tiktok', 'zed')], 'p')
+    recordRecommendations(MEMORY_PASS, [mk('tiktok', 'zed')], 'p')
     eq('终点旁边的孤儿也被清掉了', existsSync(orphan2), false)
     useMemoryFile(tmp)
     rmSync(base, { recursive: true, force: true })
@@ -4542,7 +4547,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     mkdirSync(d3, { recursive: true })
     const orphan3 = writebackTemp(join(d3, 'task.json'), deadPid)
     writeFileSync(orphan3, '{}', 'utf8')
-    saveTask(d3, readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
+    saveTask(leased(d3), readCostDocument<TaskState>(JSON.stringify({ product: 'p', market: 'US', platforms: ['tiktok'], keywords: [],
       target_count: 1, done: [], requests: 0, budget_usd: 1 })))
     eq('任务目录里死掉的进程留下的临时文件也被清掉', existsSync(orphan3), false)
     rmSync(d3, { recursive: true, force: true })
@@ -4630,11 +4635,11 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
   //     写下的那条推荐记录下次读盘正好被判成损坏 —— 一次写回就把一份好好的
   //     记忆变成读不出来的，此后每次采集都被挡住（ADR-46）。
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
-  const blank = recordRecommendations([mk('tiktok', 'zed')], '   ')
+  const blank = recordRecommendations(MEMORY_PASS, [mk('tiktok', 'zed')], '   ')
   eq('产品名是空白时拒绝写回', blank.written, false)
   // 不是字符串的也拒绝：手改过的 task.json 里 product 可能是数字、null、对象，
   // 而写入侧原先只 trim —— 那会直接抛，绕开「报为未写回、照常交付」这条路。
-  const notText = writeOf(() => recordRecommendations([mk('tiktok', 'zed')], 7 as unknown as string))
+  const notText = writeOf(() => recordRecommendations(MEMORY_PASS, [mk('tiktok', 'zed')], 7 as unknown as string))
   eq('产品名不是字符串时不抛', notText.threw, '')
   eq('产品名不是字符串时同样拒绝写回', notText.written, false)
   eq('记忆仍然读得出来 —— 没有被自己写的东西毒掉',
@@ -4654,7 +4659,7 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     ['handle 全是空白', { platform: 'tiktok', handle: '   ' } as unknown as Creator],
     ['两个都缺', {} as unknown as Creator],
   ] as const) {
-    const w = writeOf(() => recordRecommendations([c], 'p'))
+    const w = writeOf(() => recordRecommendations(MEMORY_PASS, [c], 'p'))
     eq(`${what}时不抛`, w.threw, '')
     eq(`${what}时拒绝写回`, w.written, false)
   }
@@ -4672,13 +4677,13 @@ const writebackTemp = (target: string, pid: number | string): string => `${write
     return filterByMemory([mk('tiktok', 'carol')], 'p').filtered_contacted
   })(), 1)
   eq('规范化之后写回去的也是规范形式', (() => {
-    recordRecommendations([mk('tiktok', 'dave')], 'p')
+    recordRecommendations(MEMORY_PASS, [mk('tiktok', 'dave')], 'p')
     return Object.keys(JSON.parse(rf(tmp, 'utf8')).creators)
   })(), ['tiktok:carol', 'tiktok:dave'])
 
   // 九、正常写回是原子的 —— 不留临时文件
   writeFileSync(tmp, JSON.stringify({ version: 1, updated_at: '', creators: {} }), 'utf8')
-  const okWb = recordRecommendations([mk('tiktok', 'erin')], 'p')
+  const okWb = recordRecommendations(MEMORY_PASS, [mk('tiktok', 'erin')], 'p')
   eq('正常时写回成功', okWb.written, true)
   eq('不留下半成品', readdirSync(d4Dir).filter(f => f.endsWith('.tmp')).length, 0)
   ok('写回后仍可解析', (() => { try { JSON.parse(rf(tmp, 'utf8')); return true } catch { return false } })())
@@ -4747,7 +4752,7 @@ suite('D4', '记忆选跑：合法控制、语义拒收与局部写回失败')
     const before = prepare(one({ contacted: true }))
     if (before === undefined) return undefined
     let result: ReturnType<typeof recordRecommendations> | undefined, threw = false
-    try { result = recordRecommendations([creator(over)], 'Foo', 'new-task') }
+    try { result = recordRecommendations(MEMORY_PASS, [creator(over)], 'Foo', 'new-task') }
     catch { threw = true }
     // 非文字身份“不抛”本身就是 D4.n 的事前预期；其余场景的意外异常只报控制失败。
     if (!nonText) {
@@ -4784,7 +4789,7 @@ suite('D4', '记忆选跑：合法控制、语义拒收与局部写回失败')
       }),
       normal(() => {
         if (prepare(one({ contacted: true })) === undefined) return false
-        const r = recordRecommendations([creator({ handle: 'bob', profile_url: 'https://www.tiktok.com/@bob' })], 'Foo', 'new-task')
+        const r = recordRecommendations(MEMORY_PASS, [creator({ handle: 'bob', profile_url: 'https://www.tiktok.com/@bob' })], 'Foo', 'new-task')
         const after = loadMemory()
         return r.written && after.creators['tiktok:alice']?.contacted === true &&
           after.creators['tiktok:bob'] !== undefined
@@ -5121,12 +5126,14 @@ await group('d4-task-lock', () => {
     {
       const d = fresh(), f = fake()
       writeFileSync(join(d, LOCK_NAME), other('enrich', 9))
-      holdLock(d, '这个任务目录', 'render', f.env)
-      holdLock(join(root, '没有这个目录'), '这个任务目录', 'render', f.env)
-      eq('入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；目录不存在时不拿锁、照常往下走',
-        [f.said.at(-1), existsSync(join(root, '没有这个目录'))],
-        ['ℹ 这个任务目录留着一把1 秒没有心跳的锁（enrich（h2 上的进程 9，S 开始）），当它已经不在，这次接手了。', false])
-      rmSync(join(d, LOCK_NAME), { force: true })
+      const release = holdLock(d, '这个任务目录', 'render', f.env)
+      const said = f.said.at(-1)
+      const mineNow = rf(join(d, LOCK_NAME), 'utf8').includes('"command":"render"')
+      release()
+      lockTaskDir('render', join(root, '没有这个目录'), {}, f.env)
+      eq('入口拿锁：接手了陈旧锁时在 stderr 说清接手的是谁留下的；交回的放锁只删自己那一把；任务目录不存在、又不新建时不拿锁、不建目录',
+        [said, mineNow, existsSync(join(d, LOCK_NAME)), existsSync(join(root, '没有这个目录'))],
+        ['ℹ 这个任务目录留着一把1 秒没有心跳的锁（enrich（h2 上的进程 9，S 开始）），当它已经不在，这次接手了。', true, false, false])
     }
     {
       // 本机心跳线程（真线程、真时间，每 20 毫秒跳一次）
@@ -5303,6 +5310,150 @@ fs.appendFileSync(log, 'out ' + name + '\\n'); h.release()`
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+// 锁接到七个命令上（ADR-264）：另一个进程先拿着锁，命令要排队等、等它放了才读 —— 等的时候测试把任务目录里的东西换掉，
+// 命令最后读到、报出、写回的必须是换过的那一份；没接锁（或接在读之后）的命令读到的是换之前的
+await group('d4-task-lock-entries', async () => {
+  suite('D4', '写任务目录、记忆、经验库的七个命令开跑先拿锁：别人拿着就排队，等它写完才读')
+  const root = mkdtempSync(join(tmpdir(), 'kol-lockentry-'))
+  try {
+    const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
+    const mod = pathToFileURL(resolve('scripts/lib/task-lock.ts')).href
+    // 先拿着锁的那个进程：拿到了说 held，停到 go 文件出现再放
+    const body = `const m = await import(${JSON.stringify(mod)}); const fs = await import('node:fs')
+const [dir, go] = process.argv.slice(1)
+const h = m.acquireLock(dir, 'holder', m.hostLockEnv()); console.log('held')
+const nap = new Int32Array(new SharedArrayBuffer(4)); while (!fs.existsSync(go)) Atomics.wait(nap, 0, 0, 10)
+h.release()`
+    type Kid = { name: string; child: ChildProcess; out: string; err: string; done: Promise<void> }
+    const kids: Kid[] = []
+    const track = (name: string, child: ChildProcess): Kid => {
+      const k: Kid = { name, child, out: '', err: '', done: new Promise<void>(c => { child.on('close', () => c()) }) }
+      child.stdout!.on('data', d => { k.out += d }); child.stderr!.on('data', d => { k.err += d })
+      kids.push(k); return k
+    }
+    const holder = (dir: string, go: string) => track(`拿着 ${dir} 的`, startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e', body, dir, go], { stdio: ['ignore', 'pipe', 'pipe'] }))
+    const entry = (name: string, script: string, cwd: string, args: string[]) => {
+      const [exe, a] = prebuiltCommand([fileURLToPath(new URL(`./${script}`, import.meta.url)), ...args], cwd)
+      return track(name, startSpawn(exe, a, { cwd, env: { ...process.env, TIKHUB_API_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'] }))
+    }
+    const deadline = Date.now() + 120_000
+    const status = (k: Kid) => [k.child.exitCode, k.child.signalCode]
+    // 等到 ok 成立；该活着的先结束了就当场报错，带上它的退出状态和标准错误；超过期限同样报错
+    const waitFor = async (ok: () => boolean, what: string, alive: Kid[]) => {
+      while (!ok()) {
+        const gone = alive.find(k => k.child.exitCode !== null || k.child.signalCode !== null)
+        if (gone !== undefined) { await gone.done; if (ok()) return; throw new Error(`${what}：还没等到，${gone.name} 已经结束（退出状态 ${JSON.stringify(status(gone))}，标准错误 ${JSON.stringify(gone.err)}）`) }
+        if (Date.now() > deadline) throw new Error(`${what}超过期限；各进程的标准错误：${JSON.stringify(kids.map(k => [k.name, k.err]))}`)
+        await new Promise(r => setTimeout(r, 10))
+      }
+    }
+    const done = async (k: Kid) => { await waitFor(() => k.child.exitCode !== null || k.child.signalCode !== null, `等 ${k.name} 结束`, []); await k.done }
+    try {
+      // 一、任务目录：七个命令一起起，各对着自己的任务目录；那个目录的锁先被别的进程拿着
+      const TASK = JSON.stringify({ product: 'p', market: 'US', target_count: 1, tasks: [], done: [], created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' })
+      const cases: [string, string, (dir: string) => string[]][] = [
+        ['collect', 'collect.ts', d => ['--resume', d]], ['enrich', 'enrich.ts', d => ['--dir', d]], ['render', 'render.ts', d => ['--dir', d]],
+        ['sender', 'sender.ts', d => ['--dir', d, '--name', 'Ann']], ['calibration', 'calibration.ts', d => ['version', '--dir', d]],
+        ['feedback-template', 'feedback-template.ts', d => ['--dir', d]], ['lessons', 'lessons.ts', d => ['read', '--dir', d, '--category', '护肤']],
+      ]
+      const runs = cases.map(([name, script, args]) => {
+        const cwd = join(root, name), dir = join(cwd, 'task'), go = join(root, `${name}-go`)
+        mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'task.json'), TASK)
+        return { name, cwd, dir, go, hold: holder(dir, go), script, args: args(dir) }
+      })
+      for (const r of runs) await waitFor(() => r.hold.out.includes('held'), `等 ${r.hold.name} 拿到锁`, [r.hold])
+      const ents = runs.map(r => ({ ...r, ent: entry(r.name, r.script, r.cwd, r.args) }))
+      // 每个命令都在 stderr 点名拿着锁的那个、说在排队；这时它还没读任务目录，测试把 task.json 拿走。
+      // 没排队就先结束了的（没接锁）不在这里报错，记下来交给下面的断言报红
+      const ended = (k: Kid) => k.child.exitCode !== null || k.child.signalCode !== null
+      for (const e of ents) await waitFor(() => e.ent.err.includes(`${e.dir} 正被另一个命令用着：holder`) || ended(e.ent), `等 ${e.name} 排上队`, [e.hold])
+      const waiting = ents.map(e => [e.name, status(e.ent)])
+      for (const e of ents) { rmSync(join(e.dir, 'task.json')); writeFileSync(e.go, '') }
+      for (const e of ents) { await done(e.hold); await done(e.ent) }
+      eq('七个写任务目录的命令开跑先拿锁：锁被别人拿着时排队等、还没读任务；等它放了才读，读到的是这期间被拿走了 task.json 的那一份，照读不到任务以 2 结束、不留下锁',
+        ents.map(e => [e.name, status(e.ent), existsSync(join(e.dir, 'task.json')), existsSync(join(e.dir, LOCK_NAME))]),
+        cases.map(([name]) => [name, [2, null], false, false]))
+      eq('排队的时候七个命令都还在跑', waiting, cases.map(([name]) => [name, [null, null]]))
+      // 新建任务的 collect：先建目录、拿锁，再看 task.json 在不在。目录名由产品名与此刻（UTC，到分钟）拼成：
+      // 离下一分钟不到 20 秒就等到下一分钟再起，让测试先建、先拿锁的那个目录正是 collect 要用的
+      const fresh = join(root, 'collect-new'); mkdirSync(fresh)
+      writeFileSync(join(fresh, 'cfg.json'), JSON.stringify({ product: 'P', tasks: [{ keyword: 'k', dimension: 'scene', platform: 'tiktok' }] }))
+      if (new Date().getUTCSeconds() >= 40) await new Promise(r => setTimeout(r, (61 - new Date().getUTCSeconds()) * 1000))
+      const newDir = join(fresh, 'output', `P-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)}`), newGo = join(root, 'collect-new-go')
+      mkdirSync(newDir, { recursive: true })
+      const newHold = holder(newDir, newGo)
+      await waitFor(() => newHold.out.includes('held'), '等新建任务的目录被拿着', [newHold])
+      const fresher = entry('collect（新建）', 'collect.ts', fresh, ['--config', 'cfg.json'])
+      await waitFor(() => fresher.err.includes('正被另一个命令用着：holder') || ended(fresher), '等新建任务的 collect 排上队', [newHold])
+      const freshWaiting = status(fresher)
+      writeFileSync(join(newDir, 'task.json'), TASK); writeFileSync(newGo, '')
+      await done(newHold); await done(fresher)
+      eq('新建任务的 collect 先建目录、拿锁，再看 task.json 在不在：同一分钟里同一个产品的目录被别人拿着时排队等；等的时候那边建好了任务，就照「已存在，请用 --resume」拒绝，不盖掉它',
+        [freshWaiting, status(fresher), fresher.err.includes('已存在；请用 --resume 继续原任务'), rf(join(newDir, 'task.json'), 'utf8') === TASK, existsSync(join(newDir, LOCK_NAME))],
+        [[null, null], [2, null], true, true, false])
+      criterion('D4.ak')
+
+      // 二、记忆与经验库：render 写回记忆前拿记忆目录的锁，lessons add 写之前拿经验库目录的锁；
+      // 排队时测试往记忆里加一个人、把经验库写坏，放锁以后 render 写回的记忆里还有那个人，add 照经验库读不出拒绝
+      const home = join(root, 'shared'), task = join(home, 'task'), memDir = join(home, 'memory'), lessonsDir = join(memDir, 'lessons')
+      mkdirSync(task, { recursive: true }); mkdirSync(lessonsDir, { recursive: true })
+      writeFileSync(join(task, 'task.json'), JSON.stringify({ product: 'p', market: 'US', target_count: 1,
+        tasks: [{ keyword: 'k', dimension: 'scene', platform: 'tiktok' }], done: [], created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' }))
+      writeFileSync(join(task, 'creators.json'), '[]'); writeFileSync(join(task, 'creators.raw.json'), '[]')
+      const draft = join(root, 'draft.json'); writeFileSync(draft, JSON.stringify({ situation: '简介写测评、近期视频全是开箱', lesson: '按测评号判，不按生活方式号判',
+        evidence: { task: 'output/护肤-1', platform: 'tiktok', handle: 'ana', round_id: 'r1', manual: '不采纳', agent: '采纳' }, attribution: '能归到这一条' }))
+      const memGo = join(root, 'mem-go'), lesGo = join(root, 'les-go')
+      const memHold = holder(memDir, memGo), lesHold = holder(lessonsDir, lesGo)
+      await waitFor(() => memHold.out.includes('held') && lesHold.out.includes('held'), '等记忆、经验库的锁被拿着', [memHold, lesHold])
+      const render = entry('render（记忆）', 'render.ts', home, ['--dir', 'task'])
+      const add = entry('lessons add', 'lessons.ts', home, ['add', '--category', '护肤', '--entry', draft, '--confirmed-by-user'])
+      await waitFor(() => render.err.includes('memory 正被另一个命令用着：holder') || ended(render), '等 render 排上记忆的队', [memHold])
+      await waitFor(() => add.err.includes('lessons 正被另一个命令用着：holder') || ended(add), '等 lessons add 排上经验库的队', [lesHold])
+      const queued = [status(render), status(add)]
+      const someone = { platform: 'tiktok', handle: 'queued_in', nickname: 'queued_in', followers: 50000, first_seen: '2026-01-01',
+        recommendations: [], contacted: true, replied: false, blocked: false, note: '排队时别人写进去的' }
+      writeFileSync(join(memDir, 'creators.json'), JSON.stringify({ version: 1, updated_at: '2026-01-01', creators: { 'tiktok:queued_in': someone } }))
+      writeFileSync(join(lessonsDir, '护肤.json'), '{')
+      writeFileSync(memGo, ''); writeFileSync(lesGo, '')
+      for (const k of [memHold, lesHold, render, add]) await done(k)
+      const mem = JSON.parse(rf(join(memDir, 'creators.json'), 'utf8'))
+      eq('render 写回记忆前拿记忆目录的锁、lessons add 写之前拿经验库目录的锁：排队时都还在跑；放锁后 render 写回的记忆里还留着排队时别人写进去的人，add 读到被写坏的经验库就不写、以 2 结束；都不留下锁',
+        [queued, status(render), mem.creators['tiktok:queued_in']?.note, status(add), add.err.includes('读不出来，没有写入'), rf(join(lessonsDir, '护肤.json'), 'utf8'),
+          existsSync(join(memDir, LOCK_NAME)), existsSync(join(lessonsDir, LOCK_NAME)), existsSync(join(task, LOCK_NAME))],
+        [[[null, null], [null, null]], [0, null], '排队时别人写进去的', [2, null], true, '{', false, false, false])
+      criterion('D4.al')
+
+      // 三、拿锁的先后固定（任务目录 → 记忆 → 经验库）：倒过来拿当场报错；Ctrl-C、SIGTERM 叫停时先放锁，再照那个信号结束
+      const lease = pathToFileURL(resolve('scripts/lib/write-lease.ts')).href, memMod = pathToFileURL(resolve('scripts/lib/memory.ts')).href
+      const orderDir = join(root, 'order'); mkdirSync(orderDir)
+      const reversed = startSpawnSync(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+        `const w = await import(${JSON.stringify(lease)}); (await import(${JSON.stringify(memMod)})).useMemoryFile(${JSON.stringify(join(orderDir, 'mem', 'creators.json'))})
+const first = ${JSON.stringify(join(orderDir, 'first'))}; (await import('node:fs')).mkdirSync(first)
+w.lockTaskDir('t', first); w.lockTaskDir('t', first); console.log('同一把再要一次照常往下走')
+w.lockMemory('t'); try { w.lockTaskDir('t', ${JSON.stringify(orderDir)}); console.log('拿到了') } catch (e) { console.log(e.message) }`], { encoding: 'utf8', timeout: 30000 })
+      eq('同一个任务目录的锁再要一次照常往下走（collect 续跑读之前拿过、后面又按目录要）；先拿了记忆的锁又来拿任务目录的：当场报错、说清先后，不去排那个队',
+        [reversed.stdout.trim().split('\n'), existsSync(join(orderDir, LOCK_NAME))],
+        [['同一把再要一次照常往下走', '拿锁的先后不对：已经拿了跨任务记忆的锁，又来拿任务目录的（先后固定是 任务目录 → 跨任务记忆 → 经验库）'], false])
+      criterion('D4.am')
+      const stopped: unknown[] = []
+      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+        const d = join(root, `sig-${sig}`); mkdirSync(d)
+        const k = track(sig, startSpawn(process.execPath, ['--import', tsx, '--input-type=module', '-e',
+          `const w = await import(${JSON.stringify(lease)}); w.lockTaskDir('t', ${JSON.stringify(d)}); console.log('held'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'pipe'] }))
+        await waitFor(() => k.out.includes('held'), `等收 ${sig} 的那个拿到锁`, [k])
+        const had = existsSync(join(d, LOCK_NAME))
+        k.child.kill(sig); await done(k)
+        stopped.push([sig, had, status(k), existsSync(join(d, LOCK_NAME))])
+      }
+      eq('拿着锁时被 Ctrl-C（SIGINT）、SIGTERM、SIGHUP 叫停：先放锁，再照那个信号结束（退出状态和没接锁时一样）',
+        stopped, [['SIGINT', true, [null, 'SIGINT'], false], ['SIGTERM', true, [null, 'SIGTERM'], false], ['SIGHUP', true, [null, 'SIGHUP'], false]])
+      criterion('D4.an')
+    } finally {
+      for (const k of kids) if (k.child.exitCode === null && k.child.signalCode === null) k.child.kill('SIGKILL')
+      await Promise.all(kids.map(k => k.done))
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 // D4.t 那一次（显式 --ignore-memory）：首次读记忆读不出、写回前再读却读得出 —— ADR-185 第 173 行那张欠条。
 // 期望只出自 D4.t（结束后记忆文件逐字节不变）、D4.n（交付物带出失败原因原文）、D4.d（报错原样带出真实原因）、
 // ADR-185 第 173 行的还法（首次不可读的状态贯穿到写回，跳过写回并报告未写回）与已批准的最小接口
@@ -5370,7 +5521,7 @@ suite('D4', 'D4.t：显式跳过时首次读不出，写回前再读得出也不
     eq('D4.t 库：首次读不出时显式跳过照常出名单', [first.memory_status, first.kept.length], ['unreadable_ignored', 1])
     writeFileSync(file, valid, 'utf8')
     const repaired = rf(file)
-    const fixed = watched(() => attempt(() => recordRecommendations(first.kept, 'p', 'task-d4t', { prior_unreadable: FIRST })))
+    const fixed = watched(() => attempt(() => recordRecommendations(MEMORY_PASS, first.kept, 'p', 'task-d4t', { prior_unreadable: FIRST })))
     eq('D4.t 库：首次读不出、第二次读得出时报未写回，原因原样是首次那一句', reasonOf(fixed), FIRST)
     ok('D4.t 库：首次读不出、第二次读得出时记忆文件一个字节没动', rf(file).equals(repaired))
     eq('D4.t 库：首次读不出、第二次读得出时没有一次写入落到记忆目录', [...events], [])
@@ -5380,13 +5531,13 @@ suite('D4', 'D4.t：显式跳过时首次读不出，写回前再读得出也不
     const again = filterByMemory(batch, 'p', 'task-d4t', { ignoreUnreadable: true })
     writeFileSync(file, wrongShape, 'utf8')
     const stillBroken = rf(file)
-    const both = watched(() => attempt(() => recordRecommendations(again.kept, 'p', 'task-d4t', { prior_unreadable: FIRST })))
+    const both = watched(() => attempt(() => recordRecommendations(MEMORY_PASS, again.kept, 'p', 'task-d4t', { prior_unreadable: FIRST })))
     eq('D4.t 库：两次都读不出时报的是首次那一句，不是第二次的', reasonOf(both), FIRST)
     ok('D4.t 库：两次都读不出时记忆文件逐字节不变，没被挪走、另存或留下临时文件',
       rf(file).equals(stillBroken) && JSON.stringify(readdirSync(dir)) === JSON.stringify(['creators.json']) && events.length === 0)
 
     // 三、不带首次原因 = 旧行为：这一次调用自己读、自己报。文件仍是结构不对的那一份，所以不写、原因是它自己读出的
-    const own = watched(() => attempt(() => recordRecommendations(again.kept, 'p', 'task-d4t')))
+    const own = watched(() => attempt(() => recordRecommendations(MEMORY_PASS, again.kept, 'p', 'task-d4t')))
     ok('D4.t 库：不带首次原因时照旧报这一次自己读出的原因、不写回',
       own.threw === undefined && own.written === false && typeof own.reason === 'string' && own.reason.trim() !== ''
         && own.reason !== FIRST && rf(file).equals(stillBroken) && events.length === 0)
@@ -5397,7 +5548,7 @@ suite('D4', 'D4.t：显式跳过时首次读不出，写回前再读得出也不
     const healthy = rf(file)
     const normal = filterByMemory([...batch, mk('tiktok', 'd4t_held')], 'p', 'task-d4t')
     eq('D4.t 库对照：记忆读得出时已联系的人挡在名单外', [normal.memory_status, normal.kept.map(c => c.handle)], ['ok', ['d4t_fresh']])
-    const wrote = watched(() => attempt(() => recordRecommendations(normal.kept, 'p', 'task-d4t')))
+    const wrote = watched(() => attempt(() => recordRecommendations(MEMORY_PASS, normal.kept, 'p', 'task-d4t')))
     eq('D4.t 库对照：前面带过首次原因，这一次读得出照常写回', [wrote.written, wrote.threw], [true, undefined])
     const saved = (() => { try { return JSON.parse(rf(file, 'utf8')) } catch { return undefined } })()
     ok('D4.t 库对照：新推荐记进记忆，已联系的标记原样保留',
@@ -5410,7 +5561,7 @@ suite('D4', 'D4.t：显式跳过时首次读不出，写回前再读得出也不
     //     这里文件是读得出的那一份 —— 要是实现按内容判（空串当没带）、自己再读一次，就会照常写回，文件就变了
     writeFileSync(file, valid, 'utf8')
     const beforeEmpty = rf(file)
-    const empty = watched(() => attempt(() => recordRecommendations(batch, 'p', 'task-d4t', { prior_unreadable: '' })))
+    const empty = watched(() => attempt(() => recordRecommendations(MEMORY_PASS, batch, 'p', 'task-d4t', { prior_unreadable: '' })))
     eq('D4.t 库：带进来的首次原因是空串也算带了 —— 不写回，written 为 false', [empty.threw, empty.written], [undefined, false])
     ok('D4.t 库：带进来的首次原因是空串时 reason 原样是空串（严格相等）', empty.reason === '')
     ok('D4.t 库：带进来的首次原因是空串时记忆文件一个字节没动', rf(file).equals(beforeEmpty))
@@ -5449,7 +5600,7 @@ suite('D4', 'D4.t：显式跳过时首次读不出，写回前再读得出也不
     writeFileSync(file, valid, 'utf8')
     const repairedAgain = rf(file)
     const carried: Attempt = typeof detail === 'string'
-      ? watched(() => attempt(() => recordRecommendations(chain.kept, 'p', 'task-d4t', { prior_unreadable: detail })))
+      ? watched(() => attempt(() => recordRecommendations(MEMORY_PASS, chain.kept, 'p', 'task-d4t', { prior_unreadable: detail })))
       : { threw: '（filterByMemory 没给 unreadable_detail）' }
     ok('D4.t 库：把 filterByMemory 真返回的首次原因交给写回，不写回、reason 与它严格相等',
       typeof detail === 'string' && detail.length > 0 && carried.threw === undefined && carried.written === false && carried.reason === detail)
@@ -9514,14 +9665,14 @@ suite('D19', '续跑进度字段先验校验')
   try {
     const seeded = (name: string, text = inexactText) => { const dir = join(root, name); mkdirSync(dir); writeFileSync(join(dir, 'task.json'), text); return dir }
     const readBack = (dir: string, write: (dir: string) => void) => attempt(() => { write(dir); return rf(join(dir, 'task.json'), 'utf8') })
-    const saved = readBack(seeded('save-task'), dir => saveTask(dir, loadTask(dir)))
+    const saved = readBack(seeded('save-task'), dir => saveTask(leased(dir), loadTask(leased(dir))))
     const checkpointed = readBack(seeded('cost-checkpoint'), dir => {
-      new Budget(loadTask(dir), () => {}, snapshot => saveCostCheckpoint(dir, snapshot)).reserve(TEST_IG)
+      new Budget(loadTask(leased(dir)), () => {}, snapshot => saveCostCheckpoint(leased(dir), snapshot)).reserve(TEST_IG)
     })
     const edited = readBack(seeded('edited'), dir => {
-      const state = loadTask(dir)
+      const state = loadTask(leased(dir))
       state.offsets![1] = 7; state.found![1] = 3
-      saveTask(dir, state)
+      saveTask(leased(dir), state)
     })
     eq('整份写回夹具有效：saveTask 与费用检查点确实写回了 task.json（updated_at 已刷新）',
       [saved, checkpointed].map(text => typeof text === 'string' ? JSON.parse(text).updated_at !== STAMP : text), [true, true])
@@ -9536,10 +9687,10 @@ suite('D19', '续跑进度字段先验校验')
     // enrich 改额：在读入的同一份对象上经 Budget 改额，再预留一次（触发费用检查点），然后整份 saveTask；根预算确实变了，进度原文照旧。
     let checkpoints = 0
     const changed = readBack(seeded('budget-change'), dir => {
-      const state = loadTask(dir)
-      const budget = new Budget(state, () => {}, snapshot => { saveCostCheckpoint(dir, snapshot); checkpoints++ })
+      const state = loadTask(leased(dir))
+      const budget = new Budget(state, () => {}, snapshot => { saveCostCheckpoint(leased(dir), snapshot); checkpoints++ })
       budget.setLimit(10000); budget.reserve(TEST_IG)
-      saveTask(dir, state)
+      saveTask(leased(dir), state)
     })
     eq('改额整份写回夹具有效：费用检查点确实写过，盘上根预算确实从 0.005 改成 0.01，updated_at 已刷新',
       typeof changed === 'string' ? [checkpoints > 0, JSON.parse(changed).budget_usd, JSON.parse(changed).updated_at !== STAMP] : changed, [true, 0.01, true])
@@ -9549,8 +9700,8 @@ suite('D19', '续跑进度字段先验校验')
     // render（persistListAndStatus）与 saveTask 写回一份没有 budget_usd 键的任务。
     eq('无根预算写回夹具有效：任务里没有 budget_usd 键，写回前 collect 按原文拒绝五张表并点名原文',
       [Object.hasOwn(JSON.parse(noBudgetText), 'budget_usd'), namedBy(noBudgetText)], [false, INEXACT.map(() => true)])
-    const noBudget = [readBack(seeded('no-budget-render', noBudgetText), dir => persistListAndStatus(dir, loadTask(dir), [], 'unknown')),
-      readBack(seeded('no-budget-save', noBudgetText), dir => saveTask(dir, loadTask(dir)))]
+    const noBudget = [readBack(seeded('no-budget-render', noBudgetText), dir => persistListAndStatus(leased(dir), loadTask(leased(dir)), [], 'unknown')),
+      readBack(seeded('no-budget-save', noBudgetText), dir => saveTask(leased(dir), loadTask(leased(dir))))]
     eq('无根预算写回夹具有效：persistListAndStatus 与 saveTask 确实写回了 task.json（updated_at 已刷新）',
       noBudget.map(text => typeof text === 'string' ? JSON.parse(text).updated_at !== STAMP : text), [true, true])
     eq('没有 budget_usd 键的任务经 persistListAndStatus 与 saveTask 整份写回后，五张进度表里每个数字的原文不变',
@@ -9564,8 +9715,8 @@ suite('D19', '续跑进度字段先验校验')
       [['null'], ['5e-324']])
     eq('整份写回夹具有效：写回前 collect 按原文判定，两份只坏一处的任务各只拒绝那一张表并点名原文 -1e400 与 3e-324',
       [negativeNamed(negativeText), subnormalNamed(subnormalText)], [[true, true, true], [true, true, true]])
-    const writers = [(dir: string) => saveTask(dir, loadTask(dir)),
-      (dir: string) => { new Budget(loadTask(dir), () => {}, snapshot => saveCostCheckpoint(dir, snapshot)).reserve(TEST_IG) }]
+    const writers = [(dir: string) => saveTask(leased(dir), loadTask(leased(dir))),
+      (dir: string) => { new Budget(loadTask(leased(dir)), () => {}, snapshot => saveCostCheckpoint(leased(dir), snapshot)).reserve(TEST_IG) }]
     const negative = writers.map((write, i) => readBack(seeded(`negative-${i}`, negativeText), write))
     const subnormal = writers.map((write, i) => readBack(seeded(`subnormal-${i}`, subnormalText), write))
     eq('整份写回夹具有效：负溢出与部分下溢两份任务经 saveTask 与费用检查点确实写回（updated_at 已刷新）',
@@ -9593,10 +9744,10 @@ suite('D19', '续跑进度字段先验校验')
     // 未完成的任务、进度手写为 0 与 0.0（D19.b 允许，D19.d 不要求互相推算）：按 collect 的顺序推进，经费用检查点再 saveTask 整份写回。
     const ZERO = [['done', 0, ''], ['offsets', '0', '0'], ['answered', '0', '0'], ['found', '0', '0.0'], ['pages', '0', '0']] as const
     const zeroText = progressText(ZERO), advanced = readBack(seeded('zero-advanced', zeroText), dir => {
-      const state = loadTask(dir)
+      const state = loadTask(leased(dir))
       state.offsets![0] = 9; state.answered![0] = 3; state.found![0] = 5; state.pages![0] = 2
-      new Budget(state, () => {}, snapshot => saveCostCheckpoint(dir, snapshot)).reserve(TEST_IG)
-      saveTask(dir, state)
+      new Budget(state, () => {}, snapshot => saveCostCheckpoint(leased(dir), snapshot)).reserve(TEST_IG)
+      saveTask(leased(dir), state)
     })
     eq('整份写回夹具有效：done 为空、进度手写为 0 与 0.0 的未完成任务合法，collect 不拒绝；推进后确实写回（updated_at 已刷新）',
       [problemsOf(zeroText), typeof advanced === 'string' ? JSON.parse(advanced).updated_at !== STAMP : advanced], [[], true])
@@ -10154,7 +10305,7 @@ function dirWith(creators: unknown, raw?: unknown): string {
 
 /** 【猜】读入函数拒绝＝抛错，问题清单在 message 里。交回 message；没拒绝交回 undefined。 */
 function refusal(dir: string): string | undefined {
-  try { loadReviewCreatorInputs(dir); return undefined }
+  try { loadReviewCreatorInputs(leased(dir)); return undefined }
   // 只认读入拒收（ReviewInputError）；别的异常是读入函数自己崩了，不算拒收，照抛让这一组红（CodeRabbit 第一轮，作者改）
   catch (e) { if (e instanceof ReviewInputError) return e.message; throw e }
 }
@@ -10162,7 +10313,7 @@ const refused = (rec: Record<string, unknown>): boolean => refusal(dirWith([rec]
 
 /** 读得进来就交回 creators.json 的第一条；被拒就交回一句话（让 eq 红得看得懂）。 */
 function loaded(rec: Record<string, unknown>): unknown {
-  try { return loadReviewCreatorInputs(dirWith([rec])).previous[0] }
+  try { return loadReviewCreatorInputs(leased(dirWith([rec]))).previous[0] }
   catch (e) { return `被拒绝了：${e instanceof Error ? e.message : String(e)}` }
 }
 const pick = (v: unknown): unknown => {
@@ -22021,7 +22172,7 @@ suite('D14', '费用检查点只推进费用，保留盘上业务与精确预算
         answered: { 0: 99 }, found: { 0: 99 }, memory_status: 'ok' })
       const snapshots: CostSnapshot[] = []
       const budget = new Budget(state, () => {}, (snapshot: CostSnapshot) => {
-        saveCostCheckpoint(dir, snapshot); snapshots.push(structuredClone(snapshot))
+        saveCostCheckpoint(leased(dir), snapshot); snapshots.push(structuredClone(snapshot))
       })
       const before = Date.now(), receipt = budget.reserve(TEST_IG), after = Date.now()
       const savedText = rf(task, 'utf8'), saved = JSON.parse(savedText)
@@ -22075,7 +22226,7 @@ suite('D14', '费用检查点只推进费用，保留盘上业务与精确预算
         const dir = join(root, name)
         if (name === 'missing-task') mkdirSync(dir)
         let threw = false
-        try { saveCostCheckpoint(dir, pure.snapshot()) } catch { threw = true }
+        try { saveCostCheckpoint(leased(dir), pure.snapshot()) } catch { threw = true }
         ok(`${name} 费用保存报错`, threw)
         eq(`${name} 没有凭空产生 task.json`, existsSync(join(dir, 'task.json')), false)
       }
@@ -22098,7 +22249,7 @@ suite('D14', '费用检查点只推进费用，保留盘上业务与精确预算
         ['custom', 'costlike', 'cost_ledger', 'n'], ['brand_calibration', 'budget_usd']]
       mkdirSync(dir); writeFileSync(task, text)
       let wrote: unknown = true
-      try { new Budget(readCostDocument(text), () => {}, snapshot => saveCostCheckpoint(dir, snapshot)).reserve(TEST_IG) } catch (error) { wrote = String(error) }
+      try { new Budget(readCostDocument(text), () => {}, snapshot => saveCostCheckpoint(leased(dir), snapshot)).reserve(TEST_IG) } catch (error) { wrote = String(error) }
       const savedText = rf(task, 'utf8')
       eq('费用检查点业务字段夹具有效：写回确实发生（updated_at 已刷新），普通 JSON 往返会改掉这六个数字',
         [wrote, JSON.parse(savedText).updated_at !== STAMP, diskTokens(JSON.stringify(JSON.parse(text)), at)],
@@ -22213,7 +22364,7 @@ await group('d21-review-document', () => {
     return undefined
   }
   const writeFault = (document: unknown): unknown => {
-    try { writeAgentReviewDocument(dir, document) } catch (error) { return error }
+    try { writeAgentReviewDocument(leased(dir), document) } catch (error) { return error }
     return undefined
   }
   try {
@@ -22225,7 +22376,7 @@ await group('d21-review-document', () => {
     writeFileSync(file, JSON.stringify(empty))
     eq('D21 已有空正本返回 present', readAgentReviewDocument(dir).status, 'present')
     eq('D21 已有空正本仍有空评审与空轮次', readAgentReviewDocument(dir).document, empty)
-    writeAgentReviewDocument(dir, complete)
+    writeAgentReviewDocument(leased(dir), complete)
     eq('D21 合法评审读写往返保留全部字段', readAgentReviewDocument(dir).document, complete)
     eq('D21 同名跨平台评审各自保留', Object.keys(readAgentReviewDocument(dir).document.reviews),
       ['tiktok:marie', 'instagram:marie'])
@@ -22579,14 +22730,14 @@ await group('d22-review-rounds', () => {
     let readError: unknown, writeError: unknown
     try { readAgentReviewDocument(dir) } catch (error) { readError = error }
     writeFileSync(file, originalBytes)
-    try { writeAgentReviewDocument(dir, value) } catch (error) { writeError = error }
+    try { writeAgentReviewDocument(leased(dir), value) } catch (error) { writeError = error }
     return readError instanceof ReviewInputError && writeError instanceof ReviewInputError
       && readError.message.includes(file) && writeError.message.includes(file)
       && readError.message.includes(location) && writeError.message.includes(location)
       && rf(file, 'utf8') === originalBytes
   }
   try {
-    const roundtrip = attempt(() => { writeAgentReviewDocument(dir, legal); return readAgentReviewDocument(dir).document })
+    const roundtrip = attempt(() => { writeAgentReviewDocument(leased(dir), legal); return readAgentReviewDocument(dir).document })
     eq('D22 合法非空轮次读写保留身份时间来源及评审原值', roundtrip, legal)
     const roundFaults: Array<[unknown, string]> = [
       [alter(d => { d.rounds[0].round_id = ' ' }), 'rounds[0].round_id'],
@@ -22630,7 +22781,7 @@ await group('d22-review-rounds', () => {
     const standalone = clone(legal)
     standalone.rounds[1].candidates[0].source_tasks![0].task_index = 99
     eq('D22 JSON 读写只核快照结构不借当前任务否定安全下标',
-      attempt(() => { writeAgentReviewDocument(dir, standalone); return readAgentReviewDocument(dir).document }), standalone)
+      attempt(() => { writeAgentReviewDocument(leased(dir), standalone); return readAgentReviewDocument(dir).document }), standalone)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 
   const previous = [creator('tiktok', '@Old', { source_tasks: [2, 0, 2, 1], cross_platform: true, linked_handle: 'instagram:old' })]
@@ -24055,7 +24206,7 @@ await group('d21-task-reviews', () => {
     suite('D21', '任务评审准备与投影只读，保存以真实内容变化为准')
     const absent = directory('absent', undefined, header)
     const absentBefore = disk(absent)
-    const empty = prepareTaskReviews(absent, state, [], t0, [])
+    const empty = prepareTaskReviews(leased(absent), state, [], t0, [])
     eq('任务评审：缺席空正本仅准备不落盘', disk(absent), absentBefore)
     eq('任务评审：空正本保存返回未写入', empty.save(t1), false)
     eq('任务评审：空正本保存后仍无文件', existsSync(join(absent, 'agent-review.json')), false)
@@ -24063,27 +24214,27 @@ await group('d21-task-reviews', () => {
     const brokenJson = directory('broken-json', undefined, header)
     writeFileSync(join(brokenJson, 'agent-review.json'), '{"version":')
     const brokenJsonBefore = disk(brokenJson)
-    const jsonError = caught(() => prepareTaskReviews(brokenJson, state, [], t0, []))
+    const jsonError = caught(() => prepareTaskReviews(leased(brokenJson), state, [], t0, []))
     ok('任务评审：坏正本明确定位并拒绝', jsonError instanceof ReviewInputError && String(jsonError).includes(join(brokenJson, 'agent-review.json')))
     eq('任务评审：坏正本拒绝保留所有文件', disk(brokenJson), brokenJsonBefore)
     const badCsv = directory('bad-csv', saved(), '')
     const badCsvBefore = disk(badCsv)
-    const csvError = caught(() => prepareTaskReviews(badCsv, state, [], t0, []))
+    const csvError = caught(() => prepareTaskReviews(leased(badCsv), state, [], t0, []))
     ok('任务评审：已有空人工文件拒绝', csvError instanceof ReviewInputError && String(csvError).includes(join(badCsv, 'manual-feedback.csv')))
     eq('任务评审：人工文件拒绝不落盘', disk(badCsv), badCsvBefore)
     const manualDirectory = directory('manual-directory', saved())
     mkdirSync(join(manualDirectory, 'manual-feedback.csv'))
-    const directoryError = caught(() => prepareTaskReviews(manualDirectory, state, [], t0, []))
+    const directoryError = caught(() => prepareTaskReviews(leased(manualDirectory), state, [], t0, []))
     ok('任务评审：人工路径为目录不能当缺席', directoryError instanceof ReviewInputError && String(directoryError).includes(join(manualDirectory, 'manual-feedback.csv')))
     const dangling = directory('dangling-manual', saved())
     symlinkSync(join(dangling, 'missing-target'), join(dangling, 'manual-feedback.csv'))
-    const danglingError = caught(() => prepareTaskReviews(dangling, state, [], t0, []))
+    const danglingError = caught(() => prepareTaskReviews(leased(dangling), state, [], t0, []))
     ok('任务评审：悬空人工链接不能当缺席', danglingError instanceof ReviewInputError && String(danglingError).includes(join(dangling, 'manual-feedback.csv')))
 
     const legacyDir = directory('legacy')
     const previous = [mk('tiktok', '@Old', { fit: '✅', fit_reason: 'legacy reason', outreach_draft: 'legacy draft' })]
     const previousBefore = copy(previous), stateBefore = copy(state), legacyBefore = disk(legacyDir)
-    const legacy = prepareTaskReviews(legacyDir, state, previous, t0, [])
+    const legacy = prepareTaskReviews(leased(legacyDir), state, previous, t0, [])
     eq('任务评审：缺席正本迁入仅实际旧判断', legacy.document.reviews['tiktok:old'], {
       account_keys: ['tiktok:old'], fit: '✅', fit_reason: 'legacy reason', outreach_draft: 'legacy draft',
     })
@@ -24120,7 +24271,7 @@ await group('d21-task-reviews', () => {
 
     const authorityDir = directory('authority', { version: 1, updated_at: t0, reviews: {}, rounds: [] }, header)
     const stale = mk('tiktok', 'alpha', { fit: '❌', fit_reason: 'deleted reason', outreach_draft: 'deleted draft' })
-    const authority = prepareTaskReviews(authorityDir, state, [stale], t0, [])
+    const authority = prepareTaskReviews(leased(authorityDir), state, [stale], t0, [])
     eq('任务评审：已有空正本不复活旧投影判断', authority.document.reviews, {})
     const withoutReview = authority.project([stale], [], undefined)[0]
     eq('任务评审：删除正本评审后旧字段清除', [withoutReview.fit === undefined, withoutReview.fit_reason === undefined, withoutReview.outreach_draft === undefined, withoutReview.review_status], [true, true, true, '未评'])
@@ -24129,13 +24280,13 @@ await group('d21-task-reviews', () => {
     const mismatch = saved()
     mismatch.rounds[0].candidates[0].source_tasks![0].keyword = 'different saved keyword'
     const mismatchDir = directory('source-mismatch', mismatch, header), mismatchBefore = disk(mismatchDir)
-    const sourceError = caught(() => prepareTaskReviews(mismatchDir, state, [], t1, []))
+    const sourceError = caught(() => prepareTaskReviews(leased(mismatchDir), state, [], t1, []))
     ok('任务评审：冻结来源错配定位轮次并拒绝', sourceError instanceof ReviewInputError && String(sourceError).includes('r-old') && String(sourceError).includes(join(mismatchDir, 'agent-review.json')))
     eq('任务评审：来源错配不改历史或其他文件', disk(mismatchDir), mismatchBefore)
     const badLegacyDir = directory('bad-legacy')
     const badLegacyBefore = disk(badLegacyDir)
     const invalidLegacy = mk('tiktok', 'old', { fit: 'not-a-fit' as Creator['fit'] })
-    const legacyError = caught(() => prepareTaskReviews(badLegacyDir, state, [invalidLegacy], t0, []))
+    const legacyError = caught(() => prepareTaskReviews(leased(badLegacyDir), state, [invalidLegacy], t0, []))
     ok('任务评审：旧判断非法不能迁移后保存', legacyError instanceof ReviewInputError)
     eq('任务评审：旧判断拒绝不创建正本', disk(badLegacyDir), badLegacyBefore)
 
@@ -24144,7 +24295,7 @@ await group('d21-task-reviews', () => {
     const unkeyed = (label: string, creator: Record<string, unknown>) => {
       const dir = directory(`unkeyed-legacy-${label}`)
       const before = disk(dir)
-      const error = caught(() => prepareTaskReviews(dir, state, [mk('tiktok', 'fine'), creator as unknown as Creator], t0, []))
+      const error = caught(() => prepareTaskReviews(leased(dir), state, [mk('tiktok', 'fine'), creator as unknown as Creator], t0, []))
       const text = String(error)
       const located = text.includes(join(dir, 'agent-review.json')) && text.includes('第 2 条') && text.includes(String(creator.platform))
       return { rejected: error instanceof ReviewInputError, located, text, kept: JSON.stringify(disk(dir)) === JSON.stringify(before) }
@@ -24164,12 +24315,12 @@ await group('d21-task-reviews', () => {
     // 只带一个空值的旧字段也算「带着」：按真假判会跳过它，投影随后照样把这个字段清掉。
     ok('任务评审：旧判断只有 fit_reason 为 null 时也拒绝', unkeyed('null-reason', { platform: 'tiktok', handle: 'bad-null', fit_reason: null }).rejected)
     ok('任务评审：旧判断只有 outreach_draft 为空串时也拒绝', unkeyed('empty-draft', { platform: 'tiktok', handle: 'bad-empty', outreach_draft: '' }).rejected)
-    const twoBad = String(caught(() => prepareTaskReviews(directory('unkeyed-legacy-two'), state,
+    const twoBad = String(caught(() => prepareTaskReviews(leased(directory('unkeyed-legacy-two')), state,
       [mk('tiktok', 'fine'), { platform: 'tiktok', handle: 'bad-one', fit: '✅' } as unknown as Creator, { platform: 'youtube', handle: 'two', outreach_draft: 'x' } as unknown as Creator], t0, [])))
     ok('任务评审：两条旧判断都规范化不了时一次报完', twoBad.includes('第 2 条') && twoBad.includes('"bad-one"') && twoBad.includes('第 3 条') && twoBad.includes('"two"'))
     // 不多拒：没有旧判断字段、已是新评审或已评过的记录本来就不迁，账号坏了也照常放行；正本在场时不迁移，也不查。
     const passes = (label: string, creator: Record<string, unknown>, document?: unknown) =>
-      !(caught(() => prepareTaskReviews(directory(`unkeyed-pass-${label}`, document), state, [creator as unknown as Creator], t0, [])) instanceof Error)
+      !(caught(() => prepareTaskReviews(leased(directory(`unkeyed-pass-${label}`, document)), state, [creator as unknown as Creator], t0, [])) instanceof Error)
     ok('任务评审：没有旧判断字段的坏账号照常准备', passes('plain', { platform: 'tiktok', handle: 'bad-name' }))
     ok('任务评审：带新评审字段的坏账号照常准备', passes('new-fields', { platform: 'tiktok', handle: 'bad-name', eligibility: '合格', outreach_draft: 'x' }))
     ok('任务评审：review_status 已评的坏账号照常准备', passes('reviewed', { platform: 'tiktok', handle: 'bad-name', review_status: '已评', outreach_draft: 'x' }))
@@ -24185,7 +24336,7 @@ await group('d21-task-reviews', () => {
       mkdirSync(dir)
       writeFileSync(join(dir, 'creators.json'), JSON.stringify(previous))
       if (raw !== undefined) writeFileSync(join(dir, 'creators.raw.json'), JSON.stringify(raw))
-      const error = caught(() => loadReviewCreatorInputs(dir))
+      const error = caught(() => loadReviewCreatorInputs(leased(dir)))
       return { dir, error, text: String(error) }
     }
     const refuses = (label: string, record: unknown, field: string, value: string) => {
@@ -24225,7 +24376,7 @@ await group('d21-task-reviews', () => {
     mkdirSync(deepDir)
     // 嵌套深到 JSON.stringify 栈溢出：报错仍要是一行输入错误，不是「Maximum call stack size exceeded」
     writeFileSync(join(deepDir, 'creators.json'), `[{"platform":"tiktok","handle":"deep","bio_links":${'['.repeat(depth)}${']'.repeat(depth)}}]`)
-    const deep = caught(() => loadReviewCreatorInputs(deepDir))
+    const deep = caught(() => loadReviewCreatorInputs(leased(deepDir)))
     ok('手改坏的记录：嵌套深到印不出原值时仍指出是哪条哪个字段', deep instanceof ReviewInputError && String(deep).includes('第 1 条') && String(deep).includes('bio_links') && String(deep).includes('印不出'))
     // 不多拒：形状对的记录原样读入；其余字段的类型、陌生平台名不在本条检查之内。
     // f 原先拿 followers: 'many' 当「别的字段类型不对」的例子；D21.u（ADR-227）起粉丝数、作品数也查，换成关注数
@@ -24237,31 +24388,31 @@ await group('d21-task-reviews', () => {
     ]
     const passed = shaped('passing', passing)
     ok('手改坏的记录：形状对的记录照常读入', passed.error === undefined)
-    eq('手改坏的记录：读入的内容与盘上一致', passed.error === undefined ? loadReviewCreatorInputs(passed.dir).previous : undefined, passing)
+    eq('手改坏的记录：读入的内容与盘上一致', passed.error === undefined ? loadReviewCreatorInputs(leased(passed.dir)).previous : undefined, passing)
     criterion('D21.t')
 
     suite('D23', '任务人工授权以准备开始时已保存候选为界')
     // Generated tokens are adversarial input, never an expected ID or an authorization oracle.
     const tokenDir = directory('authorization-token', saved())
-    const tokenContext = prepareTaskReviews(tokenDir, state, [mk('instagram', 'new', { source_tasks: [1] })], t1, [])
+    const tokenContext = prepareTaskReviews(leased(tokenDir), state, [mk('instagram', 'new', { source_tasks: [1] })], t1, [])
     const token = tokenContext.document.rounds.find(r => r.candidates.some(c => c.account_key === 'instagram:new'))!.round_id
     const unauthorizedDir = directory('not-in-original-pool', saved(), header + row('instagram', 'new', '', 'yes', '', token))
     const unauthorizedBefore = disk(unauthorizedDir)
-    const unauthorizedError = caught(() => prepareTaskReviews(unauthorizedDir, state, [mk('instagram', 'new', { source_tasks: [1] })], t1, []))
+    const unauthorizedError = caught(() => prepareTaskReviews(leased(unauthorizedDir), state, [mk('instagram', 'new', { source_tasks: [1] })], t1, []))
     ok('任务评审：旧名单尚未保存候选不授权人工行', unauthorizedError instanceof ReviewInputError && String(unauthorizedError).includes(join(unauthorizedDir, 'manual-feedback.csv')))
     eq('任务评审：越界人工反馈拒绝不保存旧池', disk(unauthorizedDir), unauthorizedBefore)
     const migrationTokenDir = directory('migration-token')
     const migrationPrevious = [mk('tiktok', 'old', { fit: '✅' })]
-    const migrationTokenContext = prepareTaskReviews(migrationTokenDir, state, migrationPrevious, t0, [])
+    const migrationTokenContext = prepareTaskReviews(leased(migrationTokenDir), state, migrationPrevious, t0, [])
     const migrationToken = migrationTokenContext.document.rounds[0].round_id
     const outsideMigration = directory('manual-before-migration', undefined, header + row('tiktok', 'old', '', 'yes', '', migrationToken))
     const outsideMigrationBefore = disk(outsideMigration)
-    const migrationAuthError = caught(() => prepareTaskReviews(outsideMigration, state, migrationPrevious, t0, []))
+    const migrationAuthError = caught(() => prepareTaskReviews(leased(outsideMigration), state, migrationPrevious, t0, []))
     ok('任务评审：本次 legacy 迁移不能授权初始池外人工行', migrationAuthError instanceof ReviewInputError)
     eq('任务评审：越界人工行拒绝后缺席正本仍缺席', disk(outsideMigration), outsideMigrationBefore)
     const relationDir = directory('relations', saved(), header + row('tiktok', 'alpha', '', 'yes') + row('instagram', 'beta', '', 'no'))
     const initialRelations = [mk('tiktok', 'alpha', { linked_handle: 'instagram:unanswered' })]
-    const relationContext = prepareTaskReviews(relationDir, state, [], t0, initialRelations)
+    const relationContext = prepareTaskReviews(leased(relationDir), state, [], t0, initialRelations)
     initialRelations[0].linked_handle = 'instagram:beta'
     eq('任务评审：调用方改关联输入不改变原关系快照', relationContext.project([], []), [])
     relationContext.freezeCandidates([mk('instagram', 'new', { source_tasks: [1] })], t1)
@@ -24289,7 +24440,7 @@ await group('d21-task-reviews', () => {
       manual_adopted: 'no', manual_content_fit: 'low', effective_priority: '暂不采用',
     })]
     const inputBefore = copy(input), projectionBefore = disk(projectionDir)
-    const projectedContext = prepareTaskReviews(projectionDir, state, [], t0, input)
+    const projectedContext = prepareTaskReviews(leased(projectionDir), state, [], t0, input)
     const projected = projectedContext.project(input, input, 'brand-v1')
     eq('任务评审：投影保持成员和原顺序', projected.map(c => `${c.platform}:${c.handle}`), ['instagram:outside', 'tiktok:alpha'])
     eq('任务评审：先重建 Agent 字段并保留缺失 fit', [projected[1].eligibility, projected[1].adoption_priority, projected[1].review_status, projected[1].fit === undefined, projected[1].fit_reason === undefined, projected[1].outreach_draft === undefined], ['合格', '备选', '已评', true, true, true])
@@ -24305,13 +24456,13 @@ await group('d21-task-reviews', () => {
     eq('任务评审：当前校准版本控制状态且保留原判断', [staleVersion.review_status, staleVersion.eligibility, staleVersion.adoption_priority, projectedContext.document.reviews['tiktok:alpha'].brand_calibration_version], ['待重评', '合格', '备选', 'brand-v1'])
     eq('任务评审：成功重复投影不改任务文件', disk(projectionDir), projectionBefore)
     const fallbackDir = directory('agent-fallback', reviewed, header)
-    const fallback = prepareTaskReviews(fallbackDir, state, [], t0, [])
+    const fallback = prepareTaskReviews(leased(fallbackDir), state, [], t0, [])
     eq('任务评审：已评明确 Agent 建议可用于展示', fallback.project([mk('tiktok', 'alpha')], [], 'brand-v1')[0].effective_priority, '备选')
     eq('任务评审：过期 Agent 建议展示为待核实', fallback.project([mk('tiktok', 'alpha')], [], 'brand-v2')[0].effective_priority, '待核实')
 
     suite('D21', '真实保存失败不能吞掉待保存内容')
     const retryDir = directory('retry', saved(), header)
-    const retry = prepareTaskReviews(retryDir, state, [], t0, [])
+    const retry = prepareTaskReviews(leased(retryDir), state, [], t0, [])
     retry.freezeCandidates([mk('instagram', 'retry_new', { source_tasks: [1] })], t1)
     const beforeFailure = disk(retryDir), held = join(root, 'held-retry')
     // A regular file blocks the original directory path; the old document stays intact in held.
@@ -24349,7 +24500,7 @@ await group('feedback-template-crossings', async () => {
     eq('D26交点-同一点请求观察阳性', requests, 1); if (requests !== 1) return;
     requests = 0;
     const { runManualFeedbackTemplate } = await import('./lib/feedback-template-task.js');
-    const result = runManualFeedbackTemplate(dir);
+    const result = runManualFeedbackTemplate(leased(dir));
     eq('D26交点-新人工格只有未评空值', fs.readFileSync(path.join(dir, 'manual-feedback.csv'), 'utf8'), expected);
     ok('D26交点-原判断与名单字节保留', fs.readFileSync(path.join(dir, 'task.json'), 'utf8') === task && fs.readFileSync(path.join(dir, 'agent-review.json'), 'utf8') === agent && fs.readFileSync(path.join(dir, 'creators.json'), 'utf8') === creators && !fs.existsSync(path.join(dir, 'creators.raw.json')));
     tension('D26', 'P1');
@@ -24380,7 +24531,7 @@ await group('feedback-template-crossings', async () => {
       const at = path.join(d27Dir, `t${++made}`), file = path.join(at, 'task.json'), csv = path.join(at, 'manual-feedback.csv');
       fs.mkdirSync(at); fs.writeFileSync(file, text + '\n'); fs.writeFileSync(path.join(at, 'agent-review.json'), agent); fs.writeFileSync(path.join(at, 'creators.json'), creators);
       let result: { status?: unknown } | undefined, error: unknown;
-      try { result = runManualFeedbackTemplate(at); } catch (caught) { error = caught; }
+      try { result = runManualFeedbackTemplate(leased(at)); } catch (caught) { error = caught; }
       const said = error instanceof Error ? error.message.split(d27Dir).join('<D>') : '';
       return { result, error, said, kept: fs.readFileSync(file, 'utf8') === text + '\n', csv: fs.existsSync(csv) };
     };
@@ -24931,7 +25082,7 @@ await group('u11-feedback-report-entry', async () => {
     writeFileSync(join(isolated, 'memory', 'creators.json'), JSON.stringify({ version: 1, updated_at: time, creators: { 'tiktok:pair': {
       platform: 'tiktok', handle: 'pair', nickname: 'pair', followers: 20000, first_seen: time, recommendations: [], contacted: true, replied: false, blocked: false, note: '',
     } } }))
-    const context = prepareTaskReviews(taskDir, { tasks }, creators, time, creators); context.project(creators, creators)
+    const context = prepareTaskReviews(leased(taskDir), { tasks }, creators, time, creators); context.project(creators, creators)
     const firstFeedback = context.feedback, firstDocument = context.document
     const getterExpected = u11Clone({ feedback, document })
     if (firstFeedback?.length) firstFeedback[0].manual_note = 'mutated copy'
@@ -26694,7 +26845,7 @@ suite('D20', '内容哈希版本按规范化 JSON 算出，复算只核对已有
       tasks: [{ keyword: 'lamp', dimension: 'category', platform: 'tiktok' }],
       brand_calibration: { ...deepCalibration, version: deepVersion },
     }
-    const prepared = attempt(() => prepareTaskReviews(reviewDir, deepState, [], '2026-10-10T00:00:00Z', []))
+    const prepared = attempt(() => prepareTaskReviews(leased(reviewDir), deepState, [], '2026-10-10T00:00:00Z', []))
     eq('评审准备：校准未列出的键挂十万层嵌套、版本一致时照常完成，不因深度抛错', typeof prepared === 'object' || String(prepared).slice(0, 80), true)
   } finally { rmSync(reviewDir, { recursive: true, force: true }) }
 
@@ -26850,7 +27001,7 @@ suite('D20', '内容哈希版本按规范化 JSON 算出，复算只核对已有
     const runAt = (dir: string) => {
       const file = join(dir, 'task.json'), before = rf(file, 'utf8'), stamp = stampOf(file)
       let result: { status?: unknown; version?: unknown } | undefined, error: unknown
-      try { result = runCalibrationVersion(dir) } catch (caught) { error = caught }
+      try { result = runCalibrationVersion(leased(dir)) } catch (caught) { error = caught }
       const said = error instanceof Error ? error.message.split(dupDir).join('<D>') : ''
       return { result, error, said, kept: rf(file, 'utf8') === before && stampOf(file) === stamp }
     }
@@ -26918,7 +27069,7 @@ suite('D20', '内容哈希版本按规范化 JSON 算出，复算只核对已有
     const runAt = (dir: string) => {
       const file = join(dir, 'task.json'), before = rf(file, 'utf8'), stamp = stampOf(file)
       let result: { status?: unknown; version?: unknown } | undefined, error: unknown
-      try { result = runCalibrationVersion(dir) } catch (caught) { error = caught }
+      try { result = runCalibrationVersion(leased(dir)) } catch (caught) { error = caught }
       const said = error instanceof Error ? error.message.split(d27Dir).join('<D>') : ''
       return { result, error, said, kept: rf(file, 'utf8') === before && stampOf(file) === stamp }
     }

@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { isAbsence, mkdirDurable, writeFileAtomic, writeTarget } from './atomic.js'
 import { PLATFORMS, creatorKey, textProblem, type Creator, type MemoryStatus } from './types.js'
 import { normalizedAccountKey } from './review.js'
+import type { MemoryPass } from './write-lease.js'
 
 /** D4：本地单文件，不做多人共享。团队场景需另行设计。 */
 const DEFAULT_FILE = 'memory/creators.json'
@@ -10,6 +11,8 @@ const DEFAULT_FILE = 'memory/creators.json'
 /** 可注入路径 —— 否则这套规则只能靠「看起来对」，测不了 */
 let FILE = DEFAULT_FILE
 export function useMemoryFile(path: string): void { FILE = path }
+/** 记忆文件此刻在哪（`write-lease.ts` 拿它所在目录的锁） */
+export const memoryFile = (): string => FILE
 
 export type { MemoryStatus }
 
@@ -470,7 +473,7 @@ export type WriteBackResult =
  * 带进来的是空白也算首次读不出。不带时照旧这一次自己读、自己报。
  */
 export function recordRecommendations(
-  creators: Creator[], product: string, task?: string,
+  _pass: MemoryPass, creators: Creator[], product: string, task?: string,
   opts?: { prior_unreadable: string },
 ): WriteBackResult {
   if (opts?.prior_unreadable !== undefined) return { written: false, reason: opts.prior_unreadable }

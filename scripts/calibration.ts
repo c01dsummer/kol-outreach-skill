@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { runCalibrationVersion } from './lib/calibration-version-task.js'
 import { ReviewInputError } from './lib/review.js'
 import { taskFile } from './lib/task.js'
+import { lockTaskDir } from './lib/write-lease.js'
 
 const usage = (): never => {
   console.error('用法：calibration version --dir <既有任务目录>')
@@ -20,6 +21,8 @@ for (let i = 0; i < args.length; i++) {
   dir = resolve(value)
 }
 const taskDir = dir ?? usage()
+// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+lockTaskDir('calibration', taskDir)
 try {
   const result = runCalibrationVersion(taskDir)
   // D20.m：缺席照实说明，stdout 仍只有那一份 JSON

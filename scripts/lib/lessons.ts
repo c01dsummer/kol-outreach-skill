@@ -16,12 +16,15 @@ import { isAbsence, mkdirDurable, writeFileAtomic } from './atomic.js'
 import { readCostDocument, sourceDuplicates } from './cost-json.js'
 import { duplicateKeyProblems } from './duplicate-keys.js'
 import { PLATFORMS, textProblem } from './types.js'
+import type { LessonsPass, TaskDir } from './write-lease.js'
 
 /** 经验库目录与 Skill 规则文字所在目录；按当前目录算，与 `memory/creators.json` 一样。可注入，测试才测得了 */
 let DIR = 'memory/lessons'
 let SKILL = 'skill'
 export function useLessonsDir(path: string): void { DIR = path }
 export function useSkillDir(path: string): void { SKILL = path }
+/** 经验库目录此刻在哪（`write-lease.ts` 拿它的锁） */
+export const lessonsDir = (): string => DIR
 
 /** 一条经验的归因：这次分歧能不能就归到这一条；一次改了几样、或只有一个例子，写「混杂」（D31.d） */
 export const ATTRIBUTIONS = ['能归到这一条', '混杂'] as const
@@ -179,7 +182,7 @@ export class LessonRejected extends Error {}
  * 规则版本与写入时刻由这里填，草稿里带了就拒 —— 不许起草的一方替这条经验报版本（D31.e）。
  * 五项不齐不写（D31.d）；原文件读不出来不写，也不新建一份去盖它（D31.u）。
  */
-export function addLesson(category: string, draft: unknown, now: string): { file: string; count: number } {
+export function addLesson(_pass: LessonsPass, category: string, draft: unknown, now: string): { file: string; count: number } {
   const badName = categoryProblem(category)
   if (badName) throw new LessonRejected(`品类名 ${badName}（这里是 ${JSON.stringify(category)}）`)
   if (isObject(draft) && (Object.hasOwn(draft, 'rule_version') || Object.hasOwn(draft, 'added_at'))) {
@@ -247,6 +250,9 @@ const isRecord = (v: unknown): v is LessonsRecord => {
   return v.lessons.every((l: unknown, i: number) => isObject(l) && l.index === i + 1
     && (VERSION_STATES as readonly unknown[]).includes(l.state) && typeof l.situation === 'string')
 }
+
+/** 任务目录里那份读取记录的路径；要拿着任务目录的锁才拿得到（写它的只有 `lessons read`，ADR-264） */
+export const lessonsSeenFile = (dir: TaskDir): string => join(dir, LESSONS_READ_FILE)
 
 /** 读任务目录里的读取记录：没有就是没读过；读不出来、形状不对都报读不出来，不猜它记了什么 */
 export function readLessonsSeen(dir: string): LessonsSeen {

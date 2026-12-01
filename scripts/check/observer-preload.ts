@@ -7,8 +7,9 @@
  * 环境变量**名**、看得见的网卡），再把 `fetch` 换成按脚本应答的那一份 —— 每个请求在答之前先写一行事件；入口退出时写 close。
  *
  * 观察器看不到的执行上下文一律不许入口起（ADR-70 末尾「修复轮 1」）：主线程里换掉 `Worker` 的构造、`child_process` 起进程的
- * 那几个函数与 `process.execve`，一起就记故障、叫停。唯一放过的是加载器自己的 esbuild 服务线程 —— tsx 转译时由 esbuild 起，
- * 文件是 tsx 用的那份 esbuild 的 `lib/main.js`、`execArgv` 为空（不加载预加载、不跑入口代码）。armed 之后主线程把运行 id 与
+ * 那几个函数与 `process.execve`，一起就记故障、叫停。放过的只有两种：加载器自己的 esbuild 服务线程 —— tsx 转译时由 esbuild 起，
+ * 文件是 tsx 用的那份 esbuild 的 `lib/main.js`、`execArgv` 为空（不加载预加载、不跑入口代码）；任务目录锁的心跳线程 ——
+ * 代码逐字等于 `lock-beat-source.ts` 的 `BEAT_SOURCE`、以代码直接起、`execArgv` 为空，只碰锁文件（ADR-264）。armed 之后主线程把运行 id 与
  * 事件文件的描述符交给后起的线程（`setEnvironmentData`）：一个线程拿着这份交接还加载了本文件，就是绕过了构造那一道的入口线程，
  * 记一条故障、结束这个线程 —— 主线程照常收尾也判不了零请求通过。主线程启用之前就有的线程（加载器的）没有交接，这里什么也不装。
  *
@@ -31,6 +32,7 @@ import { fileURLToPath } from 'node:url'
 import {
   API_KEY_PLACEHOLDER, OBSERVER_EXIT, OBSERVER_MARK, answer, scriptProblems, type ResponseScript, type ScriptResponse,
 } from './observer-rule.js'
+import { BEAT_SOURCE } from '../lib/lock-beat-source.js'
 
 // 加载这一刻的写函数：入口后来换掉 fs 的，事件照样写得进
 const { openSync, writeSync, readFileSync, realpathSync } = fs
@@ -101,10 +103,14 @@ if (!isMainThread) {
   const loaderThread = (file: unknown, options: { execArgv?: unknown } | undefined): boolean => {
     try { return realpathSync(file instanceof URL ? fileURLToPath(file) : String(file)) === esbuild && Array.isArray(options?.execArgv) && options.execArgv.length === 0 } catch { return false }
   }
+  // 任务目录锁的心跳线程（ADR-264）：代码逐字等于 `lock-beat-source.ts` 里那一段、以代码直接起（eval）、不带启动参数 ——
+  // 它只读写、碰锁文件与排队条，不连网，也不加载预加载与入口代码
+  const beatThread = (file: unknown, options: { eval?: unknown; execArgv?: unknown } | undefined): boolean =>
+    file === BEAT_SOURCE && options?.eval === true && Array.isArray(options.execArgv) && options.execArgv.length === 0
   const { Worker } = workerThreads
   Object.assign(workerThreads, { Worker: class extends Worker {
     constructor(file: string | URL, options?: ConstructorParameters<typeof Worker>[1]) {
-      if (!loaderThread(file, options)) refuse('Worker 线程')()
+      if (!loaderThread(file, options) && !beatThread(file, options)) refuse('Worker 线程')()
       super(file, options)
     }
   } })

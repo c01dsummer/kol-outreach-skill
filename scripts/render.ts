@@ -38,6 +38,7 @@ import { resumeProgressProblems } from './lib/resume-progress.js'
 import { asMemoryStatus } from './lib/types.js'
 import type { Creator, ManualMeasurement, TaskState } from './lib/types.js'
 import { EXIT } from './lib/exit-codes.js'
+import { lockMemory, lockTaskDir } from './lib/write-lease.js'
 
 /** 名单与交付物写不进去：原样打出错误，以保存失败（6）退出，不往下写别的（ADR-193） */
 const saveFailed = (e: unknown): never => { console.error(e); process.exit(EXIT.save) }
@@ -46,6 +47,8 @@ const i = process.argv.indexOf('--dir')
 const dir = i >= 0 ? process.argv[i + 1] : undefined
 if (!dir) { console.error('用法: tsx scripts/render.ts --dir <output/xxx>'); process.exit(2) }
 const ignoreMemory = process.argv.includes('--ignore-memory')
+// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+lockTaskDir('render', dir)
 
 // D16.n–q：只把任务读取错误当作输入错误；校验先于名单、交付物和记忆写入。
 let state: TaskState
@@ -183,7 +186,8 @@ const audienceGeo = creators.filter(c => c.audience_geo !== undefined).length
 // 读不读得出以上面那一次为准：这里只把它原样交下去，写不写由 recordRecommendations 判（D4.t）。
 // 首次读得出时不带第四参 —— 第四参只有「带着首次那一句」一种形状。
 const options = firstUnreadable === undefined ? undefined : { prior_unreadable: firstUnreadable }
-const writeBack = recordRecommendations(creators, state.product, taskId(dir), options)
+// 写回之前拿记忆的锁（在任务目录之后拿，先后固定，ADR-264）：别的任务的 render 正写着记忆就排队等
+const writeBack = recordRecommendations(lockMemory('render'), creators, state.product, taskId(dir), options)
 if (!writeBack.written) {
   // 原因有两类：读不出来（去修 JSON）和写不进去（去看权限/磁盘）。
   // **不要替用户断定是哪一类** —— 让他拿着真实原因去修对的地方（ADR-20）。

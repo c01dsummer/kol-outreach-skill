@@ -14,6 +14,7 @@ import { readCostDocument, sourceDuplicates } from './lib/cost-json.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import { saveTask, taskFile } from './lib/task.js'
 import { textProblem, type TaskState } from './lib/types.js'
+import { lockTaskDir } from './lib/write-lease.js'
 
 const usage = (): never => {
   console.error('用法：sender --dir <既有任务目录> --name <发件人姓名>')
@@ -44,6 +45,8 @@ if (bad !== undefined) {
   process.exit(2)
 }
 
+// 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+lockTaskDir('sender', taskDir)
 const file = taskFile(taskDir)
 let state: TaskState
 try {

@@ -25,12 +25,13 @@
  *
  * 时间、睡眠、心跳与说话都由调用方交进来（`LockEnv`），缺省取本机；测试换成假的，或者把一分钟缩短。
  */
-import { closeSync, existsSync, linkSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, linkSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { EXIT } from './exit-codes.js'
+import { BEAT_SOURCE } from './lock-beat-source.js'
 
 /** 锁文件名：任务目录与记忆目录里都叫这个 */
 export const LOCK_NAME = '.kol-lock.json'
@@ -249,36 +250,7 @@ export function takeOver(file: string, guard: string, staleKey: string, text: st
   } finally { removeIfSame(guard, text) }
 }
 
-// 心跳线程：只用 Node 自带的模块、不经 tsx，以一段代码直接起。主线停在等锁、忙着算东西时它照跳。
-const BEAT_SOURCE = `
-const { parentPort, workerData } = require('node:worker_threads')
-const fs = require('node:fs')
-const watched = new Map()
-parentPort.on('message', m => { if (m.drop !== undefined) watched.delete(m.drop); else watched.set(m.file, { ...m, off: new Int32Array(m.off) }) })
-// 主线放锁、撤排队条时先在共享的那一格里记下「不跳了」，再删文件
-const dropped = w => Atomics.load(w.off, 0) === 1
-setInterval(() => {
-  for (const [file, w] of watched) {
-    // 记下了就不当成被人接手、也不补回去
-    if (dropped(w)) { watched.delete(file); continue }
-    let now = null
-    // 只有「文件不在」算没了；别的读错（文件句柄用完、盘一时出错）这一跳先不判，下一跳再看
-    try { now = fs.readFileSync(file, 'utf8') } catch (e) { if (e.code !== 'ENOENT') continue }
-    if (now !== w.text) {
-      // 读之前主线可能刚记下「不跳了」、删了文件：读完再看一眼那一格，记下了就是自己放的，不是被人接手、也不补
-      if (dropped(w)) { watched.delete(file); continue }
-      if (w.kind === 'lock') { try { fs.writeSync(2, w.lost) } catch {} process.kill(process.pid, 'SIGKILL') }
-      if (now === null) {
-        try { fs.writeFileSync(file, w.text, { flag: 'wx' }) } catch {}
-        // 补的那一刻主线可能正好撤了排队条：补完再看一眼，撤了就把刚补的删掉，不留下一张没人跳的排队条
-        if (dropped(w)) { try { if (fs.readFileSync(file, 'utf8') === w.text) fs.unlinkSync(file) } catch {} watched.delete(file) }
-      }
-      continue
-    }
-    try { const t = new Date(); fs.utimesSync(file, t, t) } catch {}
-  }
-}, workerData.beatMs)
-`
+// 心跳线程跑的那一段代码在 `lock-beat-source.ts`：观察器也要逐字认它，单放一份、不带任何 import（ADR-264）
 
 /** 本机的心跳：第一次登记时起那个线程；线程不拖住进程退出 */
 export function threadBeater(beatMs: number): Beater {
@@ -322,15 +294,12 @@ export const hostLockEnv = (timing: LockTiming = HOST_TIMING): LockEnv => {
 }
 
 /**
- * 入口用：开跑先拿 `dir` 的锁（拿不到就排队等），拿到了才读写；进程结束时（正常结束、`process.exit`、
- * 没接住的异常）放掉。接手了陈旧锁，在 stderr 说一句接手的是谁留下的。
- *
- * `dir` 不存在时不拿锁、照常往下走：这几个命令都只改已经建好的任务，读不到 task.json 自会照原来那样报；
- * 要新建目录的先建目录再调这里。别的文件错误（目录写不进去、所在的盘不支持硬链接）说成人话、
- * 以 `EXIT.runtime` 结束 —— 那时还没读写任何东西。被信号杀掉时放不了锁，留下的锁一分钟没心跳就由下一个接手。
+ * 入口经 `write-lease.ts` 调这里：开跑先拿 `dir` 的锁（拿不到就排队等），拿到了才读写；
+ * 进程结束时（正常结束、`process.exit`、没接住的异常）放掉，也交回放锁的函数给被信号叫停时用。
+ * 接手了陈旧锁，在 stderr 说一句接手的是谁留下的。`dir` 要已经存在。文件错误（目录写不进去、所在的盘不支持硬链接）说成人话、
+ * 以 `EXIT.runtime` 结束 —— 那时还没读写任何东西。被 SIGKILL 杀掉时放不了锁，留下的锁一分钟没心跳就由下一个接手。
  */
-export function holdLock(dir: string, what: string, command: string, env: LockEnv = hostLockEnv()): void {
-  if (!existsSync(dir)) return
+export function holdLock(dir: string, what: string, command: string, env: LockEnv = hostLockEnv()): () => void {
   let h: Held
   try { h = acquireLock(dir, command, env) }
   catch (e) {
@@ -342,4 +311,5 @@ export function holdLock(dir: string, what: string, command: string, env: LockEn
   }
   if (h.tookOver !== undefined) env.say(`ℹ ${what}留着一把${spell(env.timing.staleMs)}没有心跳的锁（${describe(h.tookOver)}），当它已经不在，这次接手了。`)
   process.on('exit', h.release)
+  return h.release
 }

@@ -18,13 +18,14 @@
  * 退出码沿用 ADR-193 那张表：0 做完；1 保存失败以外的运行错误；2 输入问题；6 保存失败。
  */
 import { readFileSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { writeFileAtomic } from './lib/atomic.js'
 import { EXIT } from './lib/exit-codes.js'
 import {
-  LESSONS_READ_FILE, type LessonsReadFile, LessonRejected, addLesson, categoryProblem, currentRuleVersion, lessonsFile, lessonsRecord, listCategories, readLessons,
+  type LessonsReadFile, LessonRejected, addLesson, categoryProblem, currentRuleVersion, lessonsFile, lessonsRecord, lessonsSeenFile, listCategories, readLessons,
 } from './lib/lessons.js'
 import { taskFile } from './lib/task.js'
+import { lockLessons, lockTaskDir } from './lib/write-lease.js'
 
 const usage = (): never => {
   console.error('用法：lessons list\n      lessons read --dir <任务目录> --category <品类名>\n      lessons add --category <品类名> --entry <草稿 JSON 文件> --confirmed-by-user')
@@ -78,7 +79,8 @@ function run(): number {
     try { draft = JSON.parse(readFileSync(entryFile, 'utf8')) }
     catch (e) { console.error(`${entryFile} 读不成草稿：${e instanceof Error ? e.message : String(e)}；没有写入。`); return EXIT.input }
     try {
-      const r = addLesson(category as string, draft, new Date().toISOString())
+      // 写之前拿经验库的锁：别的命令正往库里加就排队等它加完，不互相盖掉（ADR-264）
+      const r = addLesson(lockLessons('lessons'), category as string, draft, new Date().toISOString())
       console.log(JSON.stringify(r))
       return EXIT.done
     } catch (e) {
@@ -90,13 +92,15 @@ function run(): number {
 
   // read
   const dir = resolve(opts.get('--dir') as string)
+  // 先拿任务目录的锁再读：别的命令正写着就排队等它写完（ADR-264）
+  lockTaskDir('lessons', dir)
   try { readFileSync(taskFile(dir)) }
   catch (e) { console.error(`${taskFile(dir)} 读不出来，不是一个任务目录：${e instanceof Error ? e.message : String(e)}`); return EXIT.input }
   const current = currentRuleVersion()
   const read = readLessons(category as string)
   const file = lessonsFile(category as string)
   const record = lessonsRecord(category as string, read, current)
-  const recordFile = join(dir, LESSONS_READ_FILE)
+  const recordFile = lessonsSeenFile(dir)
   const saved: LessonsReadFile = { ...record, read_at: new Date().toISOString() }
   try { writeFileAtomic(recordFile, `${JSON.stringify(saved, null, 2)}\n`) }
   catch (e) {

@@ -26,6 +26,7 @@ import {
   pagesFetched, pendingKeywords, rawSeedFromLegacy, resumeCostLine, reviewRelations, underPageCap,
 } from './lib/pipeline.js'
 import { MemoryUnreadable } from './lib/memory.js'
+import { lockTaskDir } from './lib/write-lease.js'
 import { passesFollowerGate } from './lib/score.js'
 import { taskLabel } from './lib/task-label.js'
 import {
@@ -78,6 +79,8 @@ try {
   if (resume) {
     const taskPath = taskFile(resume)
     if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)
+    // 先拿任务目录的锁再读：别的命令正写着就排队等它写完，读到的是它写完的那一份（ADR-264）
+    lockTaskDir('collect', resume)
     state = loadTask(resume)
     productFrom = taskPath
   } else {
@@ -158,7 +161,11 @@ if (!resume) {
   }
 }
 
-const dir = resume ?? taskDir(state.product)
+const given = resume ?? taskDir(state.product)
+// 续跑的锁读之前已经拿了（同一把，这里不再排队）；新建任务先建目录、拿锁，再看 task.json 在不在 ——
+// 同一分钟里同一个产品起了两次，后一个等前一个建完、照下面那句拒绝（ADR-264）
+lockTaskDir('collect', given, { create: !resume })
+const dir = given
 if (!resume && existsSync(taskFile(dir))) {
   console.error(`${taskFile(dir)} 已存在；请用 --resume 继续原任务，不能重新开账。`)
   process.exit(2)
