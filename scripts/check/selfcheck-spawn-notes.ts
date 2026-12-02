@@ -7,6 +7,7 @@
  * 拿到的结果形状会变）；交回原函数的返回值，一个字不改。`onLaunch` 拿到的是这一次的全部参数，怎么记由自检定。
  */
 import cp from 'node:child_process'
+import * as namedExports from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { promisify } from 'node:util'
 
@@ -26,4 +27,12 @@ export function noteSpawns(onLaunch: (args: unknown[]) => void): void {
     mod[name] = wrapped
   }
   syncBuiltinESMExports()
+}
+
+/**
+ * 按名字导入的人此刻拿到的是哪一个函数（`import { spawnSync } from 'node:child_process'` 那种，读的是模块的命名导出）。
+ * 只给需求测试核「换没换到按名字导入的那一份」用：没 `syncBuiltinESMExports` 时这里还是原函数（ADR-265）
+ */
+export function namedBinding(name: typeof NOTED_APIS[number]): unknown {
+  return (namedExports as unknown as Record<string, unknown>)[name]
 }

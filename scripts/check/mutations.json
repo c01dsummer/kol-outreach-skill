@@ -42083,6 +42083,330 @@
       "kills": [
         "有不对的时带着怎么改的提示：点出通用启动函数、git 入口与登记表的路径；都对时不带这些提示"
       ]
+    },
+    {
+      "id": "M-H265-a",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "起进程的选项里写的当前目录不认：子进程都按本进程当前目录记",
+      "find": "  return raw === undefined || raw === null ? here : raw instanceof URL ? fileURLToPath(raw) : String(raw)",
+      "replace": "  return here",
+      "by": "test",
+      "kills": [
+        "选项里写了 cwd：取它"
+      ]
+    },
+    {
+      "id": "M-H265-b",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "当前目录写成 URL 时不转成文件路径：记成 file: 开头的串，落不到 tmp 底下",
+      "find": "raw instanceof URL ? fileURLToPath(raw) : String(raw)",
+      "replace": "String(raw)",
+      "by": "test",
+      "kills": [
+        "cwd 是 URL：取它的文件路径"
+      ]
+    },
+    {
+      "id": "M-H265-c",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "模块路径是 URL 时把它当选项：fork(new URL(…), …, { cwd }) 的当前目录记丢",
+      "find": "&& !Array.isArray(x) && !(x instanceof URL)) as { cwd?: unknown }",
+      "replace": "&& !Array.isArray(x)) as { cwd?: unknown }",
+      "by": "test",
+      "kills": [
+        "模块路径是 URL、选项排在后面：URL 不当选项"
+      ]
+    },
+    {
+      "id": "M-H265-d",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "参数数组也当选项：取到数组里的东西",
+      "find": "x !== null && !Array.isArray(x) && !(x instanceof URL)",
+      "replace": "x !== null && !(x instanceof URL)",
+      "by": "test",
+      "kills": [
+        "参数数组不当选项：取后面那个对象的 cwd"
+      ]
+    },
+    {
+      "id": "M-H265-e",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "cwd 为 null 时当成字符串 null：记成一个叫 null 的目录",
+      "find": "raw === undefined || raw === null ? here",
+      "replace": "raw === undefined ? here",
+      "by": "test",
+      "kills": [
+        "cwd 是 null：在本进程当前目录起"
+      ]
+    },
+    {
+      "id": "M-H265-f",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "不在哪一组里起的也记：顶层与收尾段起的进程记到一个空组名下",
+      "find": "  if (group === undefined || at === undefined) return\n",
+      "replace": "  if (at === undefined) return\n",
+      "by": "test",
+      "kills": [
+        "跑着某一组、落在 tmp 底下才记；同一处只记一笔；不在哪一组里、不在 tmp 底下的不记"
+      ]
+    },
+    {
+      "id": "M-H265-g",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "同一组再记一笔时把前面记的丢了：只剩最后一处",
+      "find": "cwds.set(group, (cwds.get(group) ?? new Set()).add(at))",
+      "replace": "cwds.set(group, new Set([at]))",
+      "by": "test",
+      "kills": [
+        "跑着某一组、落在 tmp 底下才记；同一处只记一笔；不在哪一组里、不在 tmp 底下的不记"
+      ]
+    },
+    {
+      "id": "M-H265-h",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "阳性对照不看：记账没接上时照样往下判、空转成绿",
+      "find": "  if (control.dir === undefined || cwds.get(control.group)?.has(control.dir) !== true)\n",
+      "replace": "  if (control.dir === undefined)\n",
+      "by": "test",
+      "kills": [
+        "阳性对照那一笔没记下：报一处、点名那一组，不往下判"
+      ]
+    },
+    {
+      "id": "M-H265-j",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "扫不了的不报：只报重叠",
+      "find": "    return [...r.problems.map(p => `扫不了：${p}`), ...r.faults",
+      "replace": "    return [...r.faults",
+      "by": "test",
+      "kills": [
+        "判出扫不了与重叠：每一处一条"
+      ]
+    },
+    {
+      "id": "M-H265-k",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "判定抛错时吞掉：当成立",
+      "find": "  } catch (e) { return [`抛了：${e instanceof Error ? e.message : String(e)}`] }",
+      "replace": "  } catch { return [] }",
+      "by": "test",
+      "kills": [
+        "判定抛了：记成一处「抛了」"
+      ]
+    },
+    {
+      "id": "M-H265-l",
+      "req": "harness",
+      "file": "scripts/check/share-rule.ts",
+      "why": "交给判定的不是记下的当前目录：一律交空表，重叠一处都判不出",
+      "find": "    const r = judge(new Map([...cwds].map(([id, dirs]) => [id, [...dirs]])))",
+      "replace": "    const r = judge(new Map())",
+      "by": "test",
+      "kills": [
+        "交给判定的是合并好的当前目录"
+      ]
+    },
+    {
+      "id": "M-H265-m",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-spawn-notes.ts",
+      "why": "换了模块对象上的函数、没同步到按名字导入的绑定：自检里按名字导入起的进程一笔都记不下",
+      "find": "  syncBuiltinESMExports()\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "按名字导入拿到的也是换上的那一个"
+      ]
+    },
+    {
+      "id": "M-H265-n",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "结果行把说明行也算进来：份数、组数这类随跑法变的数一变就报不一致",
+      "find": "filter(l => /^[✓✗⊘]/.test(l))",
+      "replace": "filter(l => l !== '')",
+      "by": "test",
+      "kills": [
+        "结果行：只认 ✓ ✗ ⊘ 开头的，去掉两头空白，按先后"
+      ]
+    },
+    {
+      "id": "M-H265-o",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "豁免行不比：拆进程跑漏打一处豁免看不出",
+      "find": "/^[✓✗⊘]/.test(l)",
+      "replace": "/^[✓✗]/.test(l)",
+      "by": "test",
+      "kills": [
+        "结果行：只认 ✓ ✗ ⊘ 开头的，去掉两头空白，按先后"
+      ]
+    },
+    {
+      "id": "M-H265-p",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "不去掉行首空白：缩进不同的同一行当成两行",
+      "find": "log.split('\\n').map(l => l.trim())",
+      "replace": "log.split('\\n').map(l => l.trimEnd())",
+      "by": "test",
+      "kills": [
+        "结果行：只认 ✓ ✗ ⊘ 开头的，去掉两头空白，按先后"
+      ]
+    },
+    {
+      "id": "M-H265-q",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "按先后比：拆进程跑各子进程输出交错，同一份结果也报不一致",
+      "find": "    onlySplit: extra(a, b),",
+      "replace": "    onlySplit: a.join('\\n') === b.join('\\n') ? [] : a,",
+      "by": "test",
+      "kills": [
+        "先后不同、说明行不同：一致"
+      ]
+    },
+    {
+      "id": "M-H265-r",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "按集合比、不按次数：同一行多打一次看不出",
+      "find": "    if (n > 0) left.set(l, n - 1)\n    else out.push(l)",
+      "replace": "    if (n === 0) out.push(l)",
+      "by": "test",
+      "kills": [
+        "同一行拆进程跑打了两次、单进程跑打了一次：多出来的那一次列在拆进程那一边"
+      ]
+    },
+    {
+      "id": "M-H265-s",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "单进程跑多出来的行不报：拆进程跑里读不到写方的那一组整组没打出来也看不出",
+      "find": "    onlySingle: extra(b, a),",
+      "replace": "    onlySingle: [],",
+      "by": "test",
+      "kills": [
+        "单进程跑多一行：列在单进程那一边，不一致"
+      ]
+    },
+    {
+      "id": "M-H265-t",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "总结那句只认 ✓：两边都红时记成没跑完",
+      "find": "const SUMMARY = /^[✓✗] 脚本自检：/m",
+      "replace": "const SUMMARY = /^✓ 脚本自检：/m",
+      "by": "test",
+      "kills": [
+        "两边都红、红得一样：一致（总结那句是 ✗ 也算跑完）"
+      ]
+    },
+    {
+      "id": "M-H265-u",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "没跑完的不看：半截输出、两份空文件比出「一致」",
+      "find": "  c.unfinished.length === 0 && !c.notSplit && c.onlySplit.length === 0",
+      "replace": "  !c.notSplit && c.onlySplit.length === 0",
+      "by": "test",
+      "kills": [
+        "两份一样、都没有总结那句（都半截在同一处）：不一致"
+      ]
+    },
+    {
+      "id": "M-H265-v",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare.ts",
+      "why": "不一致也以 0 退出：CI 上那一步永远绿",
+      "find": "console.error('\\n  多半是有自检组经扫描看不见的通道共享了东西（ADR-134 第二节）：给读方那一组自己的路径或状态，不要补假依赖。')\nprocess.exit(1)",
+      "replace": "console.error('\\n  多半是有自检组经扫描看不见的通道共享了东西（ADR-134 第二节）：给读方那一组自己的路径或状态，不要补假依赖。')\nprocess.exit(0)",
+      "by": "test",
+      "kills": [
+        "入口：不一致以 1 退出，stderr 列出两边多出的行与各是哪份文件"
+      ]
+    },
+    {
+      "id": "M-H265-w",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare.ts",
+      "why": "没跑完的那一份不点名：看不出是哪一份半截",
+      "find": "for (const k of c.unfinished) console.error(`  · ${name[k]} 没跑完：没有「脚本自检：」那句总结`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "入口：有一份没跑完以 1 退出，点名那一份"
+      ]
+    },
+    {
+      "id": "M-H265-x",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare.ts",
+      "why": "读不到的文件当空串：两边都空时照样报没跑完，看不出是文件不在",
+      "find": "  try { return readFileSync(file, 'utf8') } catch (e) {",
+      "replace": "  try { return readFileSync(file, 'utf8') } catch (e) { if (e) return ''",
+      "by": "test",
+      "kills": [
+        "入口：少一个参数以 2 退出、说用法；文件读不到以 2 退出、点名那个文件"
+      ]
+    },
+    {
+      "id": "M-H265-y",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "拆进程那份没拆也算一致：只有一个核的机器上两份必然一样，等于没比",
+      "find": "  c.unfinished.length === 0 && !c.notSplit && c.onlySplit.length === 0",
+      "replace": "  c.unfinished.length === 0 && c.onlySplit.length === 0",
+      "by": "test",
+      "kills": [
+        "拆进程那份没有「拆成 N 个子进程」那句：记作没拆、不一致"
+      ]
+    },
+    {
+      "id": "M-H265-z",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "拆成 1 个子进程也算拆了",
+      "find": "    notSplit: shards === null || Number(shards[1]) < 2,",
+      "replace": "    notSplit: shards === null,",
+      "by": "test",
+      "kills": [
+        "拆进程那份只拆成 1 个子进程：记作没拆、不一致"
+      ]
+    },
+    {
+      "id": "M-H265-aa",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare-rule.ts",
+      "why": "总结那句带缩进也算：夹具里的子进程转出来的同一句被当成这一跑跑完了",
+      "find": "filter(([, log]) => !SUMMARY.test(log))",
+      "replace": "filter(([, log]) => !resultLines(log).some(l => SUMMARY.test(l)))",
+      "by": "test",
+      "kills": [
+        "总结那句带缩进（夹具里的子进程转出来的）：不算跑完"
+      ]
+    },
+    {
+      "id": "M-H265-ab",
+      "req": "harness",
+      "file": "scripts/check/selfcheck-compare.ts",
+      "why": "拆进程那份其实没拆时不说：只看到红，看不出为什么",
+      "find": "if (c.notSplit) console.error(`  · ${name.split} 其实没拆：没有「[拆成 N 个子进程」那句、或 N 小于 2，两份比下来等于没比`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "入口：拆进程那份其实没拆以 1 退出，说它没拆"
+      ]
     }
   ],
   "exemptions": [
