@@ -246,12 +246,14 @@ jobs:
           if [ "${{ matrix.mode }}" = single ]; then export SELFCHECK_JOBS=1; fi
           npm run -s selfcheck 2>&1 | tee "output/selfcheck-runs/${{ matrix.mode }}.log"
       # 红了也存下：对照那一步在一份红了时不跑（check 那个 job 等两份都绿），存下的输出留给人比
+      # 红了的那一份重跑时同名再存一次：overwrite 盖掉上一回那份，不然同名被拒、重跑绿了这一步也红
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: selfcheck-run-${{ matrix.mode }}
           path: output/selfcheck-runs/${{ matrix.mode }}.log
           if-no-files-found: error
+          overwrite: true
           retention-days: 3
       # 只报数：这台 runner 的 CPU 型号与核数（同 check 那个 job 末尾那一步的理由）
       - run: lscpu

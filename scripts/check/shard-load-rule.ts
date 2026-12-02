@@ -407,6 +407,7 @@ const WORKFLOW_PIN: readonly string[] = [
   "          name: selfcheck-run-${{ matrix.mode }}",
   "          path: output/selfcheck-runs/${{ matrix.mode }}.log",
   "          if-no-files-found: error",
+  "          overwrite: true",
   "          retention-days: 3",
   "      - run: lscpu",
   "        if: always()",
