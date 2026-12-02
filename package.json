@@ -17,6 +17,7 @@
     "size": "tsx scripts/check/size.ts",
     "shard-load": "tsx scripts/check/shard-load.ts",
     "ticket-refs": "tsx scripts/check/ticket-refs.ts",
+    "selfcheck-compare": "tsx scripts/check/selfcheck-compare.ts",
     "fields": "tsx scripts/check/field-use.ts",
     "child-process-use": "tsx scripts/check/child-process-use.ts",
     "spec": "tsx scripts/check/spec-sync.ts",

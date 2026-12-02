@@ -201,19 +201,77 @@ jobs:
         if: always()
         continue-on-error: true
 
+  # 两种跑法对照（ADR-265，需求所有者 2026-12-02 在选择卡上选的「每个 PR 另开一路单进程对照」）：同一棵树上把自检
+  # 拆进程整跑一遍（split）、单进程整跑一遍（single，SELFCHECK_JOBS=1），各存一份两股合在一起的输出，check 那个 job 里逐行比。
+  # 自检组之间经扫描看不见的通道共享了东西时（ADR-134 第二节），拆进程跑的读方拿不到写方那一份，两种跑法打出来的结果行就不一样。
+  # 拆进程那一份与检查链里那一次是重复的：检查链那一串由 package.json 的 check 填、钉死在 WORKFLOW_PIN 里，
+  # 要从里面单把自检的输出摘出来就得改那一串。多跑这一次约 5 分钟机器时间；两份并行跑，墙钟看单进程那一份（本机实测约 14 分钟）
+  selfcheck-runs:
+    name: 自检整跑（${{ matrix.mode }}）
+    runs-on: ubuntu-latest
+    # 单进程那一份本机约 14 分钟；卡住时不让它把整跑拖到 GitHub 默认的六小时
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [split, single]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      # 同 chain 那个 job：自检里有起入口、要断网的组
+      - name: 装 bubblewrap（外层断网要它）
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap
+          command -v bwrap
+          bwrap --version
+      - name: 关掉用户命名空间限制（bwrap 断网要它）
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+      - run: npm ci --prefer-offline --no-audit
+      # 同检查链里自检之前那一步：自检起的入口跑预编的那份
+      - run: npm run compile
+      # 两股合在一起存下（红行在 stderr）。SELFCHECK_JOBS 不能写成空串：空串不是合法的份数，自检会拒绝，所以拆进程那一份不写它
+      - name: 自检整跑，存下输出
+        run: |
+          set -o pipefail
+          mkdir -p output/selfcheck-runs
+          if [ "${{ matrix.mode }}" = single ]; then export SELFCHECK_JOBS=1; fi
+          npm run -s selfcheck 2>&1 | tee "output/selfcheck-runs/${{ matrix.mode }}.log"
+      # 红了也存下：对照那一步在一份红了时不跑（check 那个 job 等两份都绿），存下的输出留给人比
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selfcheck-run-${{ matrix.mode }}
+          path: output/selfcheck-runs/${{ matrix.mode }}.log
+          if-no-files-found: error
+          retention-days: 3
+      # 只报数：这台 runner 的 CPU 型号与核数（同 check 那个 job 末尾那一步的理由）
+      - run: lscpu
+        if: always()
+        continue-on-error: true
+
   check:
-    needs: [chain, mutate]
+    needs: [chain, mutate, selfcheck-runs]
     # 前两种 job 红了也要起来、自己红：needs 没过时整个 job 会被跳过，而被跳过的必需检查在分支保护里算过
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: 变异以外各步与各份变异都绿了才往下
+      - name: 变异以外各步、各份变异与两种跑法的自检整跑都绿了才往下
         env:
           CHAIN: ${{ needs.chain.result }}
           MUTATE: ${{ needs.mutate.result }}
+          RUNS: ${{ needs.selfcheck-runs.result }}
         run: |
-          echo "chain：$CHAIN · mutate：$MUTATE"
-          [ "$CHAIN" = success ] && [ "$MUTATE" = success ]
+          echo "chain：$CHAIN · mutate：$MUTATE · selfcheck-runs：$RUNS"
+          [ "$CHAIN" = success ] && [ "$MUTATE" = success ] && [ "$RUNS" = success ]
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -234,6 +292,13 @@ jobs:
           path: output/selfcheck-launches
       # 检查链的最后一步，同本地 `npm run check` 的最后一步
       - run: npm run launches
+      # 两种跑法对照（ADR-265）：两份自检输出的结果行逐条对得上才绿。不在本地 `npm run check` 里（单进程整跑要十几分钟）
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: selfcheck-run-*
+          merge-multiple: true
+          path: output/selfcheck-runs
+      - run: npm run -s selfcheck-compare -- output/selfcheck-runs/split.log output/selfcheck-runs/single.log
       # 下面墙钟对比那一步（ADR-197 起）：「本跑」是整个 run 的墙钟，含并行的几个 job；型号是这个 job 那台 runner 的，
       # 干活的那几台各在自己 job 末尾的 lscpu 里。拆 job 之前的主干跑与之后的放在一个窗口里比，倍数会偏低，读的时候知道这一层
       # 只报数：本跑墙钟与主干上 check 前 5 次 push 成功跑的中位比一比，打一行到 notice 与 step summary

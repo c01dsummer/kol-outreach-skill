@@ -53,7 +53,7 @@ import { type Registry as LaunchRegistry, baselineFromFacts, goneFromWorktree, i
 import { execFileSync as startExecFileSync, spawn as startSpawn, spawnSync as startSpawnSync } from './check/start-process.js'
 import { QUESTIONS as gitQuestions, askGit, gitOrThrow, gitText, questionOf, runGit, runGitAsync } from './check/git-entry.js'
 import { fixtureCheck, fixtureEnv, fixtureGit, fixtureGitOrThrow, toyRepoAt, withToyRepo } from './check/git-fixture.js'
-import { NOTED_APIS, noteSpawns } from './check/selfcheck-spawn-notes.js'
+import { NOTED_APIS, namedBinding, noteSpawns } from './check/selfcheck-spawn-notes.js'
 import { withRestore, withSpies, withStandIns } from './check/child-process-stand-in.js'
 import { briefLeaks, implementationLeak } from './check/why-rule.js'
 import { writeAllSync } from './check/sync-write.js'
@@ -71,7 +71,8 @@ import {
   anchorCatalog, anchorFaults, anchorMatches, anchorVerdict, applyMutation, baselineFault, batchBlobs, notARepo, stagedResidue,
 } from './check/mutate-rule.js'
 import { type Group, families, mergeShards, parseOnly, parseOnlyStrict, readShardReport, shardJobs, shardOrder, wanted } from './check/group-rule.js'
-import { cwdUnder, judgeCwds, judgeShares, scanShares } from './check/share-rule.js'
+import { cwdFindings, cwdUnder, judgeCwds, judgeShares, launchCwd, noteCwd, scanShares } from './check/share-rule.js'
+import { compareRuns, resultLines, sameRuns } from './check/selfcheck-compare-rule.js'
 import { DEPTH, addedLines, fieldVerdict, fieldsOf, isJudgedFile, isVerifierFile, markSite, outOfSight, wholeFile, type Field as UseField } from './check/field-use-rule.js'
 import {
   beginMutation, blockingWait, syncGitImports, claimsRestoreAction, onInterrupt, restoreMutation, restoreOnInterrupt, stopJobs,
@@ -443,6 +444,8 @@ const GROUPS: readonly Group[] = [
   { id: 'h-git-fixture', needs: [] },
   { id: 'h-git-fixture-run', needs: [] },
   { id: 'h-selfcheck-spawn-notes', needs: [] },
+  { id: 'h-selfcheck-compare', needs: [] },
+  { id: 'h-selfcheck-compare-entry', needs: [] },
   { id: 'h-child-process-stand-in', needs: [] },
   { id: 'h-child-process-stand-in-spies', needs: [] },
   { id: 'h-adr-fact-table', needs: [] },
@@ -16457,19 +16460,19 @@ harness('变异分份的负载闸：每份多重、长了多少、接线对不�
     && pinned.includes('          path: output/mutation-launches/launches-${{ matrix.shard }}-of-4.json') && !pinned.some(l => l.includes('«')))
   eq('接线：与钉死的样子相同（夹着整行注释与空行），一处都不报', faults(wf), [])
   eq('接线：换行写成 CRLF，不报', faults(wf.replace(/\n/g, '\r\n')), [])
-  ok('接线：行尾多了空白，红', says(swap('    needs: [chain, mutate]\n', '    needs: [chain, mutate]  \n'), 'needs: [chain, mutate]'))
+  ok('接线：行尾多了空白，红', says(swap('    needs: [chain, mutate, selfcheck-runs]\n', '    needs: [chain, mutate, selfcheck-runs]  \n'), 'needs: [chain, mutate, selfcheck-runs]'))
   // 空格、tab 与换行以外的空白：去注释时会被当成空白吃掉，YAML 与 shell 却当真 —— 全角空格起头的「注释」其实接在上一行命令后面
-  const oddAt = (ch: string, where: string) => says(swap('    needs: [chain, mutate]\n', `    needs: [chain, mutate]\n${where}`), '以外的空白', `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)
+  const oddAt = (ch: string, where: string) => says(swap('    needs: [chain, mutate, selfcheck-runs]\n', `    needs: [chain, mutate, selfcheck-runs]\n${where}`), '以外的空白', `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)
   ok('接线：全角空格起头的注释行，红', oddAt('　', '          　# || true\n'))
   ok('接线：不换行空格起头的注释行，红', oddAt(' ', '           # || true\n'))
   ok('接线：注释里夹一个单独的 CR（YAML 当换行），红', oddAt('\r', '    # x\r    continue-on-error: true\n'))
   ok('接线：注释里夹一个 U+0085（YAML 1.1 当换行），红', oddAt('\u0085', '    # x\u0085    continue-on-error: true\n'))
   ok('接线：注释里夹一个 U+2028，红', oddAt(' ', '    # x     continue-on-error: true\n'))
-  ok('接线：tab 缩进的注释行不算注释，红', says(swap('    needs: [chain, mutate]\n', '    needs: [chain, mutate]\n\t# x\n')))
+  ok('接线：tab 缩进的注释行不算注释，红', says(swap('    needs: [chain, mutate, selfcheck-runs]\n', '    needs: [chain, mutate, selfcheck-runs]\n\t# x\n')))
   const cont = wf.split('\n').find(l => l.endsWith('\\'))!
   ok('接线：行尾「\\」后面插一行注释，红', says(swap(`${cont}\n`, `${cont}\n          # x\n`), '接在上一行行尾'))
   ok('接线：行尾「\\」后面插一个空行，红', says(swap(`${cont}\n`, `${cont}\n\n`), '接在上一行行尾'))
-  eq('接线：多加几行整行注释，不报', faults(swap('    needs: [chain, mutate]\n', '    # 等前两种\n    needs: [chain, mutate]\n      # 块里的 shell 注释\n')), [])
+  eq('接线：多加几行整行注释，不报', faults(swap('    needs: [chain, mutate, selfcheck-runs]\n', '    # 等前两种\n    needs: [chain, mutate, selfcheck-runs]\n      # 块里的 shell 注释\n')), [])
   eq('接线：读不到 check 那一串，说读不到', workflowWiringFaults(wf, undefined), ['读不到 package.json 的 check 那一串'])
   // check 那一串原样填进 chain 那一行：带 `\ #` 时 YAML 把后半截当注释、CI 只跑前几步；带 `$$` 时替换会吃掉字符 —— 不是「npm run 某步 && …」就红
   const shape = 'package.json 的 check 那一串不是「npm run 某步 && npm run 某步 …」的样子，不拿它填 chain 那一行'
@@ -16480,16 +16483,16 @@ harness('变异分份的负载闸：每份多重、长了多少、接线对不�
   eq('接线：只去掉恰好是 mutate、launches 的那两步，放在开头也去', faults(wf, 'npm run launches && npm run a && npm run shard-load && npm run b && npm run mutate'), [])
   ok('接线：名字只是以 mutate 起头的那一步不去', faults(wf, 'npm run a && npm run shard-load && npm run mutate-x && npm run b')
     .some(f => f.includes("应为「- run: bash scripts/check/cpu-time.sh 检查链 bash -c 'npm run a && npm run shard-load && npm run mutate-x && npm run b'」")))
-  eq('接线：全是空格的行算空行，不报', faults(swap('    needs: [chain, mutate]\n', '    needs: [chain, mutate]\n      \n')), [])
-  ok('接线：怪空白那一行报原文件的行号', says(swap('    needs: [chain, mutate]\n', '    needs: [chain, mutate]\n    # x\u2028\n'), `第 ${wf.split('\n').indexOf('    needs: [chain, mutate]') + 2} 行`))
+  eq('接线：全是空格的行算空行，不报', faults(swap('    needs: [chain, mutate, selfcheck-runs]\n', '    needs: [chain, mutate, selfcheck-runs]\n      \n')), [])
+  ok('接线：怪空白那一行报原文件的行号', says(swap('    needs: [chain, mutate, selfcheck-runs]\n', '    needs: [chain, mutate, selfcheck-runs]\n    # x\u2028\n'), `第 ${wf.split('\n').indexOf('    needs: [chain, mutate, selfcheck-runs]') + 2} 行`))
   ok('接线：续行后的注释报它自己的行号', says(swap(`${cont}\n`, `${cont}\n          # x\n`), `第 ${wf.split('\n').indexOf(cont) + 2} 行`))
   ok('接线：check 那一串多了一步、chain 没跟上，红在 chain 那一行', faults(wf, 'npm run a && npm run shard-load && npm run c && npm run mutate && npm run b && npm run launches')
     .some(f => f.includes("应为「- run: bash scripts/check/cpu-time.sh 检查链 bash -c 'npm run a && npm run shard-load && npm run c && npm run b'」")))
   ok('接线：MUTATE_JOBS 改成 4，说是第几行、应为什么', says(swap("MUTATE_JOBS: '6'", "MUTATE_JOBS: '4'"), "是「MUTATE_JOBS: '4'」", "应为「MUTATE_JOBS: '6'」"))
   ok('接线：报的行号是原文件里的行号（注释与空行照数）', says(swap("MUTATE_JOBS: '6'", "MUTATE_JOBS: '4'"), `第 ${wf.split('\n').findIndex(l => l.includes('MUTATE_JOBS')) + 1} 行`))
-  ok('接线：引号括起来的键多写一行，红', says(swap('    needs: [chain, mutate]\n', '    needs: [chain, mutate]\n    "continue-on-error": true\n'), '"continue-on-error": true'))
+  ok('接线：引号括起来的键多写一行，红', says(swap('    needs: [chain, mutate, selfcheck-runs]\n', '    needs: [chain, mutate, selfcheck-runs]\n    "continue-on-error": true\n'), '"continue-on-error": true'))
   ok('接线：行内注释也比 —— 「#」紧贴着命令时它不是注释', says(swap('      - run: npm run launches\n', '      - run: npm run launches#|| true\n'), 'npm run launches#|| true'))
-  ok('接线：缩进改了，红', says(swap('    needs: [chain, mutate]\n', '      needs: [chain, mutate]\n')))
+  ok('接线：缩进改了，红', says(swap('    needs: [chain, mutate, selfcheck-runs]\n', '      needs: [chain, mutate, selfcheck-runs]\n')))
   ok('接线：末尾多一行，说应为没有这一行', says(wf + '  extra:\n', '应为没有这一行'))
   ok('接线：末尾少一行，说文件已经到头', says(wf.replace(/[^\n]*\n$/, ''), '文件已经到头'))
   ok('接线：报的那一行说改钉死的那份', says(swap("MUTATE_JOBS: '6'", "MUTATE_JOBS: '4'"), 'WORKFLOW_PIN'))
@@ -18697,6 +18700,38 @@ harness('自检组子进程的当前目录：与别族碰到的 tmp 路径重叠
   eq('tmp 取的是真实路径、当前目录经软链给：照样认得', cwdUnder('/private/tmp/k', '/tmp/k/z', real), 'z')
   const link = (p: string) => p.replace(/^\/t\/k\/link(?=\/|$)/, '/t/k/a')
   eq('经 tmp 里的软链起：记成它指向的那一处', cwdUnder('/t/k', '/t/k/link/z', link), 'a/z')
+
+  // 起子进程那一次在哪个目录起、记到哪一组名下（自检里那段回调挪出来的两半；期望按 launchCwd、noteCwd 头注手推）
+  eq('参数里没有选项：在本进程当前目录起', launchCwd(['node', ['x.js']], '/here'), '/here')
+  eq('选项里写了 cwd：取它', launchCwd(['node', ['x.js'], { cwd: '/t/k/a' }], '/here'), '/t/k/a')
+  eq('cwd 是 null：在本进程当前目录起', launchCwd(['node', [], { cwd: null }], '/here'), '/here')
+  eq('cwd 是 URL：取它的文件路径', launchCwd(['node', [], { cwd: new URL('file:///t/k/u') }], '/here'), '/t/k/u')
+  eq('模块路径是 URL、选项排在后面：URL 不当选项', launchCwd([new URL('file:///m.js'), ['a'], { cwd: '/t/k/f' }], '/here'), '/t/k/f')
+  eq('参数数组不当选项：取后面那个对象的 cwd', launchCwd(['node', [{ cwd: '/wrong' }], { cwd: '/t/k/r' }], '/here'), '/t/k/r')
+  const noted = new Map<string, Set<string>>()
+  noteCwd(noted, 'a', 'x'); noteCwd(noted, 'a', 'y'); noteCwd(noted, 'a', 'x'); noteCwd(noted, undefined, 'z'); noteCwd(noted, 'b', undefined)
+  eq('跑着某一组、落在 tmp 底下才记；同一处只记一笔；不在哪一组里、不在 tmp 底下的不记',
+    [...noted].map(([g, d]) => [g, [...d]]), [['a', ['x', 'y']]])
+  noteCwd(noted, 'b', '')
+  eq('tmp 本身（空串）也记', [...(noted.get('b') ?? [])], [''])
+
+  // 收尾时的对照（期望按 cwdFindings 头注手推）
+  const fault = { kind: 'family' as const, state: 'tmp/x', writer: 'a', reader: 'b' }
+  let judged: Map<string, string[]> | undefined
+  const clean = (m: Map<string, string[]>) => { judged = m; return { problems: [], faults: [] } }
+  eq('阳性对照成立、判下来没有重叠：成立', cwdFindings(new Map([['collect', new Set(['pipeline'])]]), { group: 'collect', dir: 'pipeline' }, clean), [])
+  eq('交给判定的是合并好的当前目录', [...(judged ?? [])], [['collect', ['pipeline']]])
+  judged = undefined
+  const miss = cwdFindings(new Map([['collect', new Set(['other'])]]), { group: 'collect', dir: 'pipeline' }, clean)
+  ok('阳性对照那一笔没记下：报一处、点名那一组，不往下判', miss.length === 1 && miss[0].includes('阳性对照没成立') && miss[0].includes('collect') && judged === undefined)
+  ok('阳性对照那个目录不在 tmp 底下：同样报对照没成立',
+    cwdFindings(new Map([['collect', new Set([''])]]), { group: 'collect', dir: undefined }, clean)[0]?.includes('阳性对照没成立') === true)
+  eq('判出扫不了与重叠：每一处一条',
+    cwdFindings(new Map([['collect', new Set(['pipeline'])]]), { group: 'collect', dir: 'pipeline' }, () => ({ problems: ['p1'], faults: [fault] })),
+    ['扫不了：p1', 'a 碰到的 tmp/x 与 b 那一族碰到的重叠（family）'])
+  eq('判定抛了：记成一处「抛了」',
+    cwdFindings(new Map([['collect', new Set(['pipeline'])]]), { group: 'collect', dir: 'pipeline' }, () => { throw new Error('坏了') }),
+    ['抛了：坏了'])
 }
 })
 await group('h-mutation-fixture-git-env', () => {
@@ -30714,12 +30749,72 @@ await group('h-selfcheck-spawn-notes', async () => {
     noteSpawns(a => heard.push(a))
     eq('换掉的是起进程的七个函数，个个换上的不是原函数', [[...NOTED_APIS], seven.map(name => replaced(name) !== undefined)], [[...seven], seven.map(() => true)])
     eq('换上的七个函数名字照旧', seven.map(name => replaced(name)?.name), [...seven])
+    // 按名字导入的（`import { spawnSync } from 'node:child_process'`）拿的是模块的命名导出：没同步过去，自检里这样写的起进程一笔都记不下
+    eq('按名字导入拿到的也是换上的那一个', seven.map(name => namedBinding(name) === replaced(name)), seven.map(() => true))
     const r: { status?: number | null; stdout?: string } | undefined = replaced('spawnSync')?.(process.execPath, ['-e', 'process.stdout.write("原样")'], { encoding: 'utf8' })
     eq('返回值原样交回，参数一个不少告诉了自检', [r?.status, r?.stdout, heard.at(-1)?.[0], heard.at(-1)?.[1]], [0, '原样', process.execPath, ['-e', 'process.stdout.write("原样")']])
     const execFile = replaced('execFile')
     const viaPromise: { stdout?: unknown } | undefined = execFile === undefined ? undefined : await promisify(execFile)(process.execPath, ['-e', 'process.stdout.write("承诺")'])
     eq('execFile 自带的 promisify 版本带过来了：交回 { stdout, stderr }，也告诉了自检', [viaPromise?.stdout, heard.at(-1)?.[1]], ['承诺', ['-e', 'process.stdout.write("承诺")']])
   })
+})
+
+await group('h-selfcheck-compare', () => {
+  harness('拆进程跑与单进程跑的自检结果对照：结果行按出现次数比，不按先后；一份没跑完、拆进程那份其实没拆都报（ADR-265）')
+  // 期望按 selfcheck-compare-rule.ts 头注手推：结果行 = 去掉行首空白后以 ✓ ✗ ⊘ 开头的行，行尾空白不算；
+  // 总结那句顶格、以「脚本自检：」开头；拆进程那份顶格有「[拆成 N 个子进程」且 N 至少 2
+  const done = '✓ 脚本自检：38 个可执行文件都有出处'
+  const sp = (body: string, n = 4) => `[拆成 ${n} 个子进程跑 2 族]\n${body}`
+  eq('结果行：只认 ✓ ✗ ⊘ 开头的，去掉两头空白，按先后', resultLines(`[组]\n  ✓ 甲  \n  · 说明 3 组\n\n  ✗ 乙：红了\n⊘ 丙 豁免\n进度 ✓ 不在行首\n`),
+    ['✓ 甲', '✗ 乙：红了', '⊘ 丙 豁免'])
+  const same = compareRuns(sp(`  ✓ 甲\n  ✓ 乙\n${done}\n`), `  ✓ 乙\n· 只跑了 1 组\n  ✓ 甲\n${done}\n`)
+  ok('先后不同、说明行不同：一致', sameRuns(same))
+  eq('先后不同、说明行不同：没有多出与少了的行', [same.unfinished, same.notSplit, same.onlySplit, same.onlySingle], [[], false, [], []])
+  const missing = compareRuns(sp(`  ✓ 甲\n${done}\n`), `  ✓ 甲\n  ✗ 乙：读不到写方那一份\n${done}\n`)
+  eq('单进程跑多一行：列在单进程那一边，不一致', [missing.onlySplit, missing.onlySingle, sameRuns(missing)], [[], ['✗ 乙：读不到写方那一份'], false])
+  const twice = compareRuns(sp(`  ✓ 甲\n  ✓ 甲\n${done}\n`), `  ✓ 甲\n${done}\n`)
+  eq('同一行拆进程跑打了两次、单进程跑打了一次：多出来的那一次列在拆进程那一边', [twice.onlySplit, twice.onlySingle, sameRuns(twice)], [['✓ 甲'], [], false])
+  const redDiff = compareRuns(sp(`  ✗ 甲：红了\n✗ 脚本自检：1 项失败\n`), `  ✓ 甲\n${done}\n`)
+  eq('同一条断言一边绿一边红：两边各列一行', [redDiff.onlySplit, redDiff.onlySingle], [['✗ 甲：红了', '✗ 脚本自检：1 项失败'], ['✓ 甲', done]])
+  ok('两边都红、红得一样：一致（总结那句是 ✗ 也算跑完）', sameRuns(compareRuns(sp(`  ✗ 甲\n✗ 脚本自检：1 项失败\n`), `✗ 脚本自检：1 项失败\n  ✗ 甲\n`)))
+  const half = compareRuns(sp(`  ✓ 甲\n`), `  ✓ 甲\n${done}\n`)
+  eq('拆进程那份没有总结那句：记作没跑完、不一致', [half.unfinished, sameRuns(half)], [['split'], false])
+  const nested = compareRuns(sp(`  ✓ 甲\n  ${done}\n`), `  ✓ 甲\n  ${done}\n`)
+  eq('总结那句带缩进（夹具里的子进程转出来的）：不算跑完', nested.unfinished, ['split', 'single'])
+  ok('两份一样、都没有总结那句（都半截在同一处）：不一致', !sameRuns(compareRuns(sp(`  ✓ 甲\n`), `  ✓ 甲\n`)))
+  const empty = compareRuns('', '')
+  eq('两份都是空的：两边都记作没跑完，不比出「一致」', [empty.unfinished, sameRuns(empty)], [['split', 'single'], false])
+  const unsplit = compareRuns(`  ✓ 甲\n${done}\n`, `  ✓ 甲\n${done}\n`)
+  eq('拆进程那份没有「拆成 N 个子进程」那句：记作没拆、不一致', [unsplit.notSplit, sameRuns(unsplit)], [true, false])
+  const one = compareRuns(sp(`  ✓ 甲\n${done}\n`, 1), `  ✓ 甲\n${done}\n`)
+  eq('拆进程那份只拆成 1 个子进程：记作没拆、不一致', [one.notSplit, sameRuns(one)], [true, false])
+})
+
+await group('h-selfcheck-compare-entry', () => {
+  harness('两种跑法对照的入口：读两份输出，一致以 0 退出，不一致以 1 退出并列出多出的行，用法不对或读不到以 2 退出（ADR-265）')
+  const root = cxMkdtempSync(cxJoin(cxTmpdir(), 'kol-selfcheck-compare-'))
+  try {
+    const entry = resolve('scripts/check/selfcheck-compare.ts')
+    const run = (...files: string[]) => cxSpawnSync(...tsxCommand([entry, ...files]), { cwd: root, encoding: 'utf8', timeout: 60_000 })
+    const done = '✓ 脚本自检：38 个可执行文件都有出处'
+    cxWriteFileSync(cxJoin(root, 'split.log'), `[拆成 4 个子进程跑 2 族]\n  ✓ 甲\n  ✓ 乙\n${done}\n`)
+    cxWriteFileSync(cxJoin(root, 'single.log'), `  ✓ 乙\n  ✓ 甲\n${done}\n`)
+    const same = run('split.log', 'single.log')
+    eq('入口：两份一致以 0 退出，stdout 说对得上', [same.status, String(same.stdout).includes('对得上')], [0, true])
+    cxWriteFileSync(cxJoin(root, 'single.log'), `  ✓ 乙\n  ✗ 甲：读不到\n${done}\n`)
+    const differ = run('split.log', 'single.log')
+    eq('入口：不一致以 1 退出，stderr 列出两边多出的行与各是哪份文件', [differ.status, ['✓ 甲', '✗ 甲：读不到', 'split.log', 'single.log'].every(x => String(differ.stderr).includes(x))], [1, true])
+    cxWriteFileSync(cxJoin(root, 'half.log'), '  ✓ 甲\n')
+    const half = run('half.log', 'split.log')
+    eq('入口：有一份没跑完以 1 退出，点名那一份', [half.status, String(half.stderr).includes('half.log') && String(half.stderr).includes('没跑完')], [1, true])
+    cxWriteFileSync(cxJoin(root, 'unsplit.log'), `  ✓ 乙\n  ✓ 甲\n${done}\n`)
+    const unsplit = run('unsplit.log', 'unsplit.log')
+    eq('入口：拆进程那份其实没拆以 1 退出，说它没拆', [unsplit.status, String(unsplit.stderr).includes('其实没拆')], [1, true])
+    const usage = run('split.log')
+    const absent = run('split.log', 'nope.log')
+    eq('入口：少一个参数以 2 退出、说用法；文件读不到以 2 退出、点名那个文件',
+      [usage.status, String(usage.stderr).includes('用法'), absent.status, String(absent.stderr).includes('nope.log')], [2, true, 2, true])
+  } finally { cxRmSync(root, { recursive: true, force: true }) }
 })
 
 await group('h-child-process-stand-in', async () => {

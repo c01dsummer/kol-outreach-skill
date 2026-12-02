@@ -54,7 +54,7 @@ import { type Group, parseOnlyStrict, wanted } from './group-rule.js'
 import { type ShardRun, families, mergeShards, readShardReport, shardJobs, shardOrder } from './group-rule.js'
 import { type ProcessProbe, processEnded } from './jobs-rule.js'
 import { MAIN_COSTS_ENV } from './shard-load-rule.js'
-import { cwdUnder, judgeCwds, scanShares } from './share-rule.js'
+import { cwdFindings, cwdUnder, judgeCwds, launchCwd, noteCwd, scanShares } from './share-rule.js'
 import { writeFileAtomic } from '../lib/atomic.js'
 import {
   LAUNCH_PRELOAD, SELFCHECK_FIXTURE_MARK, SELFCHECK_PRELOAD, SELFCHECK_PROCESS_MARK, SELFCHECK_TOOLS,
@@ -76,6 +76,8 @@ const EXEMPT: Record<string, string> = {
   // 要这条 PR 的评审意见与只读令牌，只在 GitHub 的工作流里跑；判定都在 same-spot-rule.ts，由需求测试组守。
   // 入口自己那几样（缺环境变量、翻页、退出码）没有东西起它，写在 ADR-225 第四节
   'scripts/check/same-spot.ts': '同一处连着两轮的取数入口：只在 GitHub 工作流 same-spot.yml 里跑（要评审意见与令牌）；判定由需求测试组 h-same-spot 守',
+  // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）；真起由需求测试组做
+  'scripts/check/selfcheck-compare.ts': '拆进程跑与单进程跑的自检结果对照入口：只在 CI 上跑（要两种跑法各一份输出）；需求测试组 h-selfcheck-compare-entry 拿两份写好的输出真起',
 }
 
 /**
@@ -149,15 +151,8 @@ process.on('exit', () => rmSync(tmp, { recursive: true, force: true }))
  */
 const cwds = new Map<string, Set<string>>()
 let runningGroup: string | undefined
-noteSpawns((a: unknown[]): void => {
-  if (runningGroup === undefined) return
-  // 选项是第一个既不是数组也不是 URL 的对象：`fork(new URL(…), args, { cwd })` 的模块路径可以是 URL
-  const options = a.find(x => typeof x === 'object' && x !== null && !Array.isArray(x) && !(x instanceof URL)) as { cwd?: unknown } | undefined
-  const raw = options?.cwd
-  const at = cwdUnder(tmp, raw === undefined || raw === null ? process.cwd()
-    : raw instanceof URL ? fileURLToPath(raw) : String(raw), realpathSync)
-  if (at !== undefined) cwds.set(runningGroup, (cwds.get(runningGroup) ?? new Set()).add(at))
-})
+noteSpawns((a: unknown[]): void => noteCwd(cwds, runningGroup,
+  runningGroup === undefined ? undefined : cwdUnder(tmp, launchCwd(a, process.cwd()), realpathSync)))
 const env = {
   ...process.env,
   TIKHUB_API_KEY: 'fake-key-for-selfcheck',
@@ -13562,14 +13557,10 @@ if (shardChild) {
 } else {
   // 阳性对照：collect 那一组的子进程在 `pipeCwd` 里起，这一笔要记得下来。记账没接上（换函数没换成、
   // 跑组时没标是哪一组、拆进程跑的回报没带回来）时一笔都记不下，下面的对照就是空转、照样绿
-  const control = cwds.get('collect')?.has(cwdUnder(tmp, pipeCwd, realpathSync) ?? '') === true
-  let said: string[] = control ? [] : ['阳性对照没成立：collect 那一组在 tmp/pipeline 里起的子进程没记下来，当前目录的记账没接上']
-  if (control) try {
+  const said = cwdFindings(cwds, { group: 'collect', dir: cwdUnder(tmp, pipeCwd, realpathSync) }, merged => {
     const scan = scanShares(readFileSync(resolve('scripts/check/selfcheck.ts'), 'utf8'))
-    const judged = judgeCwds(scan.groups, scan.effects, new Map([...cwds].map(([id, dirs]) => [id, [...dirs]])))
-    said = [...scan.problems.map(p => `扫不了：${p}`),
-      ...judged.faults.map(f => `${f.writer} 碰到的 ${f.state} 与 ${f.reader} 那一族碰到的重叠（${f.kind}）`)]
-  } catch (e) { said = [`抛了：${e instanceof Error ? e.message : String(e)}`] }
+    return { problems: scan.problems, faults: judgeCwds(scan.groups, scan.effects, merged).faults }
+  })
   // 不用 `named`：组外的具名标签翻不出组（`test.ts` 的「清册里的每条标签都翻得出组」），与收尾判孤儿同一个写法
   if (said.length === 0) console.log('  ✓ 各组子进程的当前目录不与别族碰到的 tmp 路径重叠')
   else {
@@ -13583,7 +13574,8 @@ if (shardChild) {
 rmSync(tmp, { recursive: true, force: true })
 if (taskListFixtureState !== undefined) rmSync(taskListFixtureState.base, { recursive: true, force: true })
 
-for (const [f, why] of Object.entries(EXEMPT)) console.log(`  ⊘ ${f} 豁免：${why}`)
+// 拆进程跑时只由父进程打一遍：各子进程都打，转回来就是几十遍，两种跑法对照比出来的结果行对不上（ADR-265）
+if (!shardChild) for (const [f, why] of Object.entries(EXEMPT)) console.log(`  ⊘ ${f} 豁免：${why}`)
 
 /**
  * **把「所有可执行文件」这句话变成可查的。**

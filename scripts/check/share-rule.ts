@@ -43,6 +43,7 @@
 import type * as Ts from 'typescript'
 import { createRequire } from 'node:module'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { type Group, type ShardReport, families, wanted } from './group-rule.js'
 
 /**
@@ -299,6 +300,38 @@ export function cwdUnder(tmp: string, cwd: string, real: (p: string) => string =
   return undefined
 }
 const safe = (real: (p: string) => string, p: string): string => { try { return real(p) } catch { return p } }
+
+/**
+ * 起子进程那一次的参数里，子进程在哪个目录起（自检记当前目录那一处用，ADR-212；从 `selfcheck.ts` 挪出来，好让需求测试守着，ADR-264 之后那条）：
+ * 选项是第一个既不是数组也不是 URL 的对象（`fork(new URL(…), args, { cwd })` 的模块路径可以是 URL）；
+ * 它的 `cwd` 不在或是 null 时，子进程在 `here`（本进程此刻的当前目录）起；`cwd` 是 URL 时取它的文件路径
+ */
+export function launchCwd(args: readonly unknown[], here: string): string {
+  const options = args.find(x => typeof x === 'object' && x !== null && !Array.isArray(x) && !(x instanceof URL)) as { cwd?: unknown } | undefined
+  const raw = options?.cwd
+  return raw === undefined || raw === null ? here : raw instanceof URL ? fileURLToPath(raw) : String(raw)
+}
+
+/** 记一笔：正在跑某一组、子进程落在 `tmp` 底下时，记到那一组名下；不在哪一组里（顶层、收尾段）或不在 `tmp` 底下的不记 */
+export function noteCwd(cwds: Map<string, Set<string>>, group: string | undefined, at: string | undefined): void {
+  if (group === undefined || at === undefined) return
+  cwds.set(group, (cwds.get(group) ?? new Set()).add(at))
+}
+
+/**
+ * 完整跑收尾时对照当前目录，交回不成立的每一处（空数组是成立）。
+ * 先看阳性对照：`control.group` 那一组在 `control.dir` 起的子进程要记得下来 —— 记账没接上时一笔都记不下，对照就是空转、照样绿。
+ * 对照成立才判：`judge` 拿到合并好的当前目录，交回扫不了的与报出的重叠；它抛了，记成一处「抛了」
+ */
+export function cwdFindings(cwds: ReadonlyMap<string, ReadonlySet<string>>, control: { group: string; dir: string | undefined },
+  judge: (cwds: Map<string, string[]>) => { problems: readonly string[]; faults: readonly ShareFault[] }): string[] {
+  if (control.dir === undefined || cwds.get(control.group)?.has(control.dir) !== true)
+    return [`阳性对照没成立：${control.group} 那一组在 tmp/${control.dir ?? '（不在 tmp 底下）'} 里起的子进程没记下来，当前目录的记账没接上`]
+  try {
+    const r = judge(new Map([...cwds].map(([id, dirs]) => [id, [...dirs]])))
+    return [...r.problems.map(p => `扫不了：${p}`), ...r.faults.map(f => `${f.writer} 碰到的 ${f.state} 与 ${f.reader} 那一族碰到的重叠（${f.kind}）`)]
+  } catch (e) { return [`抛了：${e instanceof Error ? e.message : String(e)}`] }
+}
 
 /**
  * 补上扫描看不见的那一条通道：**拿 `tmp` 下的目录当当前目录起的子进程，按相对路径读写的文件**
