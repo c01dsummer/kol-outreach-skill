@@ -42787,11 +42787,11 @@
       "req": "harness",
       "file": "scripts/check/jobs-rule.ts",
       "why": "重读不到时整组的也不打：组长先退了的那一组剩下的成员收不到",
-      "find": "  if (now === undefined) return target < 0\n",
-      "replace": "  if (now === undefined) return false\n",
+      "find": "  if (now === 'gone') return target < 0\n",
+      "replace": "  if (now === 'gone') return false\n",
       "by": "test",
       "kills": [
-        "开枪前重读：读不到了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）"
+        "开枪前重读：确知没了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）"
       ]
     },
     {
@@ -42799,11 +42799,11 @@
       "req": "harness",
       "file": "scripts/check/jobs-rule.ts",
       "why": "重读不到时单个的也照打：号空着时可能正落到刚拿到它的新进程上",
-      "find": "  if (now === undefined) return target < 0\n",
-      "replace": "  if (now === undefined) return true\n",
+      "find": "  if (now === 'gone') return target < 0\n",
+      "replace": "  if (now === 'gone') return true\n",
       "by": "test",
       "kills": [
-        "开枪前重读：读不到了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）"
+        "开枪前重读：确知没了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）"
       ]
     },
     {
@@ -42811,11 +42811,35 @@
       "req": "harness",
       "file": "scripts/check/jobs-rule.ts",
       "why": "起始时刻不核：号被回收给不相干的进程后照打",
-      "find": "  return now.start === was.start\n",
-      "replace": "  return true\n",
+      "find": "  return now !== undefined && now.start === was.start\n",
+      "replace": "  return now !== undefined\n",
       "by": "test",
       "kills": [
         "开枪前重读：号已被回收给了别的进程（起始时刻变了），整组的、单个的都不打"
+      ]
+    },
+    {
+      "id": "M-H270-w",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "重读读不出时当成确知没了：说不清现在这个号是谁，整组那一刀照发，可能落到别人的组上",
+      "find": "  if (now === 'gone') return target < 0\n",
+      "replace": "  if (now === 'gone' || now === undefined) return target < 0\n",
+      "by": "test",
+      "kills": [
+        "开枪前重读：读不出、认不出 —— 说不清是谁，整组的、单个的都不打"
+      ]
+    },
+    {
+      "id": "M-H270-x",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "同一个父进程的第二个孩子起不再记：往下走时漏掉后生的那些子孙",
+      "find": "    else list.push(r.pid)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打"
       ]
     },
     {

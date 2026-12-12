@@ -16064,9 +16064,12 @@ harness('变异跑的派工：派几个、结论怎么带回来、派出去没�
   eq('开枪前重读：起始时刻对得上，照打', [stillOurs(-600, was, { ...was }), stillOurs(600, was, { ...was })], [true, true])
   eq('开枪前重读：号已被回收给了别的进程（起始时刻变了），整组的、单个的都不打',
     [stillOurs(-600, was, { ...was, start: 9999 }), stillOurs(600, was, { ...was, start: 9999 })], [false, false])
-  eq('开枪前重读：读不到了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）',
-    [stillOurs(600, was, undefined), stillOurs(-600, was, undefined)], [false, true])
-  eq('快照里没有它：不打', [stillOurs(-600, undefined, undefined), stillOurs(600, undefined, undefined)], [false, false])
+  eq('开枪前重读：确知没了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）',
+    [stillOurs(600, was, 'gone'), stillOurs(-600, was, 'gone')], [false, true])
+  eq('开枪前重读：读不出、认不出 —— 说不清是谁，整组的、单个的都不打',
+    [stillOurs(-600, was, undefined), stillOurs(600, was, undefined)], [false, false])
+  eq('快照里没有它：不打', [stillOurs(-600, undefined, 'gone'), stillOurs(600, undefined, 'gone')], [false, false])
+  eq('快照里没有它，现在读得到：也不打', [stillOurs(-600, undefined, was), stillOurs(600, undefined, was)], [false, false])
   // 验证者组 500：组长 500，组里的 501 是它的孩子。501 再 detached 分出 600（自成一组），600 生 601（同在 600 组）；
   // 500 还分出 700，挪进了别人已有的 800 组（组长 800 不在这棵树里）；900 是不相干的进程
   const row = (pid: number, ppid: number, pgid: number) => ({ pid, ppid, pgid, start: 0 })

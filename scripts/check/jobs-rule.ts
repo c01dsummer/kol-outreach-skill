@@ -674,19 +674,21 @@ export function statRow(pid: number, stat: string): ProcRow | undefined {
 
 /**
  * 拍表之后、真开枪之前，`escapedShots` 交回的一刀（`target`）还该不该发：号对得上的，还是不是拍表时那一个进程。
- * `was` 是快照里 `|target|` 那一行，`now` 是开枪前那一刻重读的同一个号（读不到即 undefined）。
+ * `was` 是快照里 `|target|` 那一行；`now` 是开枪前那一刻重读的同一个号：读到的那一行，
+ * 确知已经没了（`'gone'`：`/proc/<号>` 不存在），或读不出、认不出（undefined，比如打开的文件数到顶）。
  *
  * - 快照里没有它：不发（交回它的判定不该这样，宁可漏收也不乱打）；
- * - 现在读不到：打单个进程的不发（它已经没了，号空着，发了也落空，或者正好落到刚拿到这个号的新进程上 —— 前者无害后者有害，一律不发）；
+ * - 确知没了：打单个进程的不发（号空着，发了要么落空，要么正好落到刚拿到这个号的新进程上）；
  *   打整组的照发 —— 组长退了组还在时，内核不会把这个号再发出去，这一组只可能是原来那一组的剩余成员；
- * - 现在读得到：起始时刻相同才发。不同即号已被回收给了别的进程，整组打的话那个新进程恰好又当了组长，一样不发。
+ * - 读不出、认不出：说不清现在这个号是谁，单个、整组都不发；
+ * - 读得到：起始时刻相同才发。不同即号已被回收给了别的进程，整组打的话那个新进程恰好又当了组长，一样不发。
  *
  * 剩下核完到真发之间那一小段仍可能被回收：Node 没有 pidfd，堵不死，ADR-270 记着。
  */
-export function stillOurs(target: number, was: ProcRow | undefined, now: ProcRow | undefined): boolean {
+export function stillOurs(target: number, was: ProcRow | undefined, now: ProcRow | 'gone' | undefined): boolean {
   if (was === undefined) return false
-  if (now === undefined) return target < 0
-  return now.start === was.start
+  if (now === 'gone') return target < 0
+  return now !== undefined && now.start === was.start
 }
 
 /**
@@ -709,7 +711,11 @@ export function escapedShots(
 ): number[] {
   const root = -shot
   const kids = new Map<number, number[]>()
-  for (const r of table) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid])
+  for (const r of table) {
+    const list = kids.get(r.ppid)
+    if (list === undefined) kids.set(r.ppid, [r.pid])
+    else list.push(r.pid)
+  }
   const tree = new Set<number>()
   const todo = table.filter(r => r.pgid === root).map(r => r.pid)
   for (let p = todo.pop(); p !== undefined; p = todo.pop()) {

@@ -159,14 +159,22 @@ export function readProcTable(): ProcRow[] | undefined {
   for (const name of names) {
     if (!/^[1-9]\d*$/.test(name)) continue
     const row = readProcRow(Number(name))
-    if (row !== undefined) out.push(row)
+    if (row !== undefined && row !== 'gone') out.push(row)
   }
   return out
 }
 
-/** 一个号此刻在进程表里的那一行；读不到、认不出都是 undefined */
-function readProcRow(pid: number): ProcRow | undefined {
-  try { return statRow(pid, readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return undefined }
+/**
+ * 一个号此刻在进程表里的那一行。确知没有这个进程（文件不存在）是 `'gone'`；
+ * 别的读不出（打开的文件数到顶之类）、认不出都是 undefined —— 说不清是谁，和「没了」分开（stillOurs）
+ */
+function readProcRow(pid: number): ProcRow | 'gone' | undefined {
+  let stat: string
+  try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ESRCH' ? 'gone' : undefined
+  }
+  return statRow(pid, stat)
 }
 
 /**
