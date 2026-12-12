@@ -23495,6 +23495,150 @@
       ]
     },
     {
+      "id": "M-U14-a",
+      "req": "U14.b",
+      "why": "邮箱没查过的记成「查过没有」，两种状态共用一个原因",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "if (email === undefined) reasons.push('email_unqueried')",
+      "replace": "if (email === undefined) reasons.push('email_none')",
+      "by": "test",
+      "kills": [
+        "U14.b 收件人只取 email 那一格：没查过记 email_unqueried、查过没有（null、空串、只有空白）记 email_none、不是字符串记 email_unreadable，都不给收件人（简介里的地址也不拿）；几个地址记 email_multiple、按原先后全列进 to_choices、不给 to；一个地址 to 为原值"
+      ]
+    },
+    {
+      "id": "M-U14-b",
+      "req": "U14.b",
+      "why": "几个地址连成的一格不拆开，整格当一个收件人给出",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "if (all.length > 1) {",
+      "replace": "if (all.length > 99) {",
+      "by": "test",
+      "kills": [
+        "U14.b 收件人只取 email 那一格：没查过记 email_unqueried、查过没有（null、空串、只有空白）记 email_none、不是字符串记 email_unreadable，都不给收件人（简介里的地址也不拿）；几个地址记 email_multiple、按原先后全列进 to_choices、不给 to；一个地址 to 为原值"
+      ]
+    },
+    {
+      "id": "M-U14-c",
+      "req": "U14.a",
+      "why": "清单从滤掉已联系、已屏蔽之前的名单出，已联系的人也在清单里",
+      "file": "scripts/render.ts",
+      "find": "mailboxDrafts(creators)",
+      "replace": "mailboxDrafts(unsieved)",
+      "by": "test",
+      "kills": [
+        "U14.a render 以 0 结束并写出 mailbox-drafts.json：交付名单里每人一条、先后同名单，记忆里已联系的人不在"
+      ]
+    },
+    {
+      "id": "M-U14-d",
+      "req": "U14.c",
+      "why": "主题那一行后面紧跟着的空行没去掉，正文以空行开头",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "if (seenSubject && !blank) return draft.slice(start)",
+      "replace": "if (seenSubject) return draft.slice(start)",
+      "by": "test",
+      "kills": [
+        "U14.c 主题与正文：草稿缺席或只有空白记 draft_empty；拆得出时正文是去掉主题那一行（连同前面的空行）与紧跟着的空行后的原文，逐字不改；只剩空白记 body_empty；拆不出记 no_subject、给整篇原文"
+      ]
+    },
+    {
+      "id": "M-U14-e",
+      "req": "U14.c",
+      "why": "正文被修剪了首尾空白，不再是草稿原文",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "else { out.subject = subject; out.body = body }",
+      "replace": "else { out.subject = subject; out.body = body.trim() }",
+      "by": "test",
+      "kills": [
+        "U14.c 主题与正文：草稿缺席或只有空白记 draft_empty；拆得出时正文是去掉主题那一行（连同前面的空行）与紧跟着的空行后的原文，逐字不改；只剩空白记 body_empty；拆不出记 no_subject、给整篇原文"
+      ]
+    },
+    {
+      "id": "M-U14-f",
+      "req": "U14.c",
+      "why": "拆不出主题时不给整篇原文，用户看不到草稿就没法指认哪一行是主题",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "reasons.push('no_subject'); out.draft = draft }",
+      "replace": "reasons.push('no_subject') }",
+      "by": "test",
+      "kills": [
+        "U14.c 主题与正文：草稿缺席或只有空白记 draft_empty；拆得出时正文是去掉主题那一行（连同前面的空行）与紧跟着的空行后的原文，逐字不改；只剩空白记 body_empty；拆不出记 no_subject、给整篇原文"
+      ]
+    },
+    {
+      "id": "M-U14-g",
+      "req": "U14.c",
+      "why": "主题后面只剩空白时不跳过，会存进一封空正文的邮件",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "if (body.trim() === '') reasons.push('body_empty')",
+      "replace": "if (false) reasons.push('body_empty')",
+      "by": "test",
+      "kills": [
+        "U14.c 主题与正文：草稿缺席或只有空白记 draft_empty；拆得出时正文是去掉主题那一行（连同前面的空行）与紧跟着的空行后的原文，逐字不改；只剩空白记 body_empty；拆不出记 no_subject、给整篇原文"
+      ]
+    },
+    {
+      "id": "M-U14-h",
+      "req": "U14.d",
+      "why": "先问压过跳过：同时有跳过与先问的原因时说成先问",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "out.action = reasons.some(r => SKIP.includes(r)) ? 'skip' : reasons.length ? 'ask' : 'ready'",
+      "replace": "out.action = reasons.some(r => !SKIP.includes(r)) ? 'ask' : reasons.length ? 'skip' : 'ready'",
+      "by": "test",
+      "kills": [
+        "U14.d action 只由 reasons 定（有跳过一类就 skip，否则有先问一类就 ask，都没有 ready），几条原因都列出、收件人的在前；取值是原值，格首像公式也不加单引号"
+      ]
+    },
+    {
+      "id": "M-U14-i",
+      "req": "U14.d",
+      "why": "已经有一条原因时不再记拆不出主题，几条原因只列第一条",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "else if (subject === NO_SUBJECT) { reasons.push('no_subject')",
+      "replace": "else if (subject === NO_SUBJECT) { if (!reasons.length) reasons.push('no_subject')",
+      "by": "test",
+      "kills": [
+        "U14.d action 只由 reasons 定（有跳过一类就 skip，否则有先问一类就 ask，都没有 ready），几条原因都列出、收件人的在前；取值是原值，格首像公式也不加单引号"
+      ]
+    },
+    {
+      "id": "M-U14-j",
+      "req": "U14.d",
+      "why": "主题格首像公式时照 CSV 的做法加单引号，不再是原值",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "else { out.subject = subject; out.body = body }",
+      "replace": "else { out.subject = /^[=+\\-@]/.test(subject) ? `'${subject}` : subject; out.body = body }",
+      "by": "test",
+      "kills": [
+        "U14.d action 只由 reasons 定（有跳过一类就 skip，否则有先问一类就 ask，都没有 ready），几条原因都列出、收件人的在前；取值是原值，格首像公式也不加单引号"
+      ]
+    },
+    {
+      "id": "M-U14-k",
+      "req": "U14.b",
+      "why": "邮箱那一格不是字符串时照字符串处理，render 半路崩、清单与报告都写不出",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "(typeof email === 'string' && email.trim() === '')",
+      "replace": "(email as string).trim() === ''",
+      "by": "test",
+      "kills": [
+        "U14.a render 以 0 结束并写出 mailbox-drafts.json：交付名单里每人一条、先后同名单，记忆里已联系的人不在"
+      ]
+    },
+    {
+      "id": "M-U14-l",
+      "req": "U14.b",
+      "why": "几个地址只列前两个，第三个起被丢掉",
+      "file": "scripts/lib/mailbox-drafts.ts",
+      "find": "out.to_choices = all }",
+      "replace": "out.to_choices = all.slice(0, 2) }",
+      "by": "test",
+      "kills": [
+        "U14.b 收件人只取 email 那一格：没查过记 email_unqueried、查过没有（null、空串、只有空白）记 email_none、不是字符串记 email_unreadable，都不给收件人（简介里的地址也不拿）；几个地址记 email_multiple、按原先后全列进 to_choices、不给 to；一个地址 to 为原值"
+      ]
+    },
+    {
       "id": "M-P2-s1",
       "req": "P2.e",
       "why": "正本里 draft_sources 写坏了（不是数组、项不是对象、键不认得、缺原文）也照收，不指出问题",
@@ -42602,7 +42746,7 @@
       "req": "S1.b",
       "scope": "整条（经用户自己的邮箱工具只存草稿、不发送）",
       "why": "调不调、调哪个工具由 Agent 照 Skill 文字在宿主里决定，不经过本仓库任何代码路径，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）。",
-      "mitigation": "skill/references/outreach-draft.md「放进用户自己的邮箱」写明只调建草稿、绝不调发送、调用前给用户看（连同报告里那封信的「出处对不上」一行，ADR-199；以及「逐行出处」一行里「要看」那一段，ADR-210、ADR-215），并提醒用户在宿主侧把发送类工具设成每次问或禁止；见 ADR-190。"
+      "mitigation": "收件人、主题、正文和每封该跳过还是先问由 render 写成逐封清单、有测试守着（U14，ADR-266）；skill/references/outreach-draft.md「放进用户自己的邮箱」写明照清单取值、只调建草稿、绝不调发送、调用前给用户看（连同报告里那封信的「出处对不上」一行，ADR-199；以及「逐行出处」一行里「要看」那一段，ADR-210、ADR-215），并提醒用户在宿主侧把发送类工具设成每次问或禁止；见 ADR-190。"
     },
     {
       "req": "P2.a",

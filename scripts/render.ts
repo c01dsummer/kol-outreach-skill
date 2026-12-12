@@ -3,7 +3,7 @@
  * Phase 06 —— 交付
  *
  * 从任务级 Agent 正本及人工表重建 creators.json 的当前投影，
- * 算分、分层、写评审 CSV/XLSX/HTML + meta.json，并写回跨任务记忆。
+ * 算分、分层、写评审 CSV/XLSX/HTML + meta.json 与存邮箱用的逐封清单，并写回跨任务记忆。
  *
  * 用法: tsx scripts/render.ts --dir output/anker-powerbank-202608251430
  *
@@ -26,6 +26,7 @@ import { filterByMemory, MemoryUnreadable, recordRecommendations } from './lib/m
 import { writeCsv } from './lib/csv.js'
 import { REVIEW_HEADERS, toReviewRow, sortForReviewOutput, buildSheets } from './lib/rows.js'
 import { writeXlsx, type Sheet } from './lib/xlsx.js'
+import { mailboxDrafts } from './lib/mailbox-drafts.js'
 import { enrichedFlag, renderHtml } from './lib/report.js'
 import { MissingValueError } from './lib/safe-html.js'
 import { verifiedFacts } from './lib/draft-claims.js'
@@ -173,6 +174,16 @@ try {
 writeXlsx(xlsxPath, buildSheets(creators, { mode: 'review' }) as Sheet[])
 } catch (e) { saveFailed(e) }
 
+// ---------- 存进邮箱用的逐封清单（U14，ADR-266）----------
+// 收件人、主题、正文和该怎么办在这里算好，Agent 照抄进用户自己的邮箱工具，不自己判那几格的状态。
+// 和名单同一份、同一个顺序：已联系、已屏蔽的人上面已经滤掉了。
+// 先算好再写：只有写盘那一下失败才算保存失败
+const mailboxPath = join(dir, 'mailbox-drafts.json')
+const mailboxText = JSON.stringify(mailboxDrafts(creators), null, 2) + '\n'
+try {
+writeFileAtomic(mailboxPath, mailboxText)
+} catch (e) { saveFailed(e) }
+
 // ---------- HTML + meta ----------
 const countMeasurements = <T>(total: number, values: Array<ManualMeasurement<T> | undefined>) => ({
   total,
@@ -285,6 +296,7 @@ writeFileAtomic(join(dir, 'report.html'), page)
 console.log(stringifyCostJson({
   csv: csvPath,
   xlsx: xlsxPath,
+  mailbox_drafts: mailboxPath,
   html: join(dir, 'report.html'),
   ...meta,
 }, cost))
