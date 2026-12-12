@@ -120,7 +120,7 @@
 | `scripts/probe-ig-paging.ts` | 入口 | — | 核实工具，不在任何管线上：默认只打一次报响应形状；`--chain N` 把上一响应的 `pagination_token`（官方 spec 声明的参数名）接进下一次；`--repeat N` 原样重发。`--chain` 同时跑与实际链长相等的重发曲线，最多发 2N 次请求。两条曲线各报累计去重作者、条目及当次差值；端点会漂，差值不能归因给游标或重发。作者数按可用的 id / username 键去重；缺身份可能少计，同一作者换键可能多计。末尾不涨只说得出「这 N 次之内没再涨」；某次响应没有可继续令牌只使本次链停止，不说明匹配结果已耗尽。 |
 | `scripts/collect.ts` | 入口 | D6 D21 D22 D23 D25 D27 D28 D29 D30 U9 P3 F7 D4 F9 | 轮转采集不让第一个关键词吃掉全部配额，**且任务列表里每个关键词×平台都至少被问过一次** —— 达标之后仍然给「一页都没抓过」的任务补第一页，第一页之后才按达标停（F9）。⚠️ 它保证的是**问过**，不保证问到多少人；预算比它优先，不够抓齐第一页时照旧存断点退 3；记忆读不出来退 7 且不产出名单 |
 | `scripts/enrich.ts` | 入口 | D8 D9 D10 D19 D21 D22 D23 D25 D27 U9 F8 P3 | 只对语义筛选后的候选抓主页样本；task.json 任一层写重复的键（含进度键）在改额、预留、请求与写入前拒绝，不判进度的值；已查过的账号默认不重复付费，但每次都按当前口径就地重算已保存证据（零请求），不凭重算补回旧样本丢失的图文 |
-| `scripts/render.ts` | 入口 | P4 P5 U2 U5 U7 U9 U10 U11 D4 D8 D9 D10 D16 D19 D21 D22 D23 D25 D27 D30 F8 | 交付物生成的唯一出口，且是唯一往跨任务记忆写回的地方；任务读取与列表校验先于全部写入；每次交付前按当前记忆重核主/关联账号，名单与任务去重状态配对保存；盘上的公开指标在内存里按样本范围重核后才投影交付，直接 render 旧目录也不能绕过；记忆写回在报告之前，报告才能声明它的结果；四个交付物都走整体替换；不读 `sender_name`，草稿里的 `{name}` 原样交出（D30.e） |
+| `scripts/render.ts` | 入口 | P4 P5 U2 U5 U7 U9 U10 U11 U14 D4 D8 D9 D10 D16 D19 D21 D22 D23 D25 D27 D30 F8 | 交付物生成的唯一出口，且是唯一往跨任务记忆写回的地方；任务读取与列表校验先于全部写入；每次交付前按当前记忆重核主/关联账号，名单与任务去重状态配对保存；盘上的公开指标在内存里按样本范围重核后才投影交付，直接 render 旧目录也不能绕过；记忆写回在报告之前，报告才能声明它的结果；交付物（含存邮箱用的逐封清单）都走整体替换；不读 `sender_name`，草稿里的 `{name}` 原样交出（D30.e） |
 | `scripts/lib/pipeline.ts` | 逻辑 | D6 D11 D21 D23 P1 P4 F5 F8 U9 U3 U11 | 入口脚本原先裸露的两段管线；**顺序契约全在这里**，见下表。「这个人还要不要补 profile」**只此一份**（`needsProfile`）—— 补全循环拿它挑人，「续跑要不要花钱」拿它算钱；各写一份的话，先改的那边不会报错，于是循环去补的人和账单上说的人对不上（ADR-25）。**「这个任务一页都没抓过」同样只此一份**（`firstPagePending`）—— 采集调度拿它决定达标之后还补谁，「续跑要不要花钱」拿它算钱，同一个先例（F9.c）。**「这个任务抓了几页、还能不能再翻」也只此一份**（`pagesFetched`／`underPageCap`，常量 `MAX_PAGES` 与判定放在一起，不从入口传进来）—— 采集调度拿它决定还翻不翻，而「续跑要不要花钱」靠 `done` 与它对上；传参或各写一份的话，两边可以各拿一个数，而先改的那一边不会报错（D6.h／D6.m）|
 | `scripts/lib/task-label.ts` | 逻辑 | U8 P5 | 接收原任务下标生成展示身份；只依赖类型，入口和管线共用，不推断搜索路径 |
 | `scripts/lib/posts.ts` | 逻辑 | D11 P1 | 搜索作品键的归一化与稳定并集共用一份契约；适配器给真实标识加平台前缀，采集累加和同人合并都在这里去重，缺标识不丢作品 |
@@ -143,6 +143,7 @@
 | `scripts/lib/enrichment-schema.ts` | 逻辑 | D21 | 增强结果的格式说明（JSON Schema），由 `types.ts` 的 `EnrichmentState` 生成，勿手改；写成 `.ts` 是为了预编 JS 也认得 |
 | `scripts/lib/assessment.ts` | 逻辑 | D8 D9 D10 F8 U7 | 公开样本范围归一化 → 指标 / 风险 / 活跃度 / 报价效率，每项带测量状态与溯源；新抓与缓存重算在这里共用窗口与媒体范围契约，入口脚本只负责调用与落盘 |
 | `scripts/lib/rows.ts` | 逻辑 | P1 P2 U5 U7 U9 | 旧行与排序保持；显式评审输出消费已投影判断，旧列前缀后追加评审列，按有效建议再按原层级和分数排序；草稿占位符原样穿透 |
+| `scripts/lib/mailbox-drafts.ts` | 逻辑 | U14 P1 P2 | 存进用户邮箱用的逐封清单：每人的收件人（只取 `email` 那一格，没查过、查过没有、几个地址各记各的原因）、主题（拆法同 `rows.ts` 的 `draftSubject`）、去掉主题行之后的正文（原文切出，一个字不改）和该跳过／先问／可以给用户过目；不碰邮箱、不发请求，render 写成 `mailbox-drafts.json` |
 | `scripts/lib/csv.ts` | 逻辑 | D5 D4 | UTF-8 with BOM 与转义；名单里可能被当成公式的文字格先加 `'`；落盘走整体替换 |
 | `scripts/lib/xlsx.ts` | 逻辑 | U5 U9 D4 | 零依赖 ZIP 与 CRC32；空分层也建 sheet；显式评审模式复用三层表、表内按有效建议排序，落盘走整体替换 |
 | `scripts/lib/report.ts` | 逻辑 | P1 P2 P5 U2 U3 U4 U9 U10 U11 U12 | 单文件内联 HTML，用 `safe-html.ts` 的 `html` 模板拼，取值默认转义、缺值拒绝（可能缺的格先写明说法）；展示平台各自的判断、证据和人工来源；显式双筛选默认全部交付候选，保留阅读位置与数据边界；旧公共单层视图由 U9.a 兼容 |
@@ -509,6 +510,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 人工反馈模板新增行的轮次原值能无损编码成 UTF-8 → 才拼出新增行的字节、计划写入 | `scripts/lib/manual-feedback-template.ts` | 带未配对代理项的轮次原值被替换编码写进新增行，原值没保留，也没有拒绝 | M-D24-n |
 | 非 unchanged 计划实际保存成功；合法 unchanged 零写入确认 → 才输出成功 JSON | `scripts/lib/feedback-template-task.ts`、`scripts/feedback-template.ts` | 保存失败仍报成功，或失败覆盖旧作答、留下首次创建目标 | M-D26-m、M-D26-r |
 | 补发件人姓名：姓名过 D30 那一道 → 既有 `task.json` 读成对象、任一层没有写重复的键 → 才只换根上 `sender_name` 整份写回 | `scripts/sender.ts` | 空串或只有空白的姓名写进任务；写重复的键被整份写回悄悄只留最后一处；其余键被丢掉；姓名被修剪后才写 | M-D30-i、M-D30-j、M-D30-k、M-D30-l |
+| render 按当前记忆滤掉已联系、已屏蔽的人并排好序 → 才从这份名单写存邮箱用的逐封清单 `mailbox-drafts.json` | `scripts/render.ts`、`scripts/lib/mailbox-drafts.ts` | 从滤之前的名单出清单，已联系的人也会被存进草稿箱、再打扰一次；先后与交付名单不同，用户对着两份对不上 | M-U14-c |
 | 写一条经验：带 `--confirmed-by-user` → 品类名合规 → 草稿不带版本与时间、五项齐 → 那一份经验库读得出来（或还没有） → 才追加写回 | `scripts/lessons.ts`、`scripts/lib/lessons.ts` | 用户没确认的草稿进库；经验写到别的目录；起草的一方替经验报版本；读不出来的经验库被只剩新一条的文件盖掉 | M-D31-a、M-D31-c、M-D31-d、M-D31-e、M-D31-n、M-D31-m |
 <!-- END:ORDER -->
 
@@ -524,7 +526,7 @@ Agent 是编排者，它读 stdout 做决策。
 | `probe` | `--config probe.json` | **不落盘** | 0 · 1 · 2 · **3** · **5** |
 | `collect` | `--config task.json` 或 `--resume <dir>` `[--ignore-memory]`；旧名单、采集原件、评审正本及已有人工表 | `task.json` `creators.raw.json` `creators.json` · 内容变化时 `agent-review.json` | 0 · 1 · 2 · **3** · **4** · **5** · **6** · **7** |
 | `enrich` | `--dir <dir>`（`task.json` `creators.json` `creators.raw.json` `agent-review.json` · 已有 `manual-feedback.csv` · 已有 `enrichment.json`） | `enrichment.json` `task.json` | 0 · 1 · 2 · **3** · **5** · **6** |
-| `render` | `--dir <dir>` `[--ignore-memory]`（`task.json` `creators.json` `creators.raw.json` `agent-review.json` · 已有 `manual-feedback.csv` · `enrichment.json` · 已有 `lessons-read.json` · 当前 `memory/creators.json`） | 内容变化时 `agent-review.json` · `task.json` 的去重状态 · `creators.json` `kol.csv` `kol.xlsx` `meta.json` `report.html` · **`memory/creators.json`** | 0 · 1 · 2 · **6** · **7** |
+| `render` | `--dir <dir>` `[--ignore-memory]`（`task.json` `creators.json` `creators.raw.json` `agent-review.json` · 已有 `manual-feedback.csv` · `enrichment.json` · 已有 `lessons-read.json` · 当前 `memory/creators.json`） | 内容变化时 `agent-review.json` · `task.json` 的去重状态 · `creators.json` `kol.csv` `kol.xlsx` `mailbox-drafts.json` `meta.json` `report.html` · **`memory/creators.json`** | 0 · 1 · 2 · **6** · **7** |
 | `calibration version` | 子命令 `version` 与必填一次 `--dir <dir>`；既有 `task.json` 的 `brand_calibration` | 仅 `task.json` 的 `brand_calibration.version`（与 `updated_at`）；缺席、结构不合、已一致与保存失败不写 | 0 · 1 · 2 |
 | `sender` | 必填一次 `--dir <dir>` 与 `--name <姓名>`；既有 `task.json` | 仅 `task.json` 根上的 `sender_name`（与 `updated_at`）；姓名不合规、读不成对象或写重复的键时不写 | 0 · 1 · 2 |
 | `lessons` | `list`；`read --dir <dir> --category <品类名>`（`task.json` 要读得到 · `memory/lessons/<品类名>.json` · `skill/` 全部内容）；`add --category <品类名> --entry <草稿文件> --confirmed-by-user` | `read`：`<dir>/lessons-read.json`；`add`：`memory/lessons/<品类名>.json`；`list` 不写 | 0 · 2 · **6** |
@@ -623,7 +625,7 @@ Agent 判断、人工作答与采集证据各有正本；`creators.json` 的判�
 | `sender`（脚本） | 只写 `task.json` 根上的 `sender_name`（保存时 `updated_at` 照例刷新）；任务其余字段、评审正本、名单、人工表、交付与记忆都不碰 |
 | `feedback-template`（脚本） | 只创建模板结构或显式追加冻结池缺席账号的空白七字段，不改已有人工字节、轮次、判断或源文件 |
 | `enrich`（脚本） | 只写 `enrichment.json` 与任务状态，不碰评审正本、人工表、raw 或名单 |
-| `render`（脚本） | 当前 Agent／人工投影、`score`、`tier`、`tier_adjustments`、公开指标摘要及交付；正本仅保存迁移或冻结变化，不重写原判断 |
+| `render`（脚本） | 当前 Agent／人工投影、`score`、`tier`、`tier_adjustments`、公开指标摘要及交付（含存邮箱用的逐封清单 `mailbox-drafts.json`，Agent 只读、照抄进用户自己的邮箱工具）；正本仅保存迁移或冻结变化，不重写原判断 |
 
 名单中的旧评审字段不是新判断的来源；直接修改投影，下次运行会被正本重建覆盖。新采集证据也不授予补写人工结论的权利。
 
