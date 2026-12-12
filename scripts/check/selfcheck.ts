@@ -11414,8 +11414,9 @@ while (Date.now() - began < 2000) {
   Atomics.wait(pause, 0, 0, 10);
 }
 if (!coordinator || gone(coordinator.pid)) fault('unique live owned coordinator/ancestry unavailable');
-try { process.kill(coordinator.pid, 'SIGTERM'); } catch { fault('owned coordinator signal delivery failed'); }
+// 先记再发：入口挨了这一刀会连本进程一起收（本进程是验证者 detached 分出去的，ADR-270），发完就未必来得及记
 note({ kind: 'restore-coordinator-signal', targetPid: coordinator.pid, verifierPid, signal: 'SIGTERM' });
+try { process.kill(coordinator.pid, 'SIGTERM'); } catch { fault('owned coordinator signal delivery failed'); }
 const finish = Date.now(); while ((!gone(coordinator.pid) || !gone(verifierPid)) && Date.now() - finish < 4000) Atomics.wait(pause, 0, 0, 10);
 const events = rows(); if (!gone(coordinator.pid) || !gone(verifierPid)
   || !events.some(row => row.kind === 'owned-exit' && row.pid === coordinator.pid)
@@ -11517,14 +11518,13 @@ note({ kind: 'restore-actor-done', targetPid: coordinator.pid, verifierPid });
         if (!events.some(item=>item.kind==='restore-verifier-end'&&item.pid===changed[0].pid
           && JSON.stringify(item.failed)==='["认领恢复夹具声明值保持原值"]')) fault(id+' corresponding owned named assertion was not witnessed red');
       } else {
+        // 不再要求发刀的那个进程自己收尾、退 0：它是验证者 detached 分出去的，入口挨刀后会连它一起收（ADR-270）
         const actors=events.filter(item=>item.kind==='restore-actor-start'),signals=events.filter(item=>item.kind==='restore-coordinator-signal');
         if (actors.length!==1||signals.length!==1||signals[0].pid!==actors[0].pid||signals[0].targetPid!==coordinator[0].pid||signals[0].verifierPid!==changed[0].pid||signals[0].signal!=='SIGTERM'
           || !events.some(item=>item.kind==='restore-actor-spawn'&&item.pid===changed[0].pid&&item.childPid===actors[0].pid
             && item.detached===true&&item.stdio==='ignore'&&item.unref===true)
           || !events.some(item=>item.kind==='owned-spawn'&&item.pid===changed[0].pid&&item.childPid===actors[0].pid)
           || !native.some(item=>item.pid===actors[0].pid&&item.entry===actor)
-          || !events.some(item=>item.kind==='restore-actor-done'&&item.pid===actors[0].pid)
-          || !events.some(item=>item.kind==='owned-exit'&&item.pid===actors[0].pid&&item.code===0)
           || !events.some(item=>item.kind==='owned-exit'&&item.pid===coordinator[0].pid)
           || events.some(item=>item.kind==='owned-uncaught'&&(item.pid===actors[0].pid||item.pid===coordinator[0].pid)
             || item.kind==='restore-assertion'&&item.pid===changed[0].pid)) fault(id+' detached actor/signal/catchable exit ownership unavailable');
