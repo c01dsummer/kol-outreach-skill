@@ -177,9 +177,11 @@ writeXlsx(xlsxPath, buildSheets(creators, { mode: 'review' }) as Sheet[])
 // ---------- 存进邮箱用的逐封清单（U14，ADR-266）----------
 // 收件人、主题、正文和该怎么办在这里算好，Agent 照抄进用户自己的邮箱工具，不自己判那几格的状态。
 // 和名单同一份、同一个顺序：已联系、已屏蔽的人上面已经滤掉了。
+// 先算好再写：只有写盘那一下失败才算保存失败
 const mailboxPath = join(dir, 'mailbox-drafts.json')
+const mailboxText = JSON.stringify(mailboxDrafts(creators), null, 2) + '\n'
 try {
-writeFileAtomic(mailboxPath, JSON.stringify(mailboxDrafts(creators), null, 2) + '\n')
+writeFileAtomic(mailboxPath, mailboxText)
 } catch (e) { saveFailed(e) }
 
 // ---------- HTML + meta ----------

@@ -27745,26 +27745,32 @@ suite('D30', '发件人姓名：任务建好后用 sender 命令补进 task.json
 await group('u14-mailbox-drafts', () => {
 suite('U14', '存进邮箱用的逐封清单：收件人、主题、正文和该怎么办由 render 算好')
 {
-  // U14.a–c（ADR-266）：手写一份任务与名单，真起 render，读它写的 mailbox-drafts.json。期望只来自 U14 原文与下面写进夹具的字面值，不读实现。
-  // 名单里每种收件人状态（没查过、null、空串、只有空白、一个地址、几个地址）与每种草稿状态（缺席、只有空白、拆得出、拆不出、
-  // 主题后面只剩空白、前面带空行与全角冒号、回车换行、U+2028/U+2029、格首像公式）各至少一人；另有一位记忆里已联系的人，不得出现在清单里。
+  // U14.a–d（ADR-266）：手写一份任务与名单，真起 render，读它写的 mailbox-drafts.json。期望只来自 U14 原文与下面写进夹具的字面值，不读实现。
+  // 名单里每种收件人状态（没查过、null、空串、只有空白、不是字符串、一个地址、两个与三个地址）与每种草稿状态（缺席、只有空白、拆得出、拆不出、
+  // 主题后面只剩空白、前面带空行与全角冒号、回车换行、单独回车、U+2028/U+2029、全角空格的空行、格首像公式）各至少一人，跳过类与先问类原因两两搭配；
+  // 邮箱为 null 的那人简介里写着一个地址，不得被拿来当收件人；另有一位记忆里已联系的人，不得出现在清单里。
   const root = mkdtempSync(join(tmpdir(), 'kol-u14-mailbox-'))
   try {
     const dir = join(root, 'task'), cwd = join(root, 'cwd'), now = '2026-10-01T00:00:00Z'
     mkdirSync(dir); mkdirSync(join(cwd, 'memory'), { recursive: true })
     const OK = 'Subject: Hi {name}\n\nHello there,\n\n{brand}\n'
+    const OK_OUT = { subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }
     // [账号, email（'absent' 表示不写这个键）, 草稿（undefined 表示不写）, 期望的那一条（platform、handle 由下面补）]
     type Want = Record<string, unknown>
-    const CASES: Array<[string, string | null | 'absent', string | undefined, Want]> = [
-      ['m_ready', 'a@x.test', OK, { action: 'ready', reasons: [], to: 'a@x.test', subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }],
+    const CASES: Array<[string, unknown, string | undefined, Want]> = [
+      ['m_ready', 'a@x.test', OK, { action: 'ready', reasons: [], to: 'a@x.test', ...OK_OUT }],
       ['m_lead', 'b@x.test', '\n  \r\nsubject：  Collab?  \r\n \r\n\r\nBody {x}\r\nline2 ', { action: 'ready', reasons: [], to: 'b@x.test', subject: 'Collab?', body: 'Body {x}\r\nline2 ' }],
-      ['m_sep', 'c@x.test', 'SUBJECT:Hey\u2028\u2029  \u2028Body\u2029more', { action: 'ready', reasons: [], to: 'c@x.test', subject: 'Hey', body: 'Body\u2029more' }],
+      ['m_sep', 'c@x.test', 'SUBJECT:Hey     Body more', { action: 'ready', reasons: [], to: 'c@x.test', subject: 'Hey', body: 'Body more' }],
+      ['m_cr', 'c2@x.test', 'Subject: Hi\r\rBody\rmore', { action: 'ready', reasons: [], to: 'c2@x.test', subject: 'Hi', body: 'Body\rmore' }],
+      ['m_wide', 'c3@x.test', 'Subject: Hi\n　 \nBody', { action: 'ready', reasons: [], to: 'c3@x.test', subject: 'Hi', body: 'Body' }],
       ['m_formula', 'd@x.test', 'Subject: =1+1 deal\n-dash first\n', { action: 'ready', reasons: [], to: 'd@x.test', subject: '=1+1 deal', body: '-dash first\n' }],
-      ['m_unqueried', 'absent', OK, { action: 'skip', reasons: ['email_unqueried'], subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }],
-      ['m_null', null, OK, { action: 'skip', reasons: ['email_none'], subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }],
-      ['m_empty', '', OK, { action: 'skip', reasons: ['email_none'], subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }],
-      ['m_spaces', '  ', OK, { action: 'skip', reasons: ['email_none'], subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }],
-      ['m_multi', 'e@x.test, f@y.test', OK, { action: 'ask', reasons: ['email_multiple'], to_choices: ['e@x.test', 'f@y.test'], subject: 'Hi {name}', body: 'Hello there,\n\n{brand}\n' }],
+      ['m_unqueried', 'absent', OK, { action: 'skip', reasons: ['email_unqueried'], ...OK_OUT }],
+      ['m_null', null, OK, { action: 'skip', reasons: ['email_none'], ...OK_OUT }],
+      ['m_empty', '', OK, { action: 'skip', reasons: ['email_none'], ...OK_OUT }],
+      ['m_spaces', '  ', OK, { action: 'skip', reasons: ['email_none'], ...OK_OUT }],
+      ['m_number', 123, OK, { action: 'skip', reasons: ['email_unreadable'], ...OK_OUT }],
+      ['m_multi', 'e@x.test, f@y.test', OK, { action: 'ask', reasons: ['email_multiple'], to_choices: ['e@x.test', 'f@y.test'], ...OK_OUT }],
+      ['m_three', 'e@x.test, f@y.test, g@z.test', OK, { action: 'ask', reasons: ['email_multiple'], to_choices: ['e@x.test', 'f@y.test', 'g@z.test'], ...OK_OUT }],
       ['m_nosubject', 'g@x.test', 'Hi {name},\nSubject: too late\n', { action: 'ask', reasons: ['no_subject'], to: 'g@x.test', draft: 'Hi {name},\nSubject: too late\n' }],
       ['m_emptysubject', 'h@x.test', 'Subject:   \nbody', { action: 'ask', reasons: ['no_subject'], to: 'h@x.test', draft: 'Subject:   \nbody' }],
       ['m_both_ask', 'i@x.test, j@y.test', 'Hello\nbody', { action: 'ask', reasons: ['email_multiple', 'no_subject'], to_choices: ['i@x.test', 'j@y.test'], draft: 'Hello\nbody' }],
@@ -27772,9 +27778,13 @@ suite('U14', '存进邮箱用的逐封清单：收件人、主题、正文和该
       ['m_blankdraft', 'l@x.test', ' \n\t\n', { action: 'skip', reasons: ['draft_empty'], to: 'l@x.test' }],
       ['m_onlysubject', 'm@x.test', 'Subject: Just this\n\n  \n', { action: 'skip', reasons: ['body_empty'], to: 'm@x.test' }],
       ['m_skip_and_ask', 'absent', 'Hello\nbody', { action: 'skip', reasons: ['email_unqueried', 'no_subject'], draft: 'Hello\nbody' }],
+      ['m_none_and_ask', null, 'Hello\nbody', { action: 'skip', reasons: ['email_none', 'no_subject'], draft: 'Hello\nbody' }],
+      ['m_multi_nodraft', 'n@x.test, o@y.test', undefined, { action: 'skip', reasons: ['email_multiple', 'draft_empty'], to_choices: ['n@x.test', 'o@y.test'] }],
     ]
-    const creator = (handle: string, email: string | null | 'absent', draft: string | undefined) => ({
-      platform: 'tiktok', handle, nickname: handle, followers: 80000, bio: 'Creator profile', bio_links: [], verified: false,
+    const BIO_WITH_ADDRESS = new Set(['m_null'])
+    const creator = (handle: string, email: unknown, draft: string | undefined) => ({
+      platform: 'tiktok', handle, nickname: handle, followers: 80000, verified: false, bio_links: [],
+      bio: BIO_WITH_ADDRESS.has(handle) ? 'Collabs: bio@x.test' : 'Creator profile',
       profile_url: `https://www.tiktok.com/@${handle}`, source_keyword: 'portable', source_dimension: 'category', source_tasks: [0],
       fit: '✅', fit_reason: '夹具里的内容判断',
       ...(draft === undefined ? {} : { outreach_draft: draft }), ...(email === 'absent' ? {} : { email }),
@@ -27796,20 +27806,20 @@ suite('U14', '存进邮箱用的逐封清单：收件人、主题、正文和该
     const deliveredHandles = Array.isArray(delivered) ? (delivered as Array<{ handle?: unknown }>).map(c => c.handle) : ['读不出 creators.json']
     const byHandle = new Map(entries.map(e => [e.handle, e]))
     eq('U14.a render 以 0 结束并写出 mailbox-drafts.json：交付名单里每人一条、先后同名单，记忆里已联系的人不在',
-      [r.status, Array.isArray(got), entries.map(e => e.handle), byHandle.has('m_contacted')],
-      [0, true, deliveredHandles.filter(h => h !== 'm_contacted'), false])
+      [r.status, Array.isArray(got), entries.map(e => e.handle), byHandle.has('m_contacted'), entries.length],
+      [0, true, deliveredHandles.filter(h => h !== 'm_contacted'), false, CASES.length])
     const pick = (handles: string[]) => handles.map(h => [h, byHandle.get(h) ?? '没有这一条'])
     const want = (handles: string[]) => handles.map(h => [h, { platform: 'tiktok', handle: h, ...CASES.find(([x]) => x === h)![3] }])
-    const RECIPIENT = ['m_ready', 'm_unqueried', 'm_null', 'm_empty', 'm_spaces', 'm_multi']
-    eq('U14.a 收件人只取 email 那一格：没查过记 email_unqueried、查过没有（null、空串、只有空白）记 email_none，都不给收件人；几个地址记 email_multiple、按原先后列进 to_choices、不给 to；一个地址 to 为原值',
+    const RECIPIENT = ['m_ready', 'm_unqueried', 'm_null', 'm_empty', 'm_spaces', 'm_number', 'm_multi', 'm_three']
+    eq('U14.b 收件人只取 email 那一格：没查过记 email_unqueried、查过没有（null、空串、只有空白）记 email_none、不是字符串记 email_unreadable，都不给收件人（简介里的地址也不拿）；几个地址记 email_multiple、按原先后全列进 to_choices、不给 to；一个地址 to 为原值',
       pick(RECIPIENT), want(RECIPIENT))
-    const BODY = ['m_ready', 'm_lead', 'm_sep', 'm_nosubject', 'm_emptysubject', 'm_nodraft', 'm_blankdraft', 'm_onlysubject']
-    eq('U14.b 主题与正文：草稿缺席或只有空白记 draft_empty；拆得出时正文是去掉主题那一行（连同前面的空行）与紧跟着的空行后的原文，逐字不改；只剩空白记 body_empty；拆不出记 no_subject、给整篇原文',
+    const BODY = ['m_ready', 'm_lead', 'm_sep', 'm_cr', 'm_wide', 'm_nosubject', 'm_emptysubject', 'm_nodraft', 'm_blankdraft', 'm_onlysubject']
+    eq('U14.c 主题与正文：草稿缺席或只有空白记 draft_empty；拆得出时正文是去掉主题那一行（连同前面的空行）与紧跟着的空行后的原文，逐字不改；只剩空白记 body_empty；拆不出记 no_subject、给整篇原文',
       pick(BODY), want(BODY))
-    const ACTION = ['m_formula', 'm_both_ask', 'm_skip_and_ask']
-    eq('U14.c action 只由 reasons 定（有跳过一类就 skip，否则有先问一类就 ask，都没有 ready），几条原因都列出；取值是原值，格首像公式也不加单引号',
+    const ACTION = ['m_formula', 'm_both_ask', 'm_skip_and_ask', 'm_none_and_ask', 'm_multi_nodraft']
+    eq('U14.d action 只由 reasons 定（有跳过一类就 skip，否则有先问一类就 ask，都没有 ready），几条原因都列出、收件人的在前；取值是原值，格首像公式也不加单引号',
       pick(ACTION), want(ACTION))
-    criterion('U14.a', 'U14.b', 'U14.c'); tension('U14', 'P1'); tension('U14', 'P2')
+    criterion('U14.a', 'U14.b', 'U14.c', 'U14.d'); tension('U14', 'P1'); tension('U14', 'P2')
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 })

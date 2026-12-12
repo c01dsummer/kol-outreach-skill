@@ -1,6 +1,6 @@
 {
   "$comment": "编号的唯一真相来源。docs/SPEC.md 是它的渲染，两者不一致以本文件为准。content_hash 是派生字段，由 spec-sync --write 写，不要手改 —— 改了需求不回写，npm run check 当场变红。字段含义见 process/1-REQUIREMENTS.md。",
-  "content_hash": "276934dc1658",
+  "content_hash": "93e37d360c6b",
   "categories": {
     "P": "红线 —— 不参与任何取舍",
     "S": "范围 —— 明确不做什么",
@@ -3205,15 +3205,19 @@
       "accept": [
         {
           "id": "U14.a",
-          "text": "render 在任务目录写 mailbox-drafts.json：交付名单（与 kol.csv 同一份，已联系、已屏蔽的人已经滤掉）里每人一条、先后同名单，每条带 platform、handle、action、reasons。收件人只取名单里 email 那一格：没查过（缺席）记 email_unqueried，查过没有（null、空串或只有空白）记 email_none，这两种都不给收件人；用 `, ` 连着的几个地址记 email_multiple，to_choices 按原先后列出，不给 to；只有一个地址时 to 为原值。"
+          "text": "render 在任务目录写 mailbox-drafts.json：交付名单（与 kol.csv 同一份，已联系、已屏蔽的人已经滤掉）里每人一条、先后同名单，每条带 platform、handle、action、reasons。"
         },
         {
           "id": "U14.b",
-          "text": "主题与正文：草稿缺席或只有空白记 draft_empty；拆得出主题（拆法同 U13.a）时 subject 为拆出的主题，body 为草稿去掉第一个非空行（连同它前面只有空白的行）和紧跟着的只有空白的行之后的其余原文，逐字不改，`{…}` 占位符原样；去掉之后只剩空白的记 body_empty，不给主题与正文；拆不出主题时记 no_subject，不给主题与正文，draft 为整篇原文。"
+          "text": "收件人只取名单里 email 那一格，不从简介、作品文字或别处另找：没查过（缺席）记 email_unqueried；查过没有（null、空串或只有空白）记 email_none；不是字符串（名单被手改坏了）记 email_unreadable；这三种都不给收件人。用 `, ` 连着的几个地址记 email_multiple，to_choices 按原先后全部列出，不给 to；只有一个地址时 to 为原值。"
         },
         {
           "id": "U14.c",
-          "text": "action 只由 reasons 定：有 email_unqueried、email_none、draft_empty、body_empty 中任一项为 skip；否则有 email_multiple 或 no_subject 为 ask；reasons 为空为 ready。几条原因同时成立就都列出。各字段取值是原值，不加 D5.c 那个防公式的单引号。"
+          "text": "主题与正文：草稿缺席或只有空白记 draft_empty；拆得出主题（拆法同 U13.a）时 subject 为拆出的主题，body 为草稿去掉第一个非空行（连同它前面只有空白的行）和紧跟着的只有空白的行之后的其余原文，逐字不改，`{…}` 占位符原样；去掉之后只剩空白的记 body_empty，不给主题与正文；拆不出主题时记 no_subject，不给主题与正文，draft 为整篇原文。换行同 U13.a：回车换行、回车、换行、U+2028、U+2029；「只有空白」按 Unicode 空白算（含全角空格）。"
+        },
+        {
+          "id": "U14.d",
+          "text": "action 只由 reasons 定：有 email_unqueried、email_none、email_unreadable、draft_empty、body_empty 中任一项为 skip；否则有 email_multiple 或 no_subject 为 ask；reasons 为空为 ready。几条原因同时成立就都列出，收件人的在前、主题与正文的在后。各字段取值是原值，不加 D5.c 那个防公式的单引号。"
         }
       ],
       "adr": [

@@ -1,5 +1,6 @@
 import type { Creator } from './types.js'
 import { draftSubject, NO_SUBJECT } from './rows.js'
+import { EMAIL_SEP } from './email.js'
 
 /**
  * U14：存进用户自己邮箱草稿箱时，每一封的收件人、主题、正文和该怎么办，由这里算好，
@@ -8,18 +9,19 @@ import { draftSubject, NO_SUBJECT } from './rows.js'
  * 原先这几种状态（邮箱未查询、查过没有、有几个地址、拆不出主题、草稿是空的）只靠 Skill 文字约定，
  * Agent 读错一次就可能把「未查询」当地址、把「拆不出主题」当主题存进去，没有任何东西会红。
  *
- * 几条原因同时有就都列出，按下面 REASONS 的先后；有「跳过」一类就跳过，否则有「先问」一类就先问，否则可以给用户过目。
+ * 几条原因同时有就都列出，邮箱的在前、草稿的在后；有「跳过」一类就跳过，否则有「先问」一类就先问，否则可以给用户过目。
  * 取值一律原样：不修剪、不补占位符，也不加 CSV 防公式的单引号（D5.c 只管 CSV）。
  */
 export type MailboxReason =
   | 'email_unqueried'   // 邮箱没查过（P1：不是「没有」）—— 跳过
   | 'email_none'        // 查过，没有邮箱 —— 跳过
+  | 'email_unreadable'  // 那一格不是字符串（名单被手改坏了）—— 跳过，不当地址传
   | 'email_multiple'    // 不止一个地址 —— 先问用户挑哪一个
   | 'draft_empty'       // 草稿缺席或只有空白 —— 跳过
   | 'no_subject'        // 有草稿，拆不出主题（同 U13.a）—— 先问
   | 'body_empty'        // 拆出主题后正文只剩空白 —— 跳过，不存空邮件
 
-const SKIP: readonly MailboxReason[] = ['email_unqueried', 'email_none', 'draft_empty', 'body_empty']
+const SKIP: readonly MailboxReason[] = ['email_unqueried', 'email_none', 'email_unreadable', 'draft_empty', 'body_empty']
 
 export interface MailboxDraft {
   platform: string
@@ -64,12 +66,14 @@ export function draftBody(draft: string): string {
 export function mailboxDraft(c: Creator): MailboxDraft {
   const reasons: MailboxReason[] = []
   const out: MailboxDraft = { platform: c.platform, handle: c.handle, action: 'ready', reasons }
-  const email = c.email
+  // 类型说是字符串或 null，但名单是盘上读进来的、可能被手改过：不是字符串的不调字符串方法，免得 render 半路崩
+  const email: unknown = c.email
   if (email === undefined) reasons.push('email_unqueried')
-  else if (email === null || email.trim() === '') reasons.push('email_none')
+  else if (email === null || (typeof email === 'string' && email.trim() === '')) reasons.push('email_none')
+  else if (typeof email !== 'string') reasons.push('email_unreadable')
   else {
-    // D7.d：几个地址用 ', ' 连成一格
-    const all = email.split(', ')
+    // D7.d：几个地址按出现先后用同一个分隔符连成一格
+    const all = email.split(EMAIL_SEP)
     if (all.length > 1) { reasons.push('email_multiple'); out.to_choices = all }
     else out.to = email
   }
