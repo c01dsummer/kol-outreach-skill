@@ -23,6 +23,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
 import { escapedShots, ownGroup, statRow, type ProcRow } from './jobs-rule.js'
+import { writeAllSync } from './sync-write.js'
 import { createRequire } from 'node:module'
 import type * as Ts from 'typescript'
 
@@ -148,7 +149,7 @@ function killTest(): void {
 }
 
 /**
- * 整张进程表，读不到（非 Linux、procfs 没挂）就 undefined。读到一半进程没了的那一行跳过，
+ * 整张进程表，读不到（非 Linux、procfs 没挂、打开的文件数到顶）就 undefined。读到一半进程没了的那一行跳过，
  * 认不出的那一行也跳过（`statRow` 交 undefined）—— 少一行只是少收一个，不会多打一个。
  */
 export function readProcTable(): ProcRow[] | undefined {
@@ -181,7 +182,8 @@ export function shootTree(shot: number, signal: NodeJS.Signals, warn: boolean): 
   try { process.kill(shot, signal) } catch { hit = false }
   for (const s of extra) { try { process.kill(s, signal) } catch { /* 早没了 */ } }
   if (table === undefined && warn) {
-    try { writeFileSync(2, `\n  ⚠️ 读不到进程表（只有 Linux 有）：验证者若再脱离出去起了进程，这一刀收不到它\n`) } catch { /* 说不出也要收完 */ }
+    // 紧跟着就是硬退出：走同步写满，不排队（ADR-70「硬退出收口」）；写不出去不抛，说不出也要收完
+    writeAllSync(2, `\n  ⚠️ 读不到进程表（非 Linux、procfs 没挂，或打开的文件数到顶）：验证者若再脱离出去起了进程，这一刀收不到它\n`)
   }
   return hit
 }

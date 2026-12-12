@@ -10342,7 +10342,7 @@ const beatsOrThrow = (at = beat) => { const dir = path.dirname(at), stem = path.
   return fs.readdirSync(dir).filter(n => n.startsWith(stem)).map(n => fs.statSync(path.join(dir, n)).size); };
 const beats = (at = beat) => { try { return beatsOrThrow(at); } catch { return []; } }, sum = sizes => sizes.reduce((a, b) => a + b, 0);
 // 逃出去的孙子的号写在它那份心跳的名字里：收尾时按号补刀，红的那一跑也不留孤儿
-const escPids = () => { try { return fs.readdirSync(path.dirname(escBeat)).map(n => n.slice(path.basename(escBeat).length + 1)).filter(s => /^[1-9]\d*$/.test(s)).map(Number); } catch { return []; } };
+const escPids = () => { try { const stem = path.basename(escBeat) + '-'; return fs.readdirSync(path.dirname(escBeat)).filter(n => n.startsWith(stem)).map(n => n.slice(stem.length)).filter(s => /^[1-9]\d*$/.test(s)).map(Number); } catch { return []; } };
 const numbered = name => { try { const t = fs.readFileSync(path.join(jobsDir, name), 'utf8'); return /^[1-9]\d*\n$/.test(t) ? Number(t) : undefined; } catch { return undefined; } };
 const childrenOf = pid => fs.readFileSync('/proc/' + pid + '/task/' + pid + '/children', 'utf8').split(/\s+/).filter(Boolean).map(Number);
 const descendants = pid => { const out = [], walk = p => { let kids = []; try { kids = childrenOf(p); } catch {} for (const k of kids) { out.push(k); walk(k); } }; walk(pid); return out; };

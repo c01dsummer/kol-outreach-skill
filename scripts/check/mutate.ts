@@ -459,8 +459,8 @@ process.on('exit', publishCostAtExit)
  * 连同选它的理由都在 `tsx-cmd.ts` 上（ADR-69 第一块欠条 —— 那条欠条自己写明
  * 修法是三处一起改，只改一处就是又一次「只修实例」）。这里只剩没修的那一半。
  *
- * 没修的是**「把它停下来」**：`mutate-restore.ts` 的 `killTest` 用的是
- * `process.kill(-pid)` —— 负号是 POSIX 的进程组语义，配的是这里的 `detached`。
+ * 没修的是**「把它停下来」**：`mutate-restore.ts` 的 `killTest` 打的是
+ * 负 pid（经 `shootTree`）—— 负号是 POSIX 的进程组语义，配的是这里的 `detached`。
  * 而 `detached` 在 Windows 上给的是**一个自己的控制台窗口，不是进程组**，
  * 那一刀落不到任何东西上，还被 `catch` 吞掉。
  *
@@ -1250,7 +1250,8 @@ if (subsets.size) {
   const baselineLive = new Set<ChildProcess>()
   const stopBaseline = (): never => {
     for (const kid of baselineLive) {
-      if (kid.pid !== undefined) try { process.kill(-kid.pid, 'SIGKILL') } catch { /* 已结束 */ }
+      // 连验证者再脱离出去起的进程一起收（`shootTree`，ADR-270）
+      if (kid.pid !== undefined) shootTree(-kid.pid, 'SIGKILL', true)
     }
     dropJobs()
     exitWith(1)

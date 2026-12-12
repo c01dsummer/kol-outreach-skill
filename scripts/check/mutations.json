@@ -42541,6 +42541,54 @@
       "kills": [
         "挨刀之后那一轮测试脱离出去起的那一个也停了"
       ]
+    },
+    {
+      "id": "M-H270-l",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "只从组长往下走：组长先退了的那一组，剩下的成员再分出去的进程一个都认不出",
+      "find": "  const todo = table.filter(r => r.pgid === root).map(r => r.pid)\n",
+      "replace": "  const todo = table.filter(r => r.pid === root).map(r => r.pid)\n",
+      "by": "test",
+      "kills": [
+        "组长已经不在了：从组里剩下的成员往下走，照样认得出"
+      ]
+    },
+    {
+      "id": "M-H270-m",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "交回的号写错了位置：拿号当父进程，往下走的父子关系全乱",
+      "find": "  return { pid, ppid, pgid }\n",
+      "replace": "  return { ppid, pgid, pid: ppid }\n",
+      "by": "test",
+      "kills": [
+        "一行 stat：取父进程号与组号"
+      ]
+    },
+    {
+      "id": "M-H270-n",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "父进程号交成了组号：往下走的父子关系全乱，逃出去的认不出",
+      "find": "  return { pid, ppid, pgid }\n",
+      "replace": "  return { pid, pgid, ppid: pgid }\n",
+      "by": "test",
+      "kills": [
+        "一行 stat：取父进程号与组号"
+      ]
+    },
+    {
+      "id": "M-H270-o",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "组号交成了父进程号：认成别的组，该打的不打、不该打的打",
+      "find": "  return { pid, ppid, pgid }\n",
+      "replace": "  return { pid, ppid, ...{ pgid: ppid } }\n",
+      "by": "test",
+      "kills": [
+        "一行 stat：取父进程号与组号"
+      ]
     }
   ],
   "exemptions": [
