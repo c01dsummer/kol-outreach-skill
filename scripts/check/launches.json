@@ -199,7 +199,7 @@
     {"config":"[\"test\",[\"h-data-shapes-duplicate-type\"]]","launches":0,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"h-data-shapes-literal-path\"]]","launches":0,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"h-data-shapes-typecheck\"]]","launches":0,"maxPaid":null,"running":1,"stopping":0},
-    {"config":"[\"test\",[\"h-fast-lane\"]]","launches":0,"maxPaid":null,"running":47,"stopping":0},
+    {"config":"[\"test\",[\"h-fast-lane\"]]","launches":0,"maxPaid":null,"running":55,"stopping":0},
     {"config":"[\"test\",[\"h-fast-lane-entry\"]]","launches":9,"maxPaid":null,"running":5,"stopping":0},
     {"config":"[\"test\",[\"h-field-use-entry\"]]","launches":7,"maxPaid":null,"running":4,"stopping":0},
     {"config":"[\"test\",[\"h-field-use-entry-git\"]]","launches":6,"maxPaid":null,"running":5,"stopping":0},
