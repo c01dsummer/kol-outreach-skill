@@ -42817,6 +42817,295 @@
       "kills": [
         "开枪前重读：号已被回收给了别的进程（起始时刻变了），整组的、单个的都不打"
       ]
+    },
+    {
+      "id": "M-H267-a",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "起算号那一份本身不查了：266 是第一份要照模板写开头的记录，边界差一就漏一份",
+      "find": "  if (num < HEADER_FROM) return []",
+      "replace": "  if (num <= HEADER_FROM) return []",
+      "by": "test",
+      "kills": [
+        "记录开头：起算号本身要查"
+      ]
+    },
+    {
+      "id": "M-H267-b",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "起算号往后挪一号：266 那份新记录开头写漏了也不红",
+      "find": "export const HEADER_FROM = 266",
+      "replace": "export const HEADER_FROM = 267",
+      "by": "test",
+      "kills": [
+        "记录开头：起算号是 266"
+      ]
+    },
+    {
+      "id": "M-H267-c",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "缺了模板里必有的一栏也不报：新记录可以不写冲击的需求、理由或连带改动",
+      "find": "if (hits.length === 0) { faults.push(",
+      "replace": "if (hits.length === 0) { faults.slice().push(",
+      "by": "test",
+      "kills": [
+        "记录开头：npm run adr 里查得到，缺了就红"
+      ]
+    },
+    {
+      "id": "M-H267-d",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "同一栏写两次也放行：读的人不知道哪一条算数",
+      "find": "if (hits.length > 1) faults.push(",
+      "replace": "if (hits.length > 2) faults.push(",
+      "by": "test",
+      "kills": [
+        "记录开头：同一栏写两次报红，点出两处行号"
+      ]
+    },
+    {
+      "id": "M-H267-e",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "栏名后面什么都没写也算填了",
+      "find": "if (f.value === '') faults.push(",
+      "replace": "if (f.value === '#') faults.push(",
+      "by": "test",
+      "kills": [
+        "记录开头：栏是空的报红"
+      ]
+    },
+    {
+      "id": "M-H267-f",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "几栏的先后不核了：结论可以排在理由之后，与模板对不上",
+      "find": "if (prev && f.line < prev.line) faults.push(",
+      "replace": "if (prev && f.line < 0) faults.push(",
+      "by": "test",
+      "kills": [
+        "记录开头：先后不对报红，说该排在谁后面"
+      ]
+    },
+    {
+      "id": "M-H267-g",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "几栏中间插一句不是栏的话也放行：开头那块身份被从中间切开",
+      "find": "if (!m) { faults.push(",
+      "replace": "if (!m) { faults.slice().push(",
+      "by": "test",
+      "kills": [
+        "记录开头：几栏中间插一行不是「- 栏名：内容」的话报红"
+      ]
+    },
+    {
+      "id": "M-H267-h",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "换行接着写的内容不再接到上一栏：分两行写的理由被当成空栏、续行被当成插进来的话",
+      "find": "if (/^\\s/.test(l)) {",
+      "replace": "if (/^\\t/.test(l)) {",
+      "by": "test",
+      "kills": [
+        "记录开头：内容写在下一行（缩进接上）不算空"
+      ]
+    },
+    {
+      "id": "M-H267-i",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "开头那块不在第一个空行处收住：正文里的段落也被当成开头的栏来读",
+      "find": "for (let i = 2; i < lines.length && lines[i].trim() !== ''; i++) {",
+      "replace": "for (let i = 2; i < lines.length; i++) {",
+      "by": "test",
+      "kills": [
+        "记录开头：齐的不报",
+        "记录开头：几栏中间空一行，后面几栏不算开头那块，报缺"
+      ]
+    },
+    {
+      "id": "M-H267-j",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "标题下面没空一行也认：标题与开头那几栏粘在一起",
+      "find": "if (lines.length < 3 || lines[1].trim() !== '' || !lines[2].startsWith('- ')) {",
+      "replace": "if (lines.length < 3 || !lines[2].startsWith('- ')) {",
+      "by": "test",
+      "kills": [
+        "记录开头：标题下没空一行报红"
+      ]
+    },
+    {
+      "id": "M-H267-k",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "日期那一栏不再要求年-月-日：写成「十二月」也算有日期",
+      "find": "export const DATE_RE = /^- 日期\\s*(?:·|：|:)\\s*\\d{4}-\\d{2}-\\d{2}(?:\\D|$)/",
+      "replace": "export const DATE_RE = /^- 日期\\s*(?:·|：|:)\\s*/",
+      "by": "test",
+      "kills": [
+        "记录开头：日期不是年-月-日报红"
+      ]
+    },
+    {
+      "id": "M-H267-l",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "日期写两次也放行",
+      "find": "if (fields.filter(f => f.name === '日期').length > 1)",
+      "replace": "if (fields.filter(f => f.name === '日期').length > 2)",
+      "by": "test",
+      "kills": [
+        "记录开头：日期写两次报红"
+      ]
+    },
+    {
+      "id": "M-H267-m",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "第一栏不是日期也放行：开头那块可以不写哪天定的",
+      "find": "faults.push(`${where}：第一栏要是「- 日期 · 年-月-日」",
+      "replace": "faults.slice().push(`${where}：第一栏要是「- 日期 · 年-月-日」",
+      "by": "test",
+      "kills": [
+        "记录开头：第一栏不是日期报红"
+      ]
+    },
+    {
+      "id": "M-H267-n",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "结论不核是不是三种之一：写成一句随便的话也放行",
+      "find": "if (verdict && verdict.value !== '' && !VERDICTS",
+      "replace": "if (false && verdict && verdict.value !== '' && !VERDICTS",
+      "by": "test",
+      "kills": [
+        "记录开头：结论不是三种之一报红"
+      ]
+    },
+    {
+      "id": "M-H267-o",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "结论加粗起头的不认：本仓库常把结论加粗写成「**采纳**」，这样写的记录被误报",
+      "find": "verdict.value.replace(/^\\*\\*/, '').startsWith(v)",
+      "replace": "verdict.value.startsWith(v)",
+      "by": "test",
+      "kills": [
+        "记录开头：结论加粗开头也认"
+      ]
+    },
+    {
+      "id": "M-H267-p",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "栏名后用半角冒号的不认：照模板（模板用的就是半角）写的记录被误报",
+      "find": "const FIELD_RE = /^- ([^：:\\s][^：:]*?)\\s*[：:](.*)$/",
+      "replace": "const FIELD_RE = /^- ([^：:\\s][^：:]*?)\\s*[：](.*)$/",
+      "by": "test",
+      "kills": [
+        "记录开头：栏名后的冒号半角也认"
+      ]
+    },
+    {
+      "id": "M-H267-q",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "决策记录那一步不再核新记录开头那几栏：缺一栏也全绿",
+      "find": "errors.push(...headerFaults(file, Number(h[1]), text))",
+      "replace": "errors.slice().push(...headerFaults(file, Number(h[1]), text))",
+      "by": "test",
+      "kills": [
+        "记录开头：npm run adr 里查得到，缺了就红"
+      ]
+    },
+    {
+      "id": "M-H267-r",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "起算号以下的旧记录也查了：旧记录不回头改，查了就是满屏误报",
+      "find": "  if (num < HEADER_FROM) return []",
+      "replace": "  if (num < 0) return []",
+      "by": "test",
+      "kills": [
+        "记录开头：起算号以下的旧记录不查"
+      ]
+    },
+    {
+      "id": "M-H267-s",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "标题下先写正文、开头那几栏挪到后面也不按「身份块被挤下去」报，只零散报缺栏",
+      "find": "if (lines.length < 3 || lines[1].trim() !== '' || !lines[2].startsWith('- ')) {",
+      "replace": "if (lines.length < 3 || lines[1].trim() !== '') {",
+      "by": "test",
+      "kills": [
+        "记录开头：标题下先写正文、几栏挪到后面报红"
+      ]
+    },
+    {
+      "id": "M-H267-t",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "判定里必有几栏的先后与模板对不上：理由要求排在结论前面",
+      "find": "export const REQUIRED_FIELDS = ['类型', '触发它的事实', '冲击的需求', '结论', '理由', '连带改动'] as const",
+      "replace": "export const REQUIRED_FIELDS = ['类型', '触发它的事实', '冲击的需求', '理由', '结论', '连带改动'] as const",
+      "by": "test",
+      "kills": [
+        "记录开头：几栏的名字与先后与模板一字不差"
+      ]
+    },
+    {
+      "id": "M-H267-u",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "结论少认一种：写「接受为已知缺口」的记录被误报",
+      "find": "export const VERDICTS = ['采纳', '驳回', '接受为已知缺口'] as const",
+      "replace": "export const VERDICTS = ['采纳', '驳回'] as const",
+      "by": "test",
+      "kills": [
+        "记录开头：三种结论与模板一致"
+      ]
+    },
+    {
+      "id": "M-H267-v",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "结论只要含着三种之一就放行：「部分采纳」这种第四种结论混过去",
+      "find": "verdict.value.replace(/^\\*\\*/, '').startsWith(v)",
+      "replace": "verdict.value.replace(/^\\*\\*/, '').includes(v)",
+      "by": "test",
+      "kills": [
+        "记录开头：结论只是含着三种之一的不算，「部分采纳」报红"
+      ]
+    },
+    {
+      "id": "M-H267-w",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "续行接上时不去掉开头的空白：结论写在下一行的记录被误报",
+      "find": "      if (last) last.value = (last.value + ' ' + l.trim()).trim()",
+      "replace": "      if (last) last.value = last.value + ' ' + l.trim()",
+      "by": "test",
+      "kills": [
+        "记录开头：结论写在下一行（缩进接上）也认得出是三种之一"
+      ]
+    },
+    {
+      "id": "M-H267-x",
+      "req": "harness",
+      "file": "scripts/check/adr-header.ts",
+      "why": "只按 \\n 切行：本地写出 Windows 换行的记录整份误报",
+      "find": "  const lines = text.split(/\\r?\\n/)",
+      "replace": "  const lines = text.split('\\n')",
+      "by": "test",
+      "kills": [
+        "记录开头：Windows 换行的记录照样认"
+      ]
     }
   ],
   "exemptions": [
