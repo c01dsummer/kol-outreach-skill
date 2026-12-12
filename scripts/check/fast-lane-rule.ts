@@ -9,7 +9,8 @@
  * - **候选句**（分支名以 `claude/candidate-` 起头，`docs/REVISIT.md`「候选句」定的）：只新开一条记录，索引（`docs/adr/README.md`）
  *   与白话目录各只多一行、点的是这条记录，别的一个字没动。
  * - **欠条**（这条分支自己的提交里有 trailer `Fast-lane: 欠条`，`process/6-INTEGRATE.md`「登记怎么做」第 3 条那种 PR）：
- *   在已有记录的主文件里一处整行插进一段（多半是末尾；已拆过的记录插在装开着的欠条的那一节），插进去的每一段都是一整块 `⚠️`；
+ *   在已有记录的主文件里一处整行插进一段，插进去的每一段都是一整块 `⚠️`：没拆过的只许接在末尾（插在中间会挪动后面每一行的行号），
+ *   拆过的（`docs/adr/历史/` 下有同名文件）只许插在主文件里装开着的欠条的那一节（那一节里已有 `⚠️ 欠条「` 起头的块）；
  *   或者新开一条只装欠条的记录（开头那几栏、事实那一节的表或「不列：」之外，每一段都是一整块 `⚠️`，至少一块），连同索引、白话目录各一行。两样可以同在一条改动里，新记录至多一条。
  *
  * 没声明的不核，只报一行；声明了两种、trailer 的值认不得，都红。主干上只报数（合进来了，拦不回去），与体量闸门一样。
@@ -58,18 +59,38 @@ export function appended(before: string, after: string): string | undefined {
 }
 
 /**
- * 改动后是不是改动前在一处整行插进了一段、别的一字不差；是就交回插进去的那几行。
+ * 改动后是不是改动前在一处整行插进了一段、别的一字不差；是就交回插在改动前第几行之前（`at`，从 0 数）与插进去的那几行。
  * 已拆过的记录，欠条加在主文件里装开着的欠条的那一节（`process/6-INTEGRATE.md`「登记怎么做」第 3 条），那一节不一定在末尾
  */
-export function inserted(before: string, after: string): string | undefined {
+export function inserted(before: string, after: string): { at: number; text: string } | undefined {
   const b = lines(before), a = lines(after)
   if (a.length <= b.length) return undefined
   let i = 0
   while (i < b.length && a[i] === b[i]) i++
   const n = a.length - b.length
   // 改动后末尾那一行没换行：改动前末尾的空行在改动后被接上的那一段顶掉了，从这里起的都算插进来的
-  if (i === b.length - 1 && b[i] === '' ) return a.slice(i).join('\n')
-  return a.slice(i + n).every((l, k) => l === b[i + k]) ? a.slice(i, i + n).join('\n') : undefined
+  if (i === b.length - 1 && b[i] === '' ) return { at: i, text: a.slice(i).join('\n') }
+  return a.slice(i + n).every((l, k) => l === b[i + k]) ? { at: i, text: a.slice(i, i + n).join('\n') } : undefined
+}
+
+/** 二级标题：CommonMark 允许 `##` 前至多三个空格，`##` 后接空格、制表符或行尾 */
+export const H2 = /^ {0,3}##(?:[ \t]|$)/
+
+/** 已拆过的记录的历史文件路径（`docs/adr/历史/` 下与主文件同名） */
+export const historyOf = (path: string) => path.replace(/^docs\/adr\//, 'docs/adr/历史/')
+
+/**
+ * 插在改动前第 `at` 行之前的那一处，落在哪一节（往上找最近的二级标题，到下一个二级标题为止）；
+ * 那一节里有没有开着的欠条块（以 `⚠️ 欠条「` 起头的行，引用块里的也算）
+ */
+export function inOpenIouSection(before: string, at: number): boolean {
+  const b = lines(before)
+  let start = at - 1
+  while (start >= 0 && !H2.test(b[start])) start--
+  if (start < 0) return false
+  let end = start + 1
+  while (end < b.length && !H2.test(b[end])) end++
+  return b.slice(start + 1, end).some(l => /^(?:>\s*)?⚠️ 欠条「/.test(l))
 }
 
 /** 按空行切成段，每段去掉首尾空白，空段不要 */
@@ -104,7 +125,8 @@ export function iouOnlyRecord(text: string): string | undefined {
   const ls = lines(text)
   let i = 1
   while (i < ls.length && ls[i].trim() === '') i++
-  for (; i < ls.length && ls[i].trim() !== ''; i++) if (!/^(?:- |\s)/.test(ls[i])) return ls[i]
+  // 缩进的续行也算，但缩进不到四格、以 # 起头的是标题（CommonMark），不算续行
+  for (; i < ls.length && ls[i].trim() !== ''; i++) if (!/^(?:- |\s)/.test(ls[i]) || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(ls[i])) return ls[i]
   const kept: string[] = []
   let inFacts = false
   for (; i < ls.length; i++) {
@@ -177,7 +199,7 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
     }
     const add = appended(input.before(c.path) ?? '', input.after(c.path) ?? '')
     if (add === undefined) return [`${c.path} 不是只在末尾追加：改动前的全文要原样留在开头`]
-    const heads = lines(add).filter(l => /^## /.test(l))
+    const heads = lines(add).filter(l => H2.test(l))
     const first = lines(add).find(l => l.trim() !== '') ?? ''
     if (heads.length !== 1 || !BLOCK_HEAD.test(first)) {
       faults.push(`${c.path} 追加的要正好一块：第一行是「## <日期> · 本跑 <提交>」，块里没有别的二级标题（这次追加了 ${heads.length} 个二级标题）`)
@@ -196,8 +218,16 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   for (const c of ch) {
     if (adds.includes(c) || (adds.length === 1 && (c.path === INDEX_PATH || c.path === PLAIN_PATH))) continue
     if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件末尾追加，或新开一条只装欠条的记录`); continue }
-    const add = inserted(input.before(c.path) ?? '', input.after(c.path) ?? '')
-    if (add === undefined) { faults.push(`${c.path} 不是只在一处整行插进一段：改动前的每一行都要原样留着（不改既有内容）`); continue }
+    const was = input.before(c.path) ?? ''
+    const ins = inserted(was, input.after(c.path) ?? '')
+    if (ins === undefined) { faults.push(`${c.path} 不是只在一处整行插进一段：改动前的每一行都要原样留着（不改既有内容）`); continue }
+    // 没拆过的只许接在末尾（插在中间会挪动后面每一行的行号）；拆过的只许插在主文件里装开着的欠条的那一节
+    if (input.before(historyOf(c.path)) === undefined) {
+      if (!lines(was).slice(ins.at).every(l => l.trim() === '')) { faults.push(`${c.path} 没拆过，欠条只许接在末尾；这次插在了第 ${ins.at + 1} 行前面`); continue }
+    } else if (!inOpenIouSection(was, ins.at)) {
+      faults.push(`${c.path} 拆过，欠条只许插在主文件里装开着的欠条的那一节（那一节里已有「⚠️ 欠条「」起头的块）；这次插在了第 ${ins.at + 1} 行前面，那一节里没有开着的欠条`); continue
+    }
+    const add = ins.text
     const bad = paragraphs(add).find(p => !isWarning(p))
     if (bad !== undefined) faults.push(`${c.path} 加进去的「${lines(bad)[0].slice(0, 40)}」这一段不是一整块 ⚠️：欠条快车道只加 ⚠️ 块（块里不夹标题、表格、代码块）`)
   }

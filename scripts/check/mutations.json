@@ -42741,8 +42741,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "一处插进一段之外还改了别的行，也当成只插了一段",
-      "find": "  return a.slice(i + n).every((l, k) => l === b[i + k]) ? a.slice(i, i + n).join('\\n') : undefined",
-      "replace": "  return a.slice(i, i + n).join('\\n')",
+      "find": "  return a.slice(i + n).every((l, k) => l === b[i + k]) ? { at: i, text: a.slice(i, i + n).join('\\n') } : undefined",
+      "replace": "  return { at: i, text: a.slice(i, i + n).join('\\n') }",
       "by": "test",
       "kills": [
         "快车道欠条：插在中间、还改了别处一行，红"
@@ -42753,8 +42753,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "改动后末尾那一行没换行时不认：照规矩追加、只是最后没换行的欠条被误报",
-      "find": "  if (i === b.length - 1 && b[i] === '' ) return a.slice(i).join('\\n')",
-      "replace": "  if (i === b.length - 1 && b[i] === 'x') return a.slice(i).join('\\n')",
+      "find": "  if (i === b.length - 1 && b[i] === '' ) return { at: i, text: a.slice(i).join('\\n') }",
+      "replace": "  if (i === b.length - 1 && b[i] === 'x') return { at: i, text: a.slice(i).join('\\n') }",
       "by": "test",
       "kills": [
         "快车道欠条：改动后末尾没换行，过"
@@ -42789,7 +42789,7 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "新记录开头那一块里夹的不是栏的话也放行",
-      "find": "  for (; i < ls.length && ls[i].trim() !== ''; i++) if (!/^(?:- |\\s)/.test(ls[i])) return ls[i]",
+      "find": "  for (; i < ls.length && ls[i].trim() !== ''; i++) if (!/^(?:- |\\s)/.test(ls[i]) || /^ {0,3}#{1,6}(?:[ \\t]|$)/.test(ls[i])) return ls[i]",
       "replace": "  for (; i < ls.length && ls[i].trim() !== ''; i++) if (false) return ls[i]",
       "by": "test",
       "kills": [
@@ -42914,6 +42914,127 @@
       "by": "test",
       "kills": [
         "快车道：同时声明两种报错"
+      ]
+    },
+    {
+      "id": "M-H268-aq",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "插进去的位置报错：交回的插入处总是开头，照规矩接在末尾的欠条被当成插在中间",
+      "find": "? { at: i, text: a.slice(i, i + n)",
+      "replace": "? { at: 0, text: a.slice(i, i + n)",
+      "by": "test",
+      "kills": [
+        "快车道欠条：已有记录末尾追加 ⚠️ 块（引用块里的也算），过"
+      ]
+    },
+    {
+      "id": "M-H268-ar",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "交回的插进去的内容是空的：夹带正文也核不出来",
+      "find": "? { at: i, text: a.slice(i, i + n).join('\\n') } : undefined",
+      "replace": "? { at: i, text: '' } : undefined",
+      "by": "test",
+      "kills": [
+        "快车道欠条：追加里夹一段不是 ⚠️ 的话，红"
+      ]
+    },
+    {
+      "id": "M-H268-as",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "二级标题只认顶格、后面一个空格的：前面带空格的第二块混过去",
+      "find": "export const H2 = /^ {0,3}##(?:[ \\t]|$)/",
+      "replace": "export const H2 = /^## /",
+      "by": "test",
+      "kills": [
+        "快车道：认二级标题照 CommonMark，前面至多三个空格、后面空格或制表符都算",
+        "快车道回访：块里还有一个前面带空格的二级标题，红"
+      ]
+    },
+    {
+      "id": "M-H268-at",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "没拆过的记录也许插在中间：后面每一行的行号都挪了",
+      "find": "    if (!lines(was).slice(ins.at).every(l => l.trim() === '')) {",
+      "replace": "    if (false) {",
+      "by": "test",
+      "kills": [
+        "快车道欠条：没拆过的记录，插在中间（不是末尾），红"
+      ]
+    },
+    {
+      "id": "M-H268-au",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "拆过的记录插在哪一节都放行",
+      "find": "    } else if (!inOpenIouSection(was, ins.at)) {",
+      "replace": "    } else if (false) {",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录，插在没有开着的欠条的那一节，红"
+      ]
+    },
+    {
+      "id": "M-H268-av",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "插在第一个二级标题之前也当成在开着欠条的那一节",
+      "find": "  if (start < 0) return false",
+      "replace": "  if (start < 0) return true",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录，插在标题之前、哪一节都不在，红"
+      ]
+    },
+    {
+      "id": "M-H268-aw",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "一节不在下一个二级标题处结束：后面那节的欠条算到前面这节头上",
+      "find": "  while (end < b.length && !H2.test(b[end])) end++",
+      "replace": "  end = b.length",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录，插在开着的欠条那一节前面的另一节，红"
+      ]
+    },
+    {
+      "id": "M-H268-ax",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "那一节里有任何一行都当成有开着的欠条",
+      "find": "  return b.slice(start + 1, end).some(l => /^(?:>\\s*)?⚠️ 欠条「/.test(l))",
+      "replace": "  return b.slice(start + 1, end).some(l => /^/.test(l))",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录，插在没有开着的欠条的那一节，红"
+      ]
+    },
+    {
+      "id": "M-H268-ay",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "新记录开头那几栏里缩进的标题当成续行放过",
+      "find": "|| /^ {0,3}#{1,6}(?:[ \\t]|$)/.test(ls[i])) return ls[i]",
+      "replace": "|| false) return ls[i]",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录开头那几栏里夹一个缩进的标题，红"
+      ]
+    },
+    {
+      "id": "M-H268-az",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "认不出拆过没拆过：主文件自己当成了历史文件，没拆过的也许插在中间",
+      "find": "export const historyOf = (path: string) => path.replace(/^docs\\/adr\\//, 'docs/adr/历史/')",
+      "replace": "export const historyOf = (path: string) => path",
+      "by": "test",
+      "kills": [
+        "快车道欠条：没拆过的记录，插在中间（不是末尾），红"
       ]
     }
   ],

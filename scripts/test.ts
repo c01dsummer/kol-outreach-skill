@@ -61,7 +61,7 @@ import {
   JUDGMENT_EXEMPT, auditBook, coverageSummary, criterionMutations, deprecatedBlock, judgmentGaps, judgmentModules,
   judgmentSummary, ledger, selfcheckCriterionMutations, unguarded,
 } from './check/audit-rule.js'
-import { appended, declaredIn, fastLane, iouOnlyRecord, laneOf, oneLineAdded, paragraphs, shapeFaults, type Change, type LaneInput } from './check/fast-lane-rule.js'
+import { appended, declaredIn, fastLane, H2, iouOnlyRecord, laneOf, oneLineAdded, paragraphs, shapeFaults, type Change, type LaneInput } from './check/fast-lane-rule.js'
 import { freshBlocks, GATE_LIMIT, iouGate, registersIou, revisitBranch, revisitLedger, roundOf, waitingOf } from './check/iou-gate-rule.js'
 import {
   VERIFIERS, allKilled, complete, crashEvidence, exemptionCovered, exemptionLead, exitFaults, exitRace,
@@ -14739,10 +14739,19 @@ await group('h-fast-lane', () => {
   eq('快车道欠条：删掉一份记录，红', shapeFaults('欠条', { ...input({}), changes: [{ status: 'D', path: REC }] })[0]?.includes('D docs/adr/ADR-7-甲.md'), true)
   eq('快车道：一个文件都没改，红', shapeFaults('欠条', { ...input({}), changes: [] }), ['这条改动一个文件都没改（只看提交了的，工作区里没提交的不算：先提交）'])
   const split = '# ADR-7 甲\n\n- 日期 · 2026-01-01\n\n## 十六、还欠着的\n\n> ⚠️ 欠条「旧」：缺 · 档：登记 · 重启条件：下次\n\n## 十七、经过\n\n正文\n'
-  const splitInput = (after: string) => shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC }], before: () => split, after: () => after })
+  const HIST = 'docs/adr/历史/ADR-7-甲.md'
+  const splitInput = (after: string, hist: string | null = '# 历史\n', was = split) => shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC }], before: p => p === REC ? was : p === HIST ? hist ?? undefined : undefined, after: () => after })
   eq('快车道欠条：拆过的记录，欠条插在装开着的欠条那一节（不在末尾），过', splitInput(split.replace('\n## 十七', iou + '\n## 十七')), [])
+  eq('快车道欠条：拆过的记录，插在没有开着的欠条的那一节，红', splitInput(split.replace('\n正文', '\n正文\n' + iou))[0]?.includes('只许插在主文件里装开着的欠条的那一节'), true)
+  eq('快车道欠条：拆过的记录，插在标题之前、哪一节都不在，红', splitInput(split.replace('# ADR-7 甲\n', '# ADR-7 甲\n' + iou)).length, 1)
+  eq('快车道欠条：没拆过的记录，插在中间（不是末尾），红', splitInput(split.replace('\n## 十七', iou + '\n## 十七'), null)[0]?.includes('没拆过，欠条只许接在末尾'), true)
+  eq('快车道：认二级标题照 CommonMark，前面至多三个空格、后面空格或制表符都算', ['## 甲', '   ## 甲', '##\t甲', '##', '    ## 甲', '### 甲', '##甲'].map(l => H2.test(l)), [true, true, true, true, false, false, false])
+  eq('快车道回访：块里还有一个前面带空格的二级标题，红', revisit({ [LEDGER]: before[LEDGER] + block + '\n  ## 另一块\n' })[0]?.includes('2 个二级标题'), true)
+  eq('快车道欠条：新记录开头那几栏里夹一个缩进的标题，红', owe(withNew(newRecord.replace('- 类型：欠条\n', '- 类型：欠条\n  ## 混进来的\n'))).some(f => f.includes('「  ## 混进来的」')), true)
+  const split15 = split.replace('- 日期 · 2026-01-01\n', '- 日期 · 2026-01-01\n\n## 十五、前文\n\n前文\n')
+  eq('快车道欠条：拆过的记录，插在开着的欠条那一节前面的另一节，红', splitInput(split15.replace('\n## 十六', iou + '\n## 十六'), '# 历史\n', split15)[0]?.includes('那一节里没有开着的欠条'), true)
   eq('快车道欠条：插在中间、还改了别处一行，红', splitInput(split.replace('\n## 十七', iou + '\n## 十七').replace('正文', '改了')).length, 1)
-  eq('快车道欠条：改动后末尾没换行，过', shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC }], before: () => '# ADR-7 甲\n\n正文\n', after: () => '# ADR-7 甲\n\n正文\n> ⚠️ 欠条「甲」：缺\n> 重启条件：下次' }), [])
+  eq('快车道欠条：改动后末尾没换行，过', shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC }], before: p => p === REC ? '# ADR-7 甲\n\n正文\n' : undefined, after: () => '# ADR-7 甲\n\n正文\n> ⚠️ 欠条「甲」：缺\n> 重启条件：下次' }), [])
   eq('快车道欠条：⚠️ 下面不空行直接接一个标题，整段不算欠条块，红', owe({ [REC]: before[REC] + '\n⚠️ 已还：ADR-7「旧」 · 还在 #2\n## 追记\n' }).length, 1)
   eq('快车道欠条：引用块起头的欠条，中间有一行没带 >，红', owe({ [REC]: before[REC] + '\n> ⚠️ 欠条「甲」：缺\n后面一行没带引用号\n' }).length, 1)
   eq('快车道欠条：新记录事实那一节「不列：」之后夹一段正文，红', owe(withNew(newRecord.replace('不列：只装欠条\n', '不列：只装欠条\n\n又写了一段正文\n'))).some(f => f.includes('「又写了一段正文」')), true)
@@ -20092,6 +20101,9 @@ harness('体量闸门的起点：哪些提交算这条分支自己的 —— 喂
       '      - run: npm run size',
       '        env:',
       '          SIZE_PR_BASE: origin/${{ github.event.pull_request.base.ref }}',
+      '      - run: npm run fast-lane',
+      '        env:',
+      '          SIZE_PR_BASE: origin/${{ github.event.pull_request.base.ref }}',
     ]
     const sizeWf = rf('.github/workflows/size-base.yml', 'utf8').replace(/\r\n/g, '\n') // 下面造对照时按 \n 找行
     const sizePin = (text: string) => pinnedLinesFaults(text, SIZE_BASE_PIN, ' —— 改了 size-base.yml 就在同一条 PR 里改测试里钉死的那份')
@@ -20100,6 +20112,8 @@ harness('体量闸门的起点：哪些提交算这条分支自己的 —— 喂
       sizePin(sizeWf.replace('      - run: npm run size\n', "      - run: echo 'npm run size'\n")).length === 1)
     ok('改 base 也重量：触发里去掉改 PR 信息、只在注释里留着 → 对不上',
       sizePin(sizeWf.replace('    types: [opened, synchronize, reopened, edited]\n', '    types: [opened, synchronize, reopened]  # edited\n')).length === 1)
+    ok('改 base 也重核快车道形状：核的那一步换成只 echo 那句命令 → 对不上（ADR-268）',
+      sizePin(sizeWf.replace('      - run: npm run fast-lane\n', "      - run: echo 'npm run fast-lane'\n")).length === 1)
     ok('改 base 也重量：加一句按条件跳过 → 对不上',
       sizePin(sizeWf.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    if: false\n')).length === 1)
   }
