@@ -30990,6 +30990,11 @@ await group('h-adr-header', () => {
   const verdict = faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：CI 上改成四份' : l))
   eq('记录开头：结论不是三种之一报红', [verdict.length, verdict[0]?.includes('第 7 行结论要以')], [1, true])
   eq('记录开头：栏名后的冒号半角也认', faults(ok.map(l => l.replace('：', ':'))), [])
+  eq('记录开头：结论只是含着三种之一的不算，「部分采纳」报红', faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：部分采纳' : l)).length, 1)
+  eq('记录开头：结论写在下一行（缩进接上）也认得出是三种之一', faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：\n  采纳。定了甲' : l)), [])
+  eq('记录开头：Windows 换行的记录照样认', faults(ok).length === 0 && headerFaults('ADR-300-甲.md', 300, ok.join('\r\n')).length, 0)
+  const lateDate = faults([ok[0], '', '- 类型：检查', '- 日期：2026-12-12', ...ok.slice(4)])
+  eq('记录开头：日期不在第一栏时只报一次「第一栏要是日期」，不说写了两次', [lateDate.length, lateDate[0]?.includes('第一栏要是')], [1, true])
   // 钉住约定本身：几栏的名字与先后、三种结论都照 process/2-CHANGE.md 那张模板；起算号以下 224 起没有空号可钻
   const template = rf('process/2-CHANGE.md', 'utf8')
   const tpl = template.slice(template.indexOf('# ADR-NN'), template.indexOf('教训(可选)'))
