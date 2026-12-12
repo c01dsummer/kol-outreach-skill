@@ -42418,7 +42418,6 @@
       "by": "test",
       "kills": [
         "快车道：末尾原样接上一段才算追加，交回接上的那段",
-        "快车道欠条：改了既有内容，红",
         "快车道回访：改了台账前面的字，红"
       ]
     },
@@ -42427,8 +42426,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "不以 ⚠️ 起头的段也当成欠条块：欠条快车道里夹带正文",
-      "find": "export const isWarning = (p: string) => /^(?:>\\s*)?⚠️/.test(p)",
-      "replace": "export const isWarning = (p: string) => /^(?:>\\s*)?/.test(p)",
+      "find": "  if (!/^(?:>\\s*)?⚠️/.test(ls[0])) return false",
+      "replace": "  if (!/^(?:>\\s*)?/.test(ls[0])) return false",
       "by": "test",
       "kills": [
         "快车道欠条：追加里夹一段不是 ⚠️ 的话，红"
@@ -42646,8 +42645,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "声明了快车道却一个文件都没改，也说形状对得上",
-      "find": "  if (ch.length === 0) return ['这条改动一个文件都没改']",
-      "replace": "  if (ch.length < 0) return ['这条改动一个文件都没改']",
+      "find": "  if (ch.length === 0) return ['这条改动一个文件都没改（只看提交了的，工作区里没提交的不算：先提交）']",
+      "replace": "  if (ch.length < 0) return ['这条改动一个文件都没改（只看提交了的，工作区里没提交的不算：先提交）']",
       "by": "test",
       "kills": [
         "快车道：一个文件都没改，红"
@@ -42718,8 +42717,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane.ts",
       "why": "改动后读成了改动前那棵树：什么都没改到",
-      "find": "after: show(baseline.head)",
-      "replace": "after: show(baseline.base)",
+      "find": "  const before = show(baseline.base), after = show(baseline.head)",
+      "replace": "  const before = show(baseline.base), after = show(baseline.base)",
       "by": "test",
       "kills": [
         "入口：提交里声明欠条快车道、只追加 ⚠️ 块，以 0 退出"
@@ -42735,6 +42734,186 @@
       "by": "test",
       "kills": [
         "入口：没提交的不算；提交了别的文件就红，以 1 退出、点名那个文件"
+      ]
+    },
+    {
+      "id": "M-H268-ab",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "一处插进一段之外还改了别的行，也当成只插了一段",
+      "find": "  return a.slice(i + n).every((l, k) => l === b[i + k]) ? a.slice(i, i + n).join('\\n') : undefined",
+      "replace": "  return a.slice(i, i + n).join('\\n')",
+      "by": "test",
+      "kills": [
+        "快车道欠条：插在中间、还改了别处一行，红"
+      ]
+    },
+    {
+      "id": "M-H268-ac",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "改动后末尾那一行没换行时不认：照规矩追加、只是最后没换行的欠条被误报",
+      "find": "  if (i === b.length - 1 && b[i] === '' ) return a.slice(i).join('\\n')",
+      "replace": "  if (i === b.length - 1 && b[i] === 'x') return a.slice(i).join('\\n')",
+      "by": "test",
+      "kills": [
+        "快车道欠条：改动后末尾没换行，过"
+      ]
+    },
+    {
+      "id": "M-H268-ad",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "引用块起头的欠条，中间夹一行不带引用号的正文也算一整块",
+      "find": "  return ls[0].startsWith('>') ? ls.every(l => l.startsWith('>')) :",
+      "replace": "  return ls[0].startsWith('>') ? true :",
+      "by": "test",
+      "kills": [
+        "快车道欠条：引用块起头的欠条，中间有一行没带 >，红"
+      ]
+    },
+    {
+      "id": "M-H268-ae",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "欠条下面不空行接一个标题和一节正文，也算一整块欠条",
+      "find": "!ls.some(l => /^\\s*(?:#|\\||```|~~~)/.test(l))",
+      "replace": "true",
+      "by": "test",
+      "kills": [
+        "快车道欠条：⚠️ 下面不空行直接接一个标题，整段不算欠条块，红"
+      ]
+    },
+    {
+      "id": "M-H268-af",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "新记录开头那一块里夹的不是栏的话也放行",
+      "find": "  for (; i < ls.length && ls[i].trim() !== ''; i++) if (!/^(?:- |\\s)/.test(ls[i])) return ls[i]",
+      "replace": "  for (; i < ls.length && ls[i].trim() !== ''; i++) if (false) return ls[i]",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录开头那一块里夹一行不是栏的话，红"
+      ]
+    },
+    {
+      "id": "M-H268-ag",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "一块欠条都没有的新记录也算只装欠条",
+      "find": "  return paras.length === 0 ? '（一块 ⚠️ 都没有）' : undefined",
+      "replace": "  return undefined",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录一块 ⚠️ 都没有，红"
+      ]
+    },
+    {
+      "id": "M-H268-ah",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "「不列：」那一段后面夹的正文也一并放过",
+      "find": "    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length && ls[i + 1].trim() !== '') i++; continue }",
+      "replace": "    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length) i++; continue }",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录事实那一节「不列：」之后夹一段正文，红"
+      ]
+    },
+    {
+      "id": "M-H268-ai",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "事实那一节的表不再放过：带表的只装欠条的新记录被误报",
+      "find": "    if (ls[i].startsWith('|')) continue",
+      "replace": "    if (ls[i].startsWith('|x')) continue",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录事实那一节是表，过"
+      ]
+    },
+    {
+      "id": "M-H268-aj",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "回访改的不是回访台账也放行",
+      "find": "    if (ch.length !== 1 || c.status !== 'M' || !LEDGER_MAIN.test(c.path)) {",
+      "replace": "    if (ch.length !== 1 || c.status !== 'M') {",
+      "by": "test",
+      "kills": [
+        "快车道回访：改的不是回访台账，红"
+      ]
+    },
+    {
+      "id": "M-H268-ak",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "回访块标题不核是不是「日期 · 本跑 提交」：随便一个二级标题都算一块",
+      "find": "export const BLOCK_HEAD = /^## \\d{4}-\\d{2}-\\d{2} · 本跑 \\S+/",
+      "replace": "export const BLOCK_HEAD = /^## /",
+      "by": "test",
+      "kills": [
+        "快车道回访：块标题不是「日期 · 本跑 提交」的样子，红"
+      ]
+    },
+    {
+      "id": "M-H268-al",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "索引多出来的那一行不核是不是这条新记录的",
+      "find": "  row(INDEX_PATH, l => l.includes(`**${tag}**`),",
+      "replace": "  row(INDEX_PATH, l => true,",
+      "by": "test",
+      "kills": [
+        "快车道候选句：索引多的那一行不是这条记录的，红"
+      ]
+    },
+    {
+      "id": "M-H268-am",
+      "req": "harness",
+      "file": "scripts/check/fast-lane.ts",
+      "why": "主干上也当成分支判：推主干那一跑声明了形状不合就红，主干变红",
+      "find": "trunk: baseline.onTrunk })",
+      "replace": "trunk: false })",
+      "by": "test",
+      "kills": [
+        "入口：在主干上声明了、形状不合也只报数，以 0 退出"
+      ]
+    },
+    {
+      "id": "M-H268-an",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "给红灯填的值写成不红：声明写错了照样放过",
+      "find": "{ red: true, lines: [`✗ ${name}：${lane.error}`] }",
+      "replace": "{ red: false, lines: [`✗ ${name}：${lane.error}`] }",
+      "by": "test",
+      "kills": [
+        "快车道判定：trailer 认不得，红；主干上只报"
+      ]
+    },
+    {
+      "id": "M-H268-ao",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "红字里不说错在哪：只打一个 ✗，不知道该改什么",
+      "find": "{ red: true, lines: [`✗ ${name}：${lane.error}`] }",
+      "replace": "{ red: true, lines: [`✗ ${name}：`] }",
+      "by": "test",
+      "kills": [
+        "快车道判定：trailer 认不得，红；主干上只报"
+      ]
+    },
+    {
+      "id": "M-H268-ap",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "同时声明两种时不说是哪两种",
+      "find": "${[...lanes].join('、')} 两种快车道",
+      "replace": "${''} 两种快车道",
+      "by": "test",
+      "kills": [
+        "快车道：同时声明两种报错"
       ]
     }
   ],

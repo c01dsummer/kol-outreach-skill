@@ -38,8 +38,14 @@ function main(): number {
     return message
   })
   const show = (rev: string) => (path: string) => gitText(['show', `${rev}:${path}`]) ?? undefined
+  const before = show(baseline.base), after = show(baseline.head)
+  // 不是新加的要读得出改动前、不是删掉的要读得出改动后：读不出来当成空文件，比出来的就不是真形状
+  for (const c of changes) {
+    if (c.status !== 'A' && before(c.path) === undefined) throw new Error(`读不出 ${baseline.base.slice(0, 7)} 上的 ${c.path}`)
+    if (c.status !== 'D' && after(c.path) === undefined) throw new Error(`读不出 ${baseline.head.slice(0, 7)} 上的 ${c.path}`)
+  }
   const branch = process.env.GITHUB_HEAD_REF || (askGit('rev-parse', '--abbrev-ref', 'HEAD') ?? undefined)
-  const verdict = fastLane({ branch, declared: declaredIn(messages), changes, before: show(baseline.base), after: show(baseline.head), trunk: baseline.onTrunk })
+  const verdict = fastLane({ branch, declared: declaredIn(messages), changes, before, after, trunk: baseline.onTrunk })
   for (const line of verdict.lines) console.log(line)
   return verdict.red ? 1 : 0
 }

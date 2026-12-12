@@ -9,8 +9,8 @@
  * - **候选句**（分支名以 `claude/candidate-` 起头，`docs/REVISIT.md`「候选句」定的）：只新开一条记录，索引（`docs/adr/README.md`）
  *   与白话目录各只多一行、点的是这条记录，别的一个字没动。
  * - **欠条**（这条分支自己的提交里有 trailer `Fast-lane: 欠条`，`process/6-INTEGRATE.md`「登记怎么做」第 3 条那种 PR）：
- *   只在已有记录的主文件末尾追加、追加的每一段都以 `⚠️` 起头（引用块里的也算）；或者新开一条只装欠条的记录
- *   （开头那几栏与「要用到的事实，各找谁要」一节之外，每一段都以 `⚠️` 起头），连同索引、白话目录各一行。两样可以同在一条改动里，新记录至多一条。
+ *   在已有记录的主文件里一处整行插进一段（多半是末尾；已拆过的记录插在装开着的欠条的那一节），插进去的每一段都是一整块 `⚠️`；
+ *   或者新开一条只装欠条的记录（开头那几栏、事实那一节的表或「不列：」之外，每一段都是一整块 `⚠️`，至少一块），连同索引、白话目录各一行。两样可以同在一条改动里，新记录至多一条。
  *
  * 没声明的不核，只报一行；声明了两种、trailer 的值认不得，都红。主干上只报数（合进来了，拦不回去），与体量闸门一样。
  * 只看提交了的（改动前那个提交到 HEAD），工作区里没提交的不算。
@@ -57,13 +57,35 @@ export function appended(before: string, after: string): string | undefined {
   return after.length > before.length && after.startsWith(before) ? after.slice(before.length) : undefined
 }
 
+/**
+ * 改动后是不是改动前在一处整行插进了一段、别的一字不差；是就交回插进去的那几行。
+ * 已拆过的记录，欠条加在主文件里装开着的欠条的那一节（`process/6-INTEGRATE.md`「登记怎么做」第 3 条），那一节不一定在末尾
+ */
+export function inserted(before: string, after: string): string | undefined {
+  const b = lines(before), a = lines(after)
+  if (a.length <= b.length) return undefined
+  let i = 0
+  while (i < b.length && a[i] === b[i]) i++
+  const n = a.length - b.length
+  // 改动后末尾那一行没换行：改动前末尾的空行在改动后被接上的那一段顶掉了，从这里起的都算插进来的
+  if (i === b.length - 1 && b[i] === '' ) return a.slice(i).join('\n')
+  return a.slice(i + n).every((l, k) => l === b[i + k]) ? a.slice(i, i + n).join('\n') : undefined
+}
+
 /** 按空行切成段，每段去掉首尾空白，空段不要 */
 export function paragraphs(text: string): string[] {
   return text.split(/\r?\n[ \t]*(?:\r?\n|$)/).map(p => p.trim()).filter(p => p !== '')
 }
 
-/** 一段是不是以 `⚠️` 起头（引用块里的也算） */
-export const isWarning = (p: string) => /^(?:>\s*)?⚠️/.test(p)
+/**
+ * 一段是不是一整块 `⚠️`：头一行以 `⚠️` 起头（引用块 `> ⚠️` 也算）；引用块起头的，每一行都要带 `>`；
+ * 不是引用块的，段里不许有标题、表格、围栏行 —— 只看头一行的话，欠条下面不空行接一节正文也会混过去
+ */
+export function isWarning(p: string): boolean {
+  const ls = lines(p)
+  if (!/^(?:>\s*)?⚠️/.test(ls[0])) return false
+  return ls[0].startsWith('>') ? ls.every(l => l.startsWith('>')) : !ls.some(l => /^\s*(?:#|\||```|~~~)/.test(l))
+}
 
 /** 改动后比改动前正好多一行、别的一行不差；是就交回多出来的那一行 */
 export function oneLineAdded(before: string, after: string): string | undefined {
@@ -74,21 +96,30 @@ export function oneLineAdded(before: string, after: string): string | undefined 
   return a.slice(i + 1).every((l, k) => l === b[i + k]) ? a[i] : undefined
 }
 
-/** 一份新记录除了开头那几栏与「要用到的事实」一节，是不是每段都以 `⚠️` 起头；不是就交回第一处不是的那段的头一行 */
+/**
+ * 一份新记录是不是只装欠条：开头那几栏只许是 `- ` 起头的栏（缩进的续行也算）；「要用到的事实，各找谁要」一节只许是那张表
+ * 或一段以「不列：」起头的话；其余每一段都要是一整块 `⚠️`，而且至少一块。不是就交回第一处不合的那一行
+ */
 export function iouOnlyRecord(text: string): string | undefined {
   const ls = lines(text)
-  // 跳过标题与紧跟的那几栏：到标题下第一个空行之后的第一个空行为止
   let i = 1
   while (i < ls.length && ls[i].trim() === '') i++
-  while (i < ls.length && ls[i].trim() !== '') i++
+  for (; i < ls.length && ls[i].trim() !== ''; i++) if (!/^(?:- |\s)/.test(ls[i])) return ls[i]
   const kept: string[] = []
   let inFacts = false
   for (; i < ls.length; i++) {
     if (/^#{1,2} /.test(ls[i])) { inFacts = FACT_HEAD.test(ls[i]); if (inFacts) continue }
-    if (!inFacts) kept.push(ls[i])
+    if (!inFacts) { kept.push(ls[i]); continue }
+    // 事实那一节里：表的行、「不列：」那一段、空行放过，别的照样要是 ⚠️ 块（交给下面逐段核）
+    if (ls[i].trim() === '') { kept.push(''); continue }
+    if (ls[i].startsWith('|')) continue
+    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length && ls[i + 1].trim() !== '') i++; continue }
+    kept.push(ls[i])
   }
-  const bad = paragraphs(kept.join('\n')).find(p => !isWarning(p))
-  return bad === undefined ? undefined : lines(bad)[0]
+  const paras = paragraphs(kept.join('\n'))
+  const bad = paras.find(p => !isWarning(p))
+  if (bad !== undefined) return lines(bad)[0]
+  return paras.length === 0 ? '（一块 ⚠️ 都没有）' : undefined
 }
 
 /**
@@ -129,7 +160,7 @@ function newRecordFaults(input: LaneInput, added: Change, iouOnly: boolean): str
   if (iouOnly) {
     const text = input.after(added.path) ?? ''
     const bad = iouOnlyRecord(text)
-    if (bad !== undefined) faults.push(`${added.path} 不是只装欠条的记录：开头那几栏与「要用到的事实」一节之外，「${bad.slice(0, 40)}」这一段不以 ⚠️ 起头`)
+    if (bad !== undefined) faults.push(`${added.path} 不是只装欠条的记录：「${bad.slice(0, 40)}」这一处不是开头那几栏、事实那一节的表或「不列：」，也不是一整块 ⚠️`)
   }
   return faults
 }
@@ -137,7 +168,7 @@ function newRecordFaults(input: LaneInput, added: Change, iouOnly: boolean): str
 /** 按声明的那一条快车道逐字核改动；交回不合的地方 */
 export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   const ch = input.changes
-  if (ch.length === 0) return ['这条改动一个文件都没改']
+  if (ch.length === 0) return ['这条改动一个文件都没改（只看提交了的，工作区里没提交的不算：先提交）']
   const faults: string[] = []
   if (lane === '回访') {
     const c = ch[0]
@@ -165,10 +196,10 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   for (const c of ch) {
     if (adds.includes(c) || (adds.length === 1 && (c.path === INDEX_PATH || c.path === PLAIN_PATH))) continue
     if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件末尾追加，或新开一条只装欠条的记录`); continue }
-    const add = appended(input.before(c.path) ?? '', input.after(c.path) ?? '')
-    if (add === undefined) { faults.push(`${c.path} 不是只在末尾追加：改动前的全文要原样留在开头（不改既有内容）`); continue }
+    const add = inserted(input.before(c.path) ?? '', input.after(c.path) ?? '')
+    if (add === undefined) { faults.push(`${c.path} 不是只在一处整行插进一段：改动前的每一行都要原样留着（不改既有内容）`); continue }
     const bad = paragraphs(add).find(p => !isWarning(p))
-    if (bad !== undefined) faults.push(`${c.path} 末尾追加的「${lines(bad)[0].slice(0, 40)}」这一段不以 ⚠️ 起头：欠条快车道只加 ⚠️ 块`)
+    if (bad !== undefined) faults.push(`${c.path} 加进去的「${lines(bad)[0].slice(0, 40)}」这一段不是一整块 ⚠️：欠条快车道只加 ⚠️ 块（块里不夹标题、表格、代码块）`)
   }
   if (adds.length === 1) faults.push(...newRecordFaults(input, adds[0], true))
   return faults
