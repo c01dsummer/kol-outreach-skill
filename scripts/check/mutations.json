@@ -43185,12 +43185,13 @@
       "id": "M-H268-ac",
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
-      "why": "改动后末尾那一行没换行时不认：照规矩追加、只是最后没换行的欠条被误报",
-      "find": "  if (i === b.length - 1 && b[i] === '' ) return { at: i, text: a.slice(i).join('\\n') }",
-      "replace": "  if (i === b.length - 1 && b[i] === 'x') return { at: i, text: a.slice(i).join('\\n') }",
+      "why": "文件末尾那一个换行也当成一行空行：照规矩接在末尾、只是最后有没有换行不一样的欠条被误报",
+      "find": "  if (l.length > 1 && l[l.length - 1] === '') l.pop()",
+      "replace": "  if (false) l.pop()",
       "by": "test",
       "kills": [
-        "快车道欠条：改动后末尾没换行，过"
+        "快车道欠条：改动后末尾没换行，过",
+        "快车道欠条：改动前末尾是空行、改动后接上的最后一行没换行，过"
       ]
     },
     {
@@ -43210,7 +43211,7 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "欠条下面不空行接一个标题和一节正文，也算一整块欠条",
-      "find": "!ls.some(l => /^\\s*(?:#|\\||```|~~~)/.test(l))",
+      "find": "!ls.some(l => STRUCTURE.test(l))",
       "replace": "true",
       "by": "test",
       "kills": [
@@ -43246,8 +43247,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "「不列：」那一段后面夹的正文也一并放过",
-      "find": "    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length && ls[i + 1].trim() !== '') i++; continue }",
-      "replace": "    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length) i++; continue }",
+      "find": "    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length && ls[i + 1].trim() !== '' && !STRUCTURE.test(ls[i + 1])) i++; continue }",
+      "replace": "    if (ls[i].startsWith('不列：')) { while (i + 1 < ls.length && !STRUCTURE.test(ls[i + 1])) i++; continue }",
       "by": "test",
       "kills": [
         "快车道欠条：新记录事实那一节「不列：」之后夹一段正文，红"
@@ -43468,6 +43469,103 @@
       "by": "test",
       "kills": [
         "快车道欠条：没拆过的记录，插在中间（不是末尾），红"
+      ]
+    }
+,
+    {
+      "id": "M-H268-ba",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "「不列：」的续行碰到标题也接着吞：下面不空行接一节新结论就整节混过去",
+      "find": "ls[i + 1].trim() !== '' && !STRUCTURE.test(ls[i + 1])) i++; continue }",
+      "replace": "ls[i + 1].trim() !== '') i++; continue }",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录「不列：」下面不空行接一个标题和一段正文，红"
+      ]
+    },
+    {
+      "id": "M-H268-bb",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "「不列：」写成多行就不认：合规的多行说明被误报",
+      "find": "ls[i + 1].trim() !== '' && !STRUCTURE.test(ls[i + 1])) i++; continue }",
+      "replace": "ls[i + 1].trim() !== '' && false) i++; continue }",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新记录「不列：」写成多行，过"
+      ]
+    },
+    {
+      "id": "M-H268-bc",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "拆过的记录关上欠条、把块挪进历史文件也不认：照流程关欠条被误报",
+      "find": "    const out = ins === undefined && input.before(hist) !== undefined ? inserted(now, was) : undefined",
+      "replace": "    const out = undefined as { at: number; text: string } | undefined",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录关上欠条，块连同状态行挪进历史文件末尾，过"
+      ]
+    },
+    {
+      "id": "M-H268-bd",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "没拆过的记录也许拿掉一段：没有历史文件可挪，欠条块就这么没了",
+      "find": "ins === undefined && input.before(hist) !== undefined ? inserted(now, was)",
+      "replace": "ins === undefined ? inserted(now, was)",
+      "by": "test",
+      "kills": [
+        "快车道欠条：没拆过的记录拿掉欠条块，红"
+      ]
+    },
+    {
+      "id": "M-H268-be",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "拿掉的欠条块不看历史文件里接没接上：欠条块直接被删掉",
+      "find": "find(p => !isWarning(p) || !moved.includes(p))",
+      "replace": "find(p => !isWarning(p))",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录拿掉欠条块，历史文件里没接上它，红"
+      ]
+    },
+    {
+      "id": "M-H268-bf",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "拿掉的不看是不是 ⚠️ 块：主文件里的正文挪进历史文件也放过",
+      "find": "find(p => !isWarning(p) || !moved.includes(p))",
+      "replace": "find(p => !moved.includes(p))",
+      "by": "test",
+      "kills": [
+        "快车道欠条：拆过的记录拿掉一段正文，哪怕原样挪进了历史文件，红"
+      ]
+    },
+    {
+      "id": "M-H268-bg",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "历史文件追加的不看是不是 ⚠️ 块：经过、正文也能夹在快车道里进历史文件",
+      "find": "      const prose = paragraphs(tail).find(p => !isWarning(p))",
+      "replace": "      const prose = paragraphs(tail).find(() => false)",
+      "by": "test",
+      "kills": [
+        "快车道欠条：历史文件末尾追加一段正文，红"
+      ]
+    },
+    {
+      "id": "M-H268-bh",
+      "req": "harness",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "why": "历史文件不必在末尾追加：改了开头的字也放过",
+      "find": "      const tail = appended(input.before(c.path) ?? '', input.after(c.path) ?? '')",
+      "replace": "      const tail = appended('', input.after(c.path) ?? '')",
+      "by": "test",
+      "kills": [
+        "快车道欠条：历史文件改了开头的字，红"
       ]
     }
   ],
