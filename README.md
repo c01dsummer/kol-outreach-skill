@@ -221,6 +221,7 @@ output/{product}-{timestamp}/
 ├── report.html        单文件可读报告，支持分层切换和草稿复制
 ├── kol.xlsx           A/B/C 分 Sheet 的 Excel 名单
 ├── kol.csv            适合脚本和其他工具读取的完整单表（可能被当成公式的文字格多一个 '，逐字原值读 xlsx）
+├── mailbox-drafts.json 存进用户自己邮箱用的逐封清单：收件人、主题、正文和该怎么办（U14）
 ├── creators.json      最终筛选后的结构化名单与当前评审投影
 ├── creators.raw.json  原始采集累加器，断点续跑时只增不减
 ├── agent-review.json  Agent 判断、平台账号别名与冻结候选轮次的正本
