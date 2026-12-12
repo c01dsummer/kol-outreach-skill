@@ -3,7 +3,7 @@
  * 字段断言闸门的入口（`npm run fields`，检查链里紧跟类型检查，ADR-198 第四节）。
  *
  * 只问 git、读文件、建语言服务、读变异登记表、打印、交回退出码；什么算字段、算新增（含没加进 git 的整份、单问答空、git 看不见与符号链接）、
- * 算守着、什么时候红，都在 `field-use-rule.ts`。
+ * 算守着、哪些要列出来，都在 `field-use-rule.ts`。查出的不对只报数、以 0 结束，分支上、主干上一样（ADR-269）。
  * 要用到的每件事实找谁要，照 ADR-198 第四节那张表：git 都经 git 入口问，每一问的路径与输出都按仓库根算（`:(top)`、`--full-name`、`--no-relative`），在哪个子目录里跑都一样；字段问 TypeScript 语言服务；
  * 变异的位置用登记表与语言服务程序里的同一份正文。
  * 无从判断时说出来、以 1 结束，不退化成「没有新字段，通过」。退出码只设在进程上、不当场退出。
@@ -109,17 +109,16 @@ function main(): number {
     const v = fieldVerdict(fields, added, marks)
     const scope = `${baseline.onTrunk ? `${baseline.trunk} 的上一版` : baseline.trunk}（${baseline.base.slice(0, 7)}）`
     for (const f of v.waived) console.log(`⊘ ${NAME}：${where(f)} 靠豁免放行（${f.waiver}）`)
-    if (baseline.onTrunk) {
-      console.log(`✓ ${NAME}：HEAD 在主干上，只报数不判定 —— 比 ${scope} 新加 ${v.fresh.length} 个字段，${v.unmarked.length} 个没有变异守着，${v.unjustified.length} 个豁免没写理由`)
+    for (const f of v.unmarked) console.log(`✗ ${NAME}：${where(f)} 是新加的字段，没有一条变异改到给它赋值的地方，也没写「字段不入断言：<理由>」`)
+    for (const f of v.unjustified) console.log(`✗ ${NAME}：${where(f)} 写了豁免标记却没写理由`)
+    const faults = v.unmarked.length + v.unjustified.length
+    // 查出的不对只报数、以 0 结束，分支上、主干上一样（ADR-269）；上面那几处无从判断才以 1 结束
+    if (faults === 0) {
+      console.log(`✓ ${NAME}：比 ${scope} 新加 ${v.fresh.length} 个字段，都有变异守着或写了豁免`)
       return 0
     }
-    for (const f of v.unmarked) console.error(`✗ ${NAME}：${where(f)} 是新加的字段，没有一条变异改到给它赋值的地方，也没写「字段不入断言：<理由>」`)
-    for (const f of v.unjustified) console.error(`✗ ${NAME}：${where(f)} 写了豁免标记却没写理由`)
-    if (v.red) {
-      console.error(`  补一条改坏它的值、会被测试打红的变异（${MUTATION_CATALOG}），或在声明前写豁免；见 ADR-198`)
-      return 1
-    }
-    console.log(`✓ ${NAME}：比 ${scope} 新加 ${v.fresh.length} 个字段，都有变异守着或写了豁免`)
+    console.log(`  补一条改坏它的值、会被测试打红的变异（${MUTATION_CATALOG}），或在声明前写豁免；见 ADR-198`)
+    console.log(`✓ ${NAME}：比 ${scope} 新加 ${v.fresh.length} 个字段，${v.unmarked.length} 个没有变异守着，${v.unjustified.length} 个豁免没写理由，**只报数、不挡合并**（ADR-269）`)
     return 0
   } finally { service.dispose() }
 }

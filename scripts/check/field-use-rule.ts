@@ -12,12 +12,12 @@
  * 2. **哪些算「测到了」**：**不读测试源码去猜**。变异登记表（`scripts/check/mutations.json`）里有一条变异，它要改的那段源码
  *    （`find` 在文件里只出现一次，位置是确定的；`find` 与 `replace` 相同的开头结尾不算改动）和这个字段的某一处赋值重叠 —— 变异跑（`npm run mutate`）本来就要求每条变异都被测试打红，
  *    所以重叠就等于「把这个字段的值改坏，有测试会红」。
- * 3. **哪些是「新增」、红不红**（`fieldVerdict`）：字段声明所在的那一行，是这次改动相对基线（`size-rule.ts` 的 `resolveBaseline` 定的起点）
- *    新加的行（`addedLines` 读每个文件各自的 `git diff -U0` 块头）。新增的字段没有变异守着、又没有具名豁免的，红。豁免写在字段声明前面独占几行的注释里、或那一行行尾的注释里：
- *    `字段不入断言：<理由>`，理由必填；写了标记没写理由的照样红。HEAD 在主干上只报数（入口管）。
+ * 3. **哪些是「新增」、要不要列出来**（`fieldVerdict`）：字段声明所在的那一行，是这次改动相对基线（`size-rule.ts` 的 `resolveBaseline` 定的起点）
+ *    新加的行（`addedLines` 读每个文件各自的 `git diff -U0` 块头）。新增的字段没有变异守着、又没有具名豁免的，列出来。豁免写在字段声明前面独占几行的注释里、或那一行行尾的注释里：
+ *    `字段不入断言：<理由>`，理由必填；写了标记没写理由的照样列出来。列出来的只报数、不挡合并，分支上、主干上一样（ADR-269；原先分支上红）。
  *
  * ⚠️ 证不了的（ADR-198 第三节）：变异改到了赋值那一处，改坏的是不是这个字段的值、还是只改了旁边的东西，不核；打印出来的文字不是字段；
- * 不导出的函数、返回 `any` 的函数看不见；只挪了位置、改了格式的旧字段也算新增（多报红）。
+ * 不导出的函数、返回 `any` 的函数看不见；只挪了位置、改了格式的旧字段也算新增（多报）。
  *
  * 纯函数，不读文件、不起进程：语言服务（`ts.LanguageService`，读文件的是调用方交进来的那个宿主）、改动与变异的位置由入口准备好交进来。
  * `typescript` 按需加载，同 `mutate-rule.ts`（只 import 本模块的验证者不必为它付编译器的加载时间）。
@@ -102,7 +102,7 @@ export function fieldsOf(service: Ts.LanguageService, root: string): Field[] {
   let spent = 0; const enter = (depth: number): number | undefined => (depth === 0 ? spent = 1 : ++spent) > BUDGET || depth >= DEPTH ? undefined : depth + 1 // `spent`：这一次从头（第 0 层）走起已经展开的步数
 
   // ── 1. 字段 ──
-  // `cut`：找字段时展开到上限停下的导出函数 —— 里面可能还有字段没找到，记成这个函数名下一个变异守不了的「字段」，照新增字段报红（可在函数前写豁免）
+  // `cut`：找字段时展开到上限停下的导出函数 —— 里面可能还有字段没找到，记成这个函数名下一个变异守不了的「字段」，照新增字段列出来（可在函数前写豁免）
   const found = new Map<Ts.Declaration, string>(), cut = new Set<Ts.Declaration>(); let owner: Ts.Declaration | undefined
   const walk = (t: Ts.Type, via: string, seen: Set<Ts.Type>, depth = 0): void => {
     const inner = enter(depth)
@@ -110,7 +110,7 @@ export function fieldsOf(service: Ts.LanguageService, root: string): Field[] {
     if (seen.has(t)) return; seen.add(t) // 先判层数再记 seen：在深处被停下的，从浅处走到照样展开
     if (t.isUnion() || t.isIntersection()) { for (const u of t.types) walk(u, via, seen, inner); return }
     if (tc.isArrayType(t) || tc.isTupleType(t)) { for (const a of tc.getTypeArguments(t as Ts.TypeReference)) walk(a, `${via}[]`, seen, inner); return }
-    if (t.flags & ts.TypeFlags.TypeParameter) { const c = tc.getBaseConstraintOfType(t); if (c !== undefined) walk(c, via, seen, inner); return } // 按约束找：调用处读的是实参那份，宁可多报红
+    if (t.flags & ts.TypeFlags.TypeParameter) { const c = tc.getBaseConstraintOfType(t); if (c !== undefined) walk(c, via, seen, inner); return } // 按约束找：调用处读的是实参那份，宁可多报
     if (!(t.flags & ts.TypeFlags.Object)) return
     if (fromLibrary(t)) for (const a of argumentsOf(t)) walk(a, `${via}<>`, seen, inner)
     for (const info of tc.getIndexInfosOfType(t)) walk(info.type, `${via}[*]`, seen, inner)
@@ -144,7 +144,7 @@ export function fieldsOf(service: Ts.LanguageService, root: string): Field[] {
   const sites = new Map<Ts.Declaration, Site[]>()
   const visit = (sf: Ts.SourceFile, n: Ts.Node): void => {
     let name: Ts.Node | undefined
-    if (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) name = n.name // 方法简写 `{ run() {…} }` 不算：没有赋值处，宁可多报红
+    if (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) name = n.name // 方法简写 `{ run() {…} }` 不算：没有赋值处，宁可多报
     else if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
       name = ts.isPropertyAccessExpression(n.left) ? n.left.name : ts.isElementAccessExpression(n.left) && ts.isStringLiteralLike(n.left.argumentExpression) ? n.left.argumentExpression : undefined
     }
@@ -195,7 +195,7 @@ export function markSite(file: string, text: string, find: string, replace: stri
  * 读不懂的抛错（入口报「无从判断」、红）：输出不以 `diff --git ` 开头（带颜色的、外部 diff 工具的；答空的也算 —— 列出来的文件一定有输出，
  *   只改权限的也有文件头、删掉的有一个只删的块，答空说明路径没对上，不能当成没改），以 `@@` 开头的行不是块头的样子，
  * 或 git 把它当成二进制文件（文件里有空字节、`.gitattributes` 写了 `-diff`；入口带 `--text`，仍这样说就红，不当成没改）。
- * 带了上下文行（没用 `-U0`）时上下文行也会算成新加的 —— 只会多报红。
+ * 带了上下文行（没用 `-U0`）时上下文行也会算成新加的 —— 只会多报。
  */
 export function addedLines(diffs: Iterable<readonly [string, string]>): Map<string, Set<number>> {
   const out = new Map<string, Set<number>>()
@@ -239,13 +239,12 @@ export interface FieldVerdict {
   readonly waived: readonly Field[]
   /** 新增里写了豁免标记却没写理由的（有没有变异都算） */
   readonly unjustified: readonly Field[]
-  readonly red: boolean
 }
 
 /**
  * `added` 是 `addedLines` 交回的；`marks` 是每条变异真正改动的那一段的位置（`markSite`）。
  * 守着 = 有一条变异的那段和这个字段的一处赋值重叠。一个字段一处声明，豁免只管它自己，同名的别处挡不了它。
- * `unmarked` 或 `unjustified` 非空就红。
+ * `unmarked` 与 `unjustified` 是入口要列出来的两样，只报数、不挡合并（ADR-269）。
  */
 export function fieldVerdict(now: readonly Field[], added: ReadonlyMap<string, ReadonlySet<number>>, marks: readonly Site[]): FieldVerdict {
   const fresh = now.filter(f => f.cut === true || added.get(f.file)?.has(f.line) === true)
@@ -256,5 +255,5 @@ export function fieldVerdict(now: readonly Field[], added: ReadonlyMap<string, R
   const unjustified = fresh.filter(blank)
   const unmarked = fresh.filter(f => f.waiver === undefined && !held(f))
   const waived = fresh.filter(f => f.waiver !== undefined && !blank(f) && !held(f))
-  return { fresh, unmarked, waived, unjustified, red: unmarked.length > 0 || unjustified.length > 0 }
+  return { fresh, unmarked, waived, unjustified }
 }
