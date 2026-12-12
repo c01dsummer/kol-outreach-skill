@@ -42679,7 +42679,7 @@
       "req": "harness",
       "file": "scripts/check/mutate-restore.ts",
       "why": "拍了进程表却不补刀：逃出去的一个也收不到",
-      "find": "  for (const s of extra) { try { process.kill(s, signal) } catch { /* 早没了 */ } }\n",
+      "find": "    try { process.kill(s, signal) } catch { /* 早没了 */ }\n",
       "replace": "",
       "by": "test",
       "kills": [
@@ -42703,8 +42703,8 @@
       "req": "harness",
       "file": "scripts/check/jobs-rule.ts",
       "why": "交回的号写错了位置：拿号当父进程，往下走的父子关系全乱",
-      "find": "  return { pid, ppid, pgid }\n",
-      "replace": "  return { ppid, pgid, pid: ppid }\n",
+      "find": "  return { pid, ppid, pgid, start }\n",
+      "replace": "  return { ppid, pgid, start, pid: ppid }\n",
       "by": "test",
       "kills": [
         "一行 stat：取父进程号与组号"
@@ -42715,8 +42715,8 @@
       "req": "harness",
       "file": "scripts/check/jobs-rule.ts",
       "why": "父进程号交成了组号：往下走的父子关系全乱，逃出去的认不出",
-      "find": "  return { pid, ppid, pgid }\n",
-      "replace": "  return { pid, pgid, ppid: pgid }\n",
+      "find": "  return { pid, ppid, pgid, start }\n",
+      "replace": "  return { pid, pgid, start, ppid: pgid }\n",
       "by": "test",
       "kills": [
         "一行 stat：取父进程号与组号"
@@ -42727,11 +42727,95 @@
       "req": "harness",
       "file": "scripts/check/jobs-rule.ts",
       "why": "组号交成了父进程号：认成别的组，该打的不打、不该打的打",
-      "find": "  return { pid, ppid, pgid }\n",
-      "replace": "  return { pid, ppid, ...{ pgid: ppid } }\n",
+      "find": "  return { pid, ppid, pgid, start }\n",
+      "replace": "  return { pid, ppid, start, ...{ pgid: ppid } }\n",
       "by": "test",
       "kills": [
         "一行 stat：取父进程号与组号"
+      ]
+    },
+    {
+      "id": "M-H270-p",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "起始时刻交回成组号：开枪前核「还是不是那一个进程」时拿错了数",
+      "find": "  return { pid, ppid, pgid, start }\n",
+      "replace": "  return { pid, ppid, pgid, ...{ start: pgid } }\n",
+      "by": "test",
+      "kills": [
+        "一行 stat：取父进程号与组号"
+      ]
+    },
+    {
+      "id": "M-H270-q",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "起始时刻少数一段：取到的是它前面那个字段",
+      "find": "  const startText = parts[19]\n",
+      "replace": "  const startText = parts[18]\n",
+      "by": "test",
+      "kills": [
+        "一行 stat：取父进程号与组号"
+      ]
+    },
+    {
+      "id": "M-H270-r",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "起始时刻认不出也照用：拿一个错的数去核，核不核得上全凭运气",
+      "find": "  if (!Number.isSafeInteger(start) || String(start) !== startText) return undefined\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "起始时刻不是个号：认不出"
+      ]
+    },
+    {
+      "id": "M-H270-s",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "快照里没有的号也照打",
+      "find": "  if (was === undefined) return false\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "快照里没有它：不打"
+      ]
+    },
+    {
+      "id": "M-H270-t",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "重读不到时整组的也不打：组长先退了的那一组剩下的成员收不到",
+      "find": "  if (now === undefined) return target < 0\n",
+      "replace": "  if (now === undefined) return false\n",
+      "by": "test",
+      "kills": [
+        "开枪前重读：读不到了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）"
+      ]
+    },
+    {
+      "id": "M-H270-u",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "重读不到时单个的也照打：号空着时可能正落到刚拿到它的新进程上",
+      "find": "  if (now === undefined) return target < 0\n",
+      "replace": "  if (now === undefined) return true\n",
+      "by": "test",
+      "kills": [
+        "开枪前重读：读不到了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）"
+      ]
+    },
+    {
+      "id": "M-H270-v",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "起始时刻不核：号被回收给不相干的进程后照打",
+      "find": "  return now.start === was.start\n",
+      "replace": "  return true\n",
+      "by": "test",
+      "kills": [
+        "开枪前重读：号已被回收给了别的进程（起始时刻变了），整组的、单个的都不打"
       ]
     }
   ],

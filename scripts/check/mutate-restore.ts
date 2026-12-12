@@ -22,7 +22,7 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
-import { escapedShots, ownGroup, statRow, type ProcRow } from './jobs-rule.js'
+import { escapedShots, ownGroup, statRow, stillOurs, type ProcRow } from './jobs-rule.js'
 import { writeAllSync } from './sync-write.js'
 import { createRequire } from 'node:module'
 import type * as Ts from 'typescript'
@@ -158,12 +158,15 @@ export function readProcTable(): ProcRow[] | undefined {
   const out: ProcRow[] = []
   for (const name of names) {
     if (!/^[1-9]\d*$/.test(name)) continue
-    let stat: string
-    try { stat = readFileSync(`/proc/${name}/stat`, 'utf8') } catch { continue }
-    const row = statRow(Number(name), stat)
+    const row = readProcRow(Number(name))
     if (row !== undefined) out.push(row)
   }
   return out
+}
+
+/** 一个号此刻在进程表里的那一行；读不到、认不出都是 undefined */
+function readProcRow(pid: number): ProcRow | undefined {
+  try { return statRow(pid, readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return undefined }
 }
 
 /**
@@ -180,7 +183,12 @@ export function shootTree(shot: number, signal: NodeJS.Signals, warn: boolean): 
   const extra = table === undefined ? [] : escapedShots(table, shot, { pid: process.pid, pgid })
   let hit = true
   try { process.kill(shot, signal) } catch { hit = false }
-  for (const s of extra) { try { process.kill(s, signal) } catch { /* 早没了 */ } }
+  const was = new Map((table ?? []).map(r => [r.pid, r]))
+  for (const s of extra) {
+    // 拍表到这里，号可能已被回收给不相干的进程：开枪前重读一遍，起始时刻对得上才打（stillOurs，ADR-270）
+    if (!stillOurs(s, was.get(Math.abs(s)), readProcRow(Math.abs(s)))) continue
+    try { process.kill(s, signal) } catch { /* 早没了 */ }
+  }
   if (table === undefined && warn) {
     // 紧跟着就是硬退出：走同步写满，不排队（ADR-70「硬退出收口」）；写不出去不抛，说不出也要收完
     writeAllSync(2, `\n  ⚠️ 读不到进程表（非 Linux、procfs 没挂，或打开的文件数到顶）：验证者若再脱离出去起了进程，这一刀收不到它\n`)

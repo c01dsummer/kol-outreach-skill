@@ -646,22 +646,47 @@ export function groupShot(
   return -n
 }
 
-/** 进程表里的一行：号、父进程的号、组号。只装事实，从哪读、读不读得到是入口的事 */
-export interface ProcRow { pid: number; ppid: number; pgid: number }
+/**
+ * 进程表里的一行：号、父进程的号、组号，以及**起始时刻**（开机后第几个时钟滴答起的）。
+ * 号会被回收、再发给不相干的新进程；号加起始时刻才认得出「还是拍表时那一个」（同 psutil 发信号前的核对）。
+ * 只装事实，从哪读、读不读得到是入口的事
+ */
+export interface ProcRow { pid: number; ppid: number; pgid: number; start: number }
 
 /**
- * 从 `/proc/<pid>/stat` 的正文里切出父进程号与组号。认不出就 undefined，不猜。
+ * 从 `/proc/<pid>/stat` 的正文里切出父进程号、组号与起始时刻。认不出就 undefined，不猜。
  * 切法与 `ownGroup` 同一条理由：从**最后一个** `)` 之后切，comm 里可以带空格和右括号；
- * 之后依次是状态、父进程号、组号。两个数都要过往返核对，理由见 `groupShot` 那张表。
+ * 之后依次是状态、父进程号、组号……起始时刻是 `)` 之后第 20 段（proc(5) 的第 22 个字段）。
+ * 三个数都要过往返核对，理由见 `groupShot` 那张表。
  */
 export function statRow(pid: number, stat: string): ProcRow | undefined {
   const close = stat.lastIndexOf(')')
   if (close < 0) return undefined
-  const [, ppidText, pgidText] = stat.slice(close + 1).trim().split(/\s+/)
-  const ppid = Number(ppidText), pgid = Number(pgidText)
+  const parts = stat.slice(close + 1).trim().split(/\s+/)
+  const [, ppidText, pgidText] = parts
+  const startText = parts[19]
+  const ppid = Number(ppidText), pgid = Number(pgidText), start = Number(startText)
   if (!Number.isSafeInteger(ppid) || String(ppid) !== ppidText) return undefined
   if (!Number.isSafeInteger(pgid) || String(pgid) !== pgidText) return undefined
-  return { pid, ppid, pgid }
+  if (!Number.isSafeInteger(start) || String(start) !== startText) return undefined
+  return { pid, ppid, pgid, start }
+}
+
+/**
+ * 拍表之后、真开枪之前，`escapedShots` 交回的一刀（`target`）还该不该发：号对得上的，还是不是拍表时那一个进程。
+ * `was` 是快照里 `|target|` 那一行，`now` 是开枪前那一刻重读的同一个号（读不到即 undefined）。
+ *
+ * - 快照里没有它：不发（交回它的判定不该这样，宁可漏收也不乱打）；
+ * - 现在读不到：打单个进程的不发（它已经没了，号空着，发了也落空，或者正好落到刚拿到这个号的新进程上 —— 前者无害后者有害，一律不发）；
+ *   打整组的照发 —— 组长退了组还在时，内核不会把这个号再发出去，这一组只可能是原来那一组的剩余成员；
+ * - 现在读得到：起始时刻相同才发。不同即号已被回收给了别的进程，整组打的话那个新进程恰好又当了组长，一样不发。
+ *
+ * 剩下核完到真发之间那一小段仍可能被回收：Node 没有 pidfd，堵不死，ADR-270 记着。
+ */
+export function stillOurs(target: number, was: ProcRow | undefined, now: ProcRow | undefined): boolean {
+  if (was === undefined) return false
+  if (now === undefined) return target < 0
+  return now.start === was.start
 }
 
 /**

@@ -81,7 +81,7 @@ import {
 import {
   type BillRow, type Outcome, type Ran, BEACON_FLAG, beaconFrom, beaconGone, beaconNote, beaconPathOf, jobsRunDir, staleRunDirs, workerCopyList,
   billLines, escapedShots, groupShot, handNext, hardStopPlan, jobsWanted, looksLikeReport, missingVerdicts, shardKey, shardOf, shardPlan, shardWanted,
-  neverStarted, noStdio, ownGroup, parseReport, processEnded, reportLine, signalTargets, statRow, verifierBill, workerLine,
+  neverStarted, noStdio, ownGroup, parseReport, processEnded, reportLine, signalTargets, statRow, stillOurs, verifierBill, workerLine,
 } from './check/jobs-rule.js'
 import { type ShardWeights, CEILING_MINUTES, SHARD_COUNT, CEILING_SECONDS, WALL_PER_VERIFIER_SECOND, growthWaivers, mainCostWeights, pileSeconds, pileWeigher, shardLoadGate, weightsFromReports, pinnedLinesFaults, pinnedWorkflow, workflowWiringFaults } from './check/shard-load-rule.js'
 import {
@@ -16048,15 +16048,26 @@ harness('变异跑的派工：派几个、结论怎么带回来、派出去没�
   eq('拿不到自己那一组时，那一格就是没守', groupShot('4300\n', { pid: 4321 }), -4300)
 
   // 进程表的一行，与一刀打向验证者组时连带要收的那些（ADR-270）
-  eq('一行 stat：取父进程号与组号', statRow(10, '10 (node) S 9 8 7 0'), { pid: 10, ppid: 9, pgid: 8 })
-  eq('comm 里带空格和右括号：从最后一个 `)` 之后切', statRow(10, '10 (a b) c) S 9 8 7 0'), { pid: 10, ppid: 9, pgid: 8 })
+  // 真的 stat 在组号之后还有一长串；起始时刻在 `)` 之后第 20 段，这里中间那几段都填 0
+  const st = (head: string, start = '4242') => `${head}${' 0'.repeat(15)} ${start} 0 0`
+  eq('一行 stat：取父进程号与组号', statRow(10, st('10 (node) S 9 8 7')), { pid: 10, ppid: 9, pgid: 8, start: 4242 })
+  eq('comm 里带空格和右括号：从最后一个 `)` 之后切', statRow(10, st('10 (a b) c) S 9 8 7')), { pid: 10, ppid: 9, pgid: 8, start: 4242 })
   eq('没有右括号：认不出，不猜', statRow(10, '10 node S 9 8 7'), undefined)
-  eq('父进程号不是个号：认不出', statRow(10, '10 (x) S 0x9 8 7'), undefined)
-  eq('组号不是个号：认不出', statRow(10, '10 (x) S 9 08 7'), undefined)
-  eq('切完缺段：认不出', statRow(10, '10 (x) S 9'), undefined)
+  eq('父进程号不是个号：认不出', statRow(10, st('10 (x) S 0x9 8 7')), undefined)
+  eq('组号不是个号：认不出', statRow(10, st('10 (x) S 9 08 7')), undefined)
+  eq('起始时刻不是个号：认不出', statRow(10, st('10 (x) S 9 8 7', '4.2e3')), undefined)
+  eq('切完缺段：认不出', statRow(10, '10 (x) S 9 8 7 0'), undefined)
+  // 开枪前重读：号还是不是拍表时那一个（ADR-270）
+  const was = { pid: 600, ppid: 501, pgid: 600, start: 4242 }
+  eq('开枪前重读：起始时刻对得上，照打', [stillOurs(-600, was, { ...was }), stillOurs(600, was, { ...was })], [true, true])
+  eq('开枪前重读：号已被回收给了别的进程（起始时刻变了），整组的、单个的都不打',
+    [stillOurs(-600, was, { ...was, start: 9999 }), stillOurs(600, was, { ...was, start: 9999 })], [false, false])
+  eq('开枪前重读：读不到了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）',
+    [stillOurs(600, was, undefined), stillOurs(-600, was, undefined)], [false, true])
+  eq('快照里没有它：不打', [stillOurs(-600, undefined, undefined), stillOurs(600, undefined, undefined)], [false, false])
   // 验证者组 500：组长 500，组里的 501 是它的孩子。501 再 detached 分出 600（自成一组），600 生 601（同在 600 组）；
   // 500 还分出 700，挪进了别人已有的 800 组（组长 800 不在这棵树里）；900 是不相干的进程
-  const row = (pid: number, ppid: number, pgid: number) => ({ pid, ppid, pgid })
+  const row = (pid: number, ppid: number, pgid: number) => ({ pid, ppid, pgid, start: 0 })
   const tree = [row(500, 1, 500), row(501, 500, 500), row(600, 501, 600), row(601, 600, 600),
     row(700, 500, 800), row(800, 1, 800), row(900, 1, 900), row(4321, 1, 4300)]
   eq('逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打',
