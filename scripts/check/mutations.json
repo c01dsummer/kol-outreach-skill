@@ -42776,10 +42776,11 @@
       "file": "scripts/check/jobs-rule.ts",
       "why": "快照里没有的号也照打",
       "find": "  if (was === undefined) return false\n",
-      "replace": "",
+      "replace": "  if (was === undefined) return now !== 'gone' || target < 0\n",
       "by": "test",
       "kills": [
-        "快照里没有它：不打"
+        "快照里没有它：不打",
+        "快照里没有它，现在读得到：也不打"
       ]
     },
     {
