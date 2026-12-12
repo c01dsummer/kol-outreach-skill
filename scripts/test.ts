@@ -112,6 +112,7 @@ import {
   renderIndex, slugify,
 } from './check/adr-rule.js'
 import { FACT_TABLE_FROM, FACT_TABLE_HEAD, OLD_GAPS, cellsOf, factTableFaults } from './check/adr-fact-table.js'
+import { HEADER_FROM, REQUIRED_FIELDS, VERDICTS, headerFaults } from './check/adr-header.js'
 import { PLAIN_INDEX_FILE, PLAIN_INDEX_HEAD, plainIndexFaults } from './check/adr-plain-index.js'
 import {
   type ChainCommit, DOCS_BLOCK, type ReviewComment, type Round, type Spot, WAIVER_TABLE_HEAD, WHOLE_FILE, type Waiver as SpotWaiver,
@@ -450,6 +451,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-child-process-stand-in', needs: [] },
   { id: 'h-child-process-stand-in-spies', needs: [] },
   { id: 'h-adr-fact-table', needs: [] },
+  { id: 'h-adr-header', needs: [] },
   { id: 'h-adr-plain-index', needs: [] },
   { id: 'h-jargon', needs: [] },
   { id: 'h-main-costs-entry', needs: [] },
@@ -31027,6 +31029,74 @@ await group('h-adr-fact-table', () => {
     writeFileSync(join(root, 'docs', 'adr', PLAIN_INDEX_FILE), `${PLAIN_INDEX_HEAD}\n|---|---|---|---|\n| ADR-300 | 甲 | 无 | 无 |\n`)
     const r = adrSync(root, false)
     eq('找谁要那一节：npm run adr 里查得到，缺了就红', [r.ok, r.err.some(e => e.includes('缺「要用到的事实，各找谁要」一节'))], [false, true])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+await group('h-adr-header', () => {
+  harness('新的决策记录开头那几栏照模板写：在不在、只有一个、填没填、先后、结论三种之一（ADR-267）')
+  const ok = ['# ADR-300 甲', '', '- 日期 · 2026-12-12 · 回访时发现', '- 类型：检查', '- 触发它的事实：甲', '- 冲击的需求：无',
+    '- 结论：采纳。定了甲', '- 理由：乙', '- 连带改动：丙', '', '## 要用到的事实，各找谁要', '']
+  const faults = (lines: string[], num = 300) => headerFaults('ADR-300-甲.md', num, lines.join('\n'))
+  const without = (name: string) => ok.filter(l => !l.startsWith(`- ${name}：`))
+  const swap = (i: number, j: number) => ok.map((l, k) => k === i ? ok[j] : k === j ? ok[i] : l)
+  eq('记录开头：齐的不报', faults(ok), [])
+  eq('记录开头：起算号以下的旧记录不查', faults(['# ADR-265 乙', '', '正文'], HEADER_FROM - 1), [])
+  eq('记录开头：起算号本身要查', faults(['# ADR-266 乙', '', '正文'], HEADER_FROM).length, 1)
+  for (const name of REQUIRED_FIELDS) {
+    const f = faults(without(name))
+    eq(`记录开头：缺「${name}」报红，点名那一栏`, [f.length, f[0]?.includes(`缺「${name}」那一栏`)], [1, true])
+  }
+  const twice = faults([...ok.slice(0, 9), '- 理由：又一条', ...ok.slice(9)])
+  eq('记录开头：同一栏写两次报红，点出两处行号', [twice.length, twice[0]?.includes('写了 2 次') && twice[0]?.includes('第 8、10 行')], [1, true])
+  const blank = faults(ok.map(l => l.startsWith('- 理由：') ? '- 理由：  ' : l))
+  eq('记录开头：栏是空的报红', [blank.length, blank[0]?.includes('第 8 行「理由」那一栏是空的')], [1, true])
+  eq('记录开头：内容写在下一行（缩进接上）不算空', faults(ok.map(l => l.startsWith('- 理由：') ? '- 理由：\n  接着写的理由' : l)), [])
+  const order = faults(swap(6, 7))
+  eq('记录开头：先后不对报红，说该排在谁后面', [order.length, order[0]?.includes('「理由」（第 7 行）要排在「结论」（第 8 行）后面')], [1, true])
+  eq('记录开头：模板以外的栏放在哪都行', faults([...ok.slice(0, 4), '- 决定人与时间：需求所有者', ...ok.slice(4, 9), '- 同类：ADR-1', ...ok.slice(9)]), [])
+  const prose = faults([...ok.slice(0, 5), '这里插了一句话', ...ok.slice(5)])
+  eq('记录开头：几栏中间插一行不是「- 栏名：内容」的话报红', [prose.length, prose[0]?.includes('第 6 行不是「- 栏名：内容」的样子')], [1, true])
+  const split = faults([...ok.slice(0, 5), '', ...ok.slice(5)])
+  eq('记录开头：几栏中间空一行，后面几栏不算开头那块，报缺', split.filter(f => f.includes('缺')).length, 4)
+  const noBlank = faults([ok[0], ...ok.slice(2)])
+  eq('记录开头：标题下没空一行报红', [noBlank.length, noBlank[0]?.includes('标题下面空一行')], [1, true])
+  const prosefirst = faults([ok[0], '', '正文先写了一段', '', ...ok.slice(2)])
+  eq('记录开头：标题下先写正文、几栏挪到后面报红', [prosefirst.length, prosefirst[0]?.includes('标题下面空一行')], [1, true])
+  const noDate = faults([ok[0], '', ...ok.slice(3)])
+  eq('记录开头：第一栏不是日期报红', [noDate.length, noDate[0]?.includes('第一栏要是「- 日期 · 年-月-日」')], [1, true])
+  eq('记录开头：日期写成冒号的也认', faults(ok.map((l, k) => k === 2 ? '- 日期：2026-12-12' : l)), [])
+  eq('记录开头：日期不是年-月-日报红', faults(ok.map((l, k) => k === 2 ? '- 日期 · 十二月' : l)).length, 1)
+  const date2 = faults([...ok.slice(0, 9), '- 日期：2026-12-13', ...ok.slice(9)])
+  eq('记录开头：日期写两次报红', [date2.length, date2[0]?.includes('日期那一栏写了不止一次')], [1, true])
+  for (const v of VERDICTS) eq(`记录开头：结论以「${v}」开头就过`, faults(ok.map(l => l.startsWith('- 结论：') ? `- 结论：${v}。后面写定了什么` : l)), [])
+  eq('记录开头：结论加粗开头也认', faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：**采纳**，定了甲' : l)), [])
+  const verdict = faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：CI 上改成四份' : l))
+  eq('记录开头：结论不是三种之一报红', [verdict.length, verdict[0]?.includes('第 7 行结论要以')], [1, true])
+  eq('记录开头：栏名后的冒号半角也认', faults(ok.map(l => l.replace('：', ':'))), [])
+  eq('记录开头：结论只是含着三种之一的不算，「部分采纳」报红', faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：部分采纳' : l)).length, 1)
+  eq('记录开头：结论写在下一行（缩进接上）也认得出是三种之一', faults(ok.map(l => l.startsWith('- 结论：') ? '- 结论：\n  采纳。定了甲' : l)), [])
+  eq('记录开头：Windows 换行的记录照样认', faults(ok).length === 0 && headerFaults('ADR-300-甲.md', 300, ok.join('\r\n')).length, 0)
+  const lateDate = faults([ok[0], '', '- 类型：检查', '- 日期：2026-12-12', ...ok.slice(4)])
+  eq('记录开头：日期不在第一栏时只报一次「第一栏要是日期」，不说写了两次', [lateDate.length, lateDate[0]?.includes('第一栏要是')], [1, true])
+  // 钉住约定本身：几栏的名字与先后、三种结论都照 process/2-CHANGE.md 那张模板；起算号以下 224 起没有空号可钻
+  const template = rf('process/2-CHANGE.md', 'utf8')
+  const tpl = template.slice(template.indexOf('# ADR-NN'), template.indexOf('教训(可选)'))
+  const names = [...tpl.matchAll(/^- ([^:：·\n]+?)\s*[:：·]/gm)].map(m => m[1])
+  eq('记录开头：几栏的名字与先后与模板一字不差', names, ['日期', ...REQUIRED_FIELDS])
+  eq('记录开头：三种结论与模板一致', /- 结论:采纳 \/ 驳回 \/ 接受为已知缺口/.test(template) && VERDICTS.join(' / ') === '采纳 / 驳回 / 接受为已知缺口', true)
+  eq('记录开头：起算号是 266', HEADER_FROM, 266)
+  const held = new Set(readdirSync('docs/adr').flatMap(f => { const m = /^ADR-(\d+)-/.exec(f); return m ? [Number(m[1])] : [] }))
+  eq('记录开头：224 到起算号之间没有空号（224 以下的旧空号另由找谁要那一节拦着）',
+    Array.from({ length: HEADER_FROM - FACT_TABLE_FROM }, (_, k) => k + FACT_TABLE_FROM).filter(n => !held.has(n)), [])
+  // 接线：npm run adr 逐份读记录时调到它
+  const root = mkdtempSync(join(tmpdir(), 'kol-adr-header-'))
+  try {
+    mkdirSync(join(root, 'docs', 'adr'), { recursive: true })
+    writeFileSync(join(root, 'docs', 'adr', 'README.md'), '# 索引\n\n<!-- BEGIN:GENERATED 由 npm run adr 生成，勿手改 -->\n<!-- END:GENERATED -->\n')
+    writeFileSync(join(root, 'docs', 'adr', 'ADR-300-甲.md'), without('理由').join('\n').replace('## 要用到的事实，各找谁要\n', '## 要用到的事实，各找谁要\n\n不列：只是测试\n'))
+    writeFileSync(join(root, 'docs', 'adr', PLAIN_INDEX_FILE), `${PLAIN_INDEX_HEAD}\n|---|---|---|---|\n| ADR-300 | 甲 | 无 | 无 |\n`)
+    const r = adrSync(root, false)
+    eq('记录开头：npm run adr 里查得到，缺了就红', [r.ok, r.err.some(e => e.includes('缺「理由」那一栏')), r.err.length], [false, true, 3])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
