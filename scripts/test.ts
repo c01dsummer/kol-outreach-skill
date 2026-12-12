@@ -20398,7 +20398,7 @@ harness('被引表：每条记录被几条别的记录引过、有没有教训�
 })
 
 await group('h-check-rules-field-use', () => {
-harness('字段断言闸门：检查链判定新增的返回字段，没有登记被测试打红的变异就红（ADR-198）')
+harness('字段断言闸门：检查链判定新增的返回字段，没有登记被测试打红的变异就列出来（ADR-198；ADR-269 起只报数）')
 {
   // 玩具仓库：几份判定文件、一份不归它管的 lib、一份验证者。期望值按 field-use-rule.ts 文件头的三条规则手推，不从运行结果抄
   const fieldToy = (tweak: (files: Record<string, string>) => void = () => {}) => {
@@ -20515,7 +20515,7 @@ harness('字段断言闸门：检查链判定新增的返回字段，没有登�
   eq('变异的位置：find 与 replace 相同的开头和结尾不算改动；只插入的剩一个空段，落在插入点', [markSite('f', '__a + b__', 'a + b', 'a - b'), markSite('f', '__a + b__', 'a + b', 'a + b + c'), markSite('f', 'xaay', 'aa', 'a')],
     [{ file: 'f', start: 4, end: 5 }, { file: 'f', start: 7, end: 7 }, { file: 'f', start: 2, end: 3 }])
 
-  // 判红：手搭的字段，一个只钉一件事
+  // 列不列出来：手搭的字段，一个只钉一件事
   const fld = (line: number, more: Partial<UseField> = {}): UseField => ({ file: 'f', line, via: `v${line}`, sites: [{ file: 'f', start: line * 10, end: line * 10 + 5 }], ...more })
   const lines = (...ls: number[]) => new Map([['f', new Set(ls)]])
   const at = (start: number, end: number, file = 'f') => ({ file, start, end })
@@ -30056,7 +30056,9 @@ await group('h-field-use-entry', () => {
     // 补一条改到它赋值处的变异：守住了，绿
     muts(['old: 1', 'old: 0'], ['fresh: 2', 'fresh: 3'])
     const held = run(root)
-    eq('字段断言入口：补一条改到它赋值处的变异以 0 退出，说新加 1 个字段', [held.status, String(held.stdout).includes('新加 1 个字段')], [0, true])
+    eq('字段断言入口：补一条改到它赋值处的变异以 0 退出，说新加 1 个字段、都有变异守着，不打提示也不说只报数',
+      [held.status, String(held.stdout).includes('新加 1 个字段'), String(held.stdout).includes('都有变异守着或写了豁免'), String(held.stdout).includes('只报数、不挡合并'), String(held.stdout).includes('补一条改坏它的值')],
+      [0, true, true, false, false])
     // 没变异、写有理由的豁免：绿，打 ⊘；空理由：列出来、只报数
     muts(['old: 1', 'old: 0'])
     a(' // 字段不入断言：只能从输出行验')

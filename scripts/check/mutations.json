@@ -30003,7 +30003,7 @@
     {
       "id": "M-H198-ig",
       "req": "harness",
-      "why": "不交回缺变异的字段：红了却说不出是哪个",
+      "why": "不交回缺变异的字段：报出来却说不出是哪个",
       "file": "scripts/check/field-use-rule.ts",
       "find": "return { fresh, unmarked, waived, unjustified }",
       "replace": "return { fresh, ['unmarked']: [], waived, unjustified }",
@@ -30027,7 +30027,7 @@
     {
       "id": "M-H198-ii",
       "req": "harness",
-      "why": "不交回空理由的豁免：红了却说不出是哪个",
+      "why": "不交回空理由的豁免：报出来却说不出是哪个",
       "file": "scripts/check/field-use-rule.ts",
       "find": "return { fresh, unmarked, waived, unjustified }",
       "replace": "return { fresh, unmarked, waived, ['unjustified']: [] }",
@@ -42430,6 +42430,18 @@
       "by": "test",
       "kills": [
         "字段断言入口：查出不对时最后一行数出新加几个、几个没有变异守着、几个豁免没写理由，说只报数、不挡合并"
+      ]
+    },
+    {
+      "id": "M-H269-g",
+      "req": "harness",
+      "why": "都对时也打提示和「只报数」那句总结：读日志的人以为查出了不对",
+      "file": "scripts/check/field-use.ts",
+      "find": "    if (faults === 0) {\n",
+      "replace": "    if (faults < 0) {\n",
+      "by": "test",
+      "kills": [
+        "字段断言入口：补一条改到它赋值处的变异以 0 退出，说新加 1 个字段、都有变异守着，不打提示也不说只报数"
       ]
     }
   ],
