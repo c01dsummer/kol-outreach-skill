@@ -1,0 +1,198 @@
+/**
+ * 快车道形状检查的判定（ADR-268）。入口是 `fast-lane.ts`，接在检查链里。
+ *
+ * 「快车道」是流程里说「直接合」的那几种改动（`process/6-INTEGRATE.md`「什么不走这套」，`docs/GLOSSARY.md`「快车道」）：
+ * 它们不开草稿、不等评审，靠的是「这条改动只做了那一点」。这里核的就是那一点，按改动前后两棵树逐字比，不猜：
+ *
+ * - **回访**（分支名以 `claude/revisit-` 起头，`docs/REVISIT.md`「一天只开一条」定的）：只改回访台账 ADR-152 的主文件，
+ *   改法是在末尾追加（改动前的全文原样是改动后的开头），追加的正好一块：第一行是块标题 `## <日期> · 本跑 <提交>`，块里没有别的二级标题。
+ * - **候选句**（分支名以 `claude/candidate-` 起头，`docs/REVISIT.md`「候选句」定的）：只新开一条记录，索引（`docs/adr/README.md`）
+ *   与白话目录各只多一行、点的是这条记录，别的一个字没动。
+ * - **欠条**（这条分支自己的提交里有 trailer `Fast-lane: 欠条`，`process/6-INTEGRATE.md`「登记怎么做」第 3 条那种 PR）：
+ *   只在已有记录的主文件末尾追加、追加的每一段都以 `⚠️` 起头（引用块里的也算）；或者新开一条只装欠条的记录
+ *   （开头那几栏与「要用到的事实，各找谁要」一节之外，每一段都以 `⚠️` 起头），连同索引、白话目录各一行。两样可以同在一条改动里，新记录至多一条。
+ *
+ * 没声明的不核，只报一行；声明了两种、trailer 的值认不得，都红。主干上只报数（合进来了，拦不回去），与体量闸门一样。
+ * 只看提交了的（改动前那个提交到 HEAD），工作区里没提交的不算。
+ */
+
+import { trailerLines } from './trailer.js'
+
+/** 声明走欠条快车道的 trailer：键与值都写死 */
+export const LANE_TRAILER = 'Fast-lane'
+export const IOU_VALUE = '欠条'
+
+export type Lane = '回访' | '候选句' | '欠条'
+
+/** 改动前后两棵树之间的一个文件：`status` 是 git 的一个字母（A 新加、M 改了、D 删了、T 换了类型） */
+export interface Change { status: string; path: string }
+
+export interface LaneInput {
+  /** 这条改动的分支名；取不到时 undefined */
+  branch: string | undefined
+  /** 这条分支自己的提交里 `Fast-lane` trailer 的每一个值（去掉首尾空白），没有就是空数组 */
+  declared: readonly string[]
+  /** 改动前那个提交到 HEAD 之间改到的文件 */
+  changes: readonly Change[]
+  /** 改动前的全文；新加的文件交回 undefined */
+  before: (path: string) => string | undefined
+  /** 改动后的全文；删掉的文件交回 undefined */
+  after: (path: string) => string | undefined
+  /** 是不是在主干上跑 */
+  trunk: boolean
+}
+
+const ADR_MAIN = /^docs\/adr\/ADR-(\d+)-[^/]+\.md$/
+const LEDGER_MAIN = /^docs\/adr\/ADR-152-[^/]+\.md$/
+export const INDEX_PATH = 'docs/adr/README.md'
+export const PLAIN_PATH = 'docs/adr/白话目录.md'
+/** 回访台账一块的块标题（`docs/REVISIT.md`「一块怎么写」、ADR-152 第一节定死的头一行） */
+export const BLOCK_HEAD = /^## \d{4}-\d{2}-\d{2} · 本跑 \S+/
+const FACT_HEAD = /^## (?:[一二三四五六七八九十]+、)?要用到的事实，各找谁要/
+
+const lines = (t: string) => t.split(/\r?\n/)
+
+/** 改动后的全文是不是改动前的全文原样接上一段；是就交回接上的那一段，不是交回 undefined */
+export function appended(before: string, after: string): string | undefined {
+  return after.length > before.length && after.startsWith(before) ? after.slice(before.length) : undefined
+}
+
+/** 按空行切成段，每段去掉首尾空白，空段不要 */
+export function paragraphs(text: string): string[] {
+  return text.split(/\r?\n[ \t]*(?:\r?\n|$)/).map(p => p.trim()).filter(p => p !== '')
+}
+
+/** 一段是不是以 `⚠️` 起头（引用块里的也算） */
+export const isWarning = (p: string) => /^(?:>\s*)?⚠️/.test(p)
+
+/** 改动后比改动前正好多一行、别的一行不差；是就交回多出来的那一行 */
+export function oneLineAdded(before: string, after: string): string | undefined {
+  const b = lines(before), a = lines(after)
+  if (a.length !== b.length + 1) return undefined
+  let i = 0
+  while (i < b.length && a[i] === b[i]) i++
+  return a.slice(i + 1).every((l, k) => l === b[i + k]) ? a[i] : undefined
+}
+
+/** 一份新记录除了开头那几栏与「要用到的事实」一节，是不是每段都以 `⚠️` 起头；不是就交回第一处不是的那段的头一行 */
+export function iouOnlyRecord(text: string): string | undefined {
+  const ls = lines(text)
+  // 跳过标题与紧跟的那几栏：到标题下第一个空行之后的第一个空行为止
+  let i = 1
+  while (i < ls.length && ls[i].trim() === '') i++
+  while (i < ls.length && ls[i].trim() !== '') i++
+  const kept: string[] = []
+  let inFacts = false
+  for (; i < ls.length; i++) {
+    if (/^#{1,2} /.test(ls[i])) { inFacts = FACT_HEAD.test(ls[i]); if (inFacts) continue }
+    if (!inFacts) kept.push(ls[i])
+  }
+  const bad = paragraphs(kept.join('\n')).find(p => !isWarning(p))
+  return bad === undefined ? undefined : lines(bad)[0]
+}
+
+/**
+ * 一组提交说明里 `Fast-lane` trailer 的值：只认 git 意义上的 trailer 块（`trailer.ts`，最后一段整段都是 `键: 值`），
+ * 正文里举例的不算；键不分大小写（git 自己就不分）
+ */
+export function declaredIn(messages: readonly string[]): string[] {
+  const key = new RegExp(`^${LANE_TRAILER}:\\s*(.*)$`, 'i')
+  return messages.flatMap(m => trailerLines(m).flatMap(l => { const v = key.exec(l)?.[1]; return v === undefined ? [] : [v.trim()] }))
+}
+
+/** 这条改动声明走哪一条快车道；声明了两种或 trailer 的值认不得时交回 `{ error }` */
+export function laneOf(branch: string | undefined, declared: readonly string[]): Lane | undefined | { error: string } {
+  const lanes = new Set<Lane>()
+  if (branch?.startsWith('claude/revisit-')) lanes.add('回访')
+  if (branch?.startsWith('claude/candidate-')) lanes.add('候选句')
+  for (const v of declared) {
+    if (v === IOU_VALUE) lanes.add('欠条')
+    else return { error: `提交里的 \`${LANE_TRAILER}: ${v}\` 认不得：只认 \`${LANE_TRAILER}: ${IOU_VALUE}\`（回访、候选句按分支名认，不用写）` }
+  }
+  if (lanes.size > 1) return { error: `同时声明了 ${[...lanes].join('、')} 两种快车道，只能走一种` }
+  return [...lanes][0]
+}
+
+/** 新开一条记录，连同索引与白话目录各一行；交回不合的地方，空数组就是合 */
+function newRecordFaults(input: LaneInput, added: Change, iouOnly: boolean): string[] {
+  const num = Number(ADR_MAIN.exec(added.path)?.[1])
+  const faults: string[] = []
+  const tag = `ADR-${String(num).padStart(2, '0')}`
+  const row = (path: string, ok: (l: string) => boolean, what: string) => {
+    const c = input.changes.find(x => x.path === path)
+    const b = input.before(path), a = input.after(path)
+    const line = c?.status === 'M' && b !== undefined && a !== undefined ? oneLineAdded(b, a) : undefined
+    if (line === undefined || !ok(line)) faults.push(`${path} 要正好多一行${what}、别的一个字不动`)
+  }
+  row(INDEX_PATH, l => l.includes(`**${tag}**`), `（${tag} 的索引行，由 \`npm run adr -- --write\` 写）`)
+  row(PLAIN_PATH, l => l.startsWith(`| ${tag} |`), `（${tag} 的白话那一行）`)
+  if (iouOnly) {
+    const text = input.after(added.path) ?? ''
+    const bad = iouOnlyRecord(text)
+    if (bad !== undefined) faults.push(`${added.path} 不是只装欠条的记录：开头那几栏与「要用到的事实」一节之外，「${bad.slice(0, 40)}」这一段不以 ⚠️ 起头`)
+  }
+  return faults
+}
+
+/** 按声明的那一条快车道逐字核改动；交回不合的地方 */
+export function shapeFaults(lane: Lane, input: LaneInput): string[] {
+  const ch = input.changes
+  if (ch.length === 0) return ['这条改动一个文件都没改']
+  const faults: string[] = []
+  if (lane === '回访') {
+    const c = ch[0]
+    if (ch.length !== 1 || c.status !== 'M' || !LEDGER_MAIN.test(c.path)) {
+      return [`回访只改回访台账 ADR-152 的主文件；这条改了：${ch.map(x => `${x.status} ${x.path}`).join('、')}`]
+    }
+    const add = appended(input.before(c.path) ?? '', input.after(c.path) ?? '')
+    if (add === undefined) return [`${c.path} 不是只在末尾追加：改动前的全文要原样留在开头`]
+    const heads = lines(add).filter(l => /^## /.test(l))
+    const first = lines(add).find(l => l.trim() !== '') ?? ''
+    if (heads.length !== 1 || !BLOCK_HEAD.test(first)) {
+      faults.push(`${c.path} 追加的要正好一块：第一行是「## <日期> · 本跑 <提交>」，块里没有别的二级标题（这次追加了 ${heads.length} 个二级标题）`)
+    }
+    return faults
+  }
+  const adds = ch.filter(c => c.status === 'A' && ADR_MAIN.test(c.path))
+  if (lane === '候选句') {
+    if (adds.length !== 1 || ch.length !== 3) {
+      return [`候选句只新开一条记录、索引与白话目录各加一行；这条改了：${ch.map(x => `${x.status} ${x.path}`).join('、')}`]
+    }
+    return newRecordFaults(input, adds[0], false)
+  }
+  // 欠条
+  if (adds.length > 1) faults.push(`新开了 ${adds.length} 条记录；只装欠条的记录同一条改动里至多一条（流程：多条合在一条里）`)
+  for (const c of ch) {
+    if (adds.includes(c) || (adds.length === 1 && (c.path === INDEX_PATH || c.path === PLAIN_PATH))) continue
+    if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件末尾追加，或新开一条只装欠条的记录`); continue }
+    const add = appended(input.before(c.path) ?? '', input.after(c.path) ?? '')
+    if (add === undefined) { faults.push(`${c.path} 不是只在末尾追加：改动前的全文要原样留在开头（不改既有内容）`); continue }
+    const bad = paragraphs(add).find(p => !isWarning(p))
+    if (bad !== undefined) faults.push(`${c.path} 末尾追加的「${lines(bad)[0].slice(0, 40)}」这一段不以 ⚠️ 起头：欠条快车道只加 ⚠️ 块`)
+  }
+  if (adds.length === 1) faults.push(...newRecordFaults(input, adds[0], true))
+  return faults
+}
+
+/** 判定：红不红，与要打的几行。红时第一行以「✗ 」起头 */
+export function fastLane(input: LaneInput): { red: boolean; lines: string[] } {
+  const lane = laneOf(input.branch, input.declared)
+  const name = '快车道形状'
+  if (lane !== undefined && typeof lane === 'object') {
+    return input.trunk ? { red: false, lines: [`${name}（只报数）：主干上不拦；${lane.error}`] } : { red: true, lines: [`✗ ${name}：${lane.error}`] }
+  }
+  if (lane === undefined) {
+    return { red: false, lines: [`${name}（只报数）：没声明走快车道（分支不是回访、候选句的，提交里也没有 \`${LANE_TRAILER}: ${IOU_VALUE}\`），不核`] }
+  }
+  const faults = shapeFaults(lane, input)
+  if (faults.length === 0) return { red: false, lines: [`✓ ${name}：声明走「${lane}」，改了 ${input.changes.length} 个文件，形状对得上`] }
+  if (input.trunk) return { red: false, lines: [`${name}（只报数）：主干上不拦；声明走「${lane}」，有 ${faults.length} 处不合`, ...faults.map(f => `  ${f}`)] }
+  return {
+    red: true,
+    lines: [
+      `✗ ${name}：声明走「${lane}」，有 ${faults.length} 处不合 —— 快车道不开草稿、不等评审，只许改那一点：`,
+      ...faults.map(f => `  ${f}`),
+      '  要么拆出去另开普通 PR（开草稿、经评审），要么去掉声明按普通 PR 走',
+    ],
+  }
+}

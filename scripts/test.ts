@@ -61,6 +61,7 @@ import {
   JUDGMENT_EXEMPT, auditBook, coverageSummary, criterionMutations, deprecatedBlock, judgmentGaps, judgmentModules,
   judgmentSummary, ledger, selfcheckCriterionMutations, unguarded,
 } from './check/audit-rule.js'
+import { appended, declaredIn, fastLane, iouOnlyRecord, laneOf, oneLineAdded, paragraphs, shapeFaults, type Change, type LaneInput } from './check/fast-lane-rule.js'
 import { freshBlocks, GATE_LIMIT, iouGate, registersIou, revisitBranch, revisitLedger, roundOf, waitingOf } from './check/iou-gate-rule.js'
 import {
   VERIFIERS, allKilled, complete, crashEvidence, exemptionCovered, exemptionLead, exitFaults, exitRace,
@@ -291,6 +292,8 @@ const GROUPS: readonly Group[] = [
   { id: 'h-launch-entry', needs: [] },
   { id: 'h-iou-gate', needs: [] },
   { id: 'h-iou-gate-entry', needs: [] },
+  { id: 'h-fast-lane', needs: [] },
+  { id: 'h-fast-lane-entry', needs: [] },
   { id: 'h-mutate-git-errors', needs: [] },
   { id: 'h-launch-preload', needs: [] },
   { id: 'h-launch-preload-edge', needs: [] },
@@ -14673,6 +14676,114 @@ await group('h-iou-gate-entry', () => {
     rmSync(join(toy.dir, '.git'), { recursive: true, force: true })
     const bare = run()
     eq('入口：不是 git 仓库时说无从比较，以 1 退出', [bare.status, bare.stdout.startsWith('✗ 新登记闸门：无从比较 —— ')], [1, true])
+  })
+})
+
+await group('h-fast-lane', () => {
+  harness('快车道形状：声明走回访、候选句、欠条快车道的改动，逐字核是不是只改了那一点（ADR-268）')
+  const LEDGER = 'docs/adr/ADR-152-回访台账.md', REC = 'docs/adr/ADR-7-甲.md', NEWREC = 'docs/adr/ADR-300-乙.md'
+  const INDEX = 'docs/adr/README.md', PLAIN = 'docs/adr/白话目录.md'
+  const before: Record<string, string> = {
+    [LEDGER]: '# ADR-152 回访\n\n## 2026-12-07 · 本跑 abc1234\n\n- 上周结果：已合入\n',
+    [REC]: '# ADR-7 甲\n\n- 日期 · 2026-01-01\n\n正文\n',
+    [INDEX]: '# 索引\n\n| **ADR-07** | [甲](a) |\n',
+    [PLAIN]: '| 编号 | 定了什么 |\n|---|---|\n| ADR-07 | 甲 |\n',
+  }
+  const block = '\n## 2026-12-14 · 本跑 def5678\n\n- 上周结果：已合入\n\n| id | 欠条 |\n|---|---|\n| 2026-12-14#1 | ADR-7 第 3 行 |\n'
+  const iou = '\n> ⚠️ 欠条「漏了」：缺的 · 来源：#1 · 档：登记 · 重启条件：下次\n'
+  const newRecord = '# ADR-300 乙\n\n- 日期 · 2026-12-12\n- 类型：欠条\n\n## 要用到的事实，各找谁要\n\n不列：只装欠条\n\n> ⚠️ 欠条「甲」：缺 · 档：登记 · 重启条件：下次\n'
+  const input = (after: Record<string, string>, extra: Partial<LaneInput> = {}): LaneInput => {
+    const paths = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(p => before[p] !== after[p] && (p in after || extra.changes === undefined))
+    const changes: Change[] = paths.filter(p => p in after).map(p => ({ status: p in before ? 'M' : 'A', path: p }))
+    return { branch: undefined, declared: [], changes, before: p => before[p], after: p => after[p], trunk: false, ...extra }
+  }
+  const withNew = (rec = newRecord) => ({ [NEWREC]: rec, [INDEX]: before[INDEX] + '| **ADR-300** | [乙](b) |\n', [PLAIN]: before[PLAIN] + '| ADR-300 | 乙 |\n' })
+  // 小工具
+  eq('快车道：末尾原样接上一段才算追加，交回接上的那段', [appended('甲\n', '甲\n乙\n'), appended('甲\n', '丙甲\n'), appended('甲\n', '甲\n')], ['乙\n', undefined, undefined])
+  eq('快车道：按空行切段，空段不要', paragraphs('\n甲\n乙\n\n  \n丙\n'), ['甲\n乙', '丙'])
+  eq('快车道：正好多一行才认，交回那一行', [oneLineAdded('a\nb\n', 'a\nx\nb\n'), oneLineAdded('a\nb\n', 'a\nx\ny\nb\n'), oneLineAdded('a\nb\n', 'a\nx\n\n')], ['x', undefined, undefined])
+  eq('快车道：只装欠条的记录 —— 开头那几栏与事实那一节之外都以 ⚠️ 起头才算', [iouOnlyRecord(newRecord), iouOnlyRecord(newRecord + '\n## 二、经过\n\n讲了一段\n')], [undefined, '## 二、经过'])
+  eq('快车道：trailer 只认最后一段的 trailer 块，键不分大小写', declaredIn(['标题\n\n正文 Fast-lane: 欠条 举例\n\nFast-lane: 欠条\nCo-Authored-By: x', '标题\n\nfast-lane: 别的', '标题\n\nFast-lane: 欠条\n\n后面还有正文']), ['欠条', '别的'])
+  eq('快车道：回访、候选句按分支名认，欠条按 trailer 认，没声明交回 undefined',
+    [laneOf('claude/revisit-2026-12-14', []), laneOf('claude/candidate-2026-12-14', []), laneOf('claude/x', ['欠条']), laneOf('claude/x', []), laneOf(undefined, [])],
+    ['回访', '候选句', '欠条', undefined, undefined])
+  const two = laneOf('claude/revisit-2026-12-14', ['欠条'])
+  eq('快车道：同时声明两种报错', typeof two === 'object' && two?.error.includes('回访、欠条'), true)
+  const odd = laneOf('claude/x', ['快'])
+  eq('快车道：trailer 的值认不得报错', typeof odd === 'object' && odd?.error.includes('认不得'), true)
+  // 回访
+  const revisit = (after: Record<string, string>) => shapeFaults('回访', input(after))
+  eq('快车道回访：只在台账末尾追加一块，过', revisit({ [LEDGER]: before[LEDGER] + block }), [])
+  eq('快车道回访：还改了别的文件，红', revisit({ [LEDGER]: before[LEDGER] + block, [REC]: before[REC] + iou })[0]?.includes('回访只改回访台账'), true)
+  eq('快车道回访：改了台账前面的字，红', revisit({ [LEDGER]: before[LEDGER].replace('已合入', '没合') + block })[0]?.includes('不是只在末尾追加'), true)
+  eq('快车道回访：一次追加两块，红', revisit({ [LEDGER]: before[LEDGER] + block + block.replace('12-14', '12-15') })[0]?.includes('2 个二级标题'), true)
+  eq('快车道回访：追加的不以块标题起头，红', revisit({ [LEDGER]: before[LEDGER] + '\n随便一段\n' + block })[0]?.includes('正好一块'), true)
+  // 候选句
+  const cand = (after: Record<string, string>) => shapeFaults('候选句', input(after))
+  eq('快车道候选句：新记录加索引、白话目录各一行，过', cand(withNew()), [])
+  eq('快车道候选句：少了白话目录那一行，红', cand({ [NEWREC]: newRecord, [INDEX]: withNew()[INDEX] })[0]?.includes('候选句只新开一条记录'), true)
+  const idxWrong = cand({ ...withNew(), [INDEX]: '# 索引\n\n| **ADR-300** | [乙](b) |\n| **ADR-07** | [丙](a) |\n' })
+  eq('快车道候选句：索引里还改了别的一行，红', [idxWrong.length, idxWrong[0]?.includes('docs/adr/README.md 要正好多一行')], [1, true])
+  eq('快车道候选句：白话目录多的那一行不是这条记录的，红', cand({ ...withNew(), [PLAIN]: before[PLAIN] + '| ADR-301 | 乙 |\n' })[0]?.includes('白话目录.md 要正好多一行'), true)
+  // 欠条
+  const owe = (after: Record<string, string>) => shapeFaults('欠条', input(after))
+  eq('快车道欠条：已有记录末尾追加 ⚠️ 块（引用块里的也算），过', owe({ [REC]: before[REC] + iou + '\n⚠️ 已还：ADR-7「旧」 · 还在 #2\n' }), [])
+  eq('快车道欠条：新开一条只装欠条的记录，连同索引、白话目录各一行，过', owe(withNew()), [])
+  eq('快车道欠条：追加里夹一段不是 ⚠️ 的话，红', owe({ [REC]: before[REC] + iou + '\n补一段正文\n' })[0]?.includes('「补一段正文」这一段不以 ⚠️ 起头'), true)
+  eq('快车道欠条：改了既有内容，红', owe({ [REC]: before[REC].replace('正文', '改过的正文') + iou })[0]?.includes('不是只在末尾追加'), true)
+  eq('快车道欠条：动了记录以外的文件，红', owe({ [REC]: before[REC] + iou, 'scripts/a.ts': 'x' })[0]?.includes('A scripts/a.ts'), true)
+  eq('快车道欠条：新记录里有不是欠条的一节，红', owe(withNew(newRecord + '\n## 二、经过\n\n讲了一段\n')).some(f => f.includes('不是只装欠条的记录')), true)
+  const twoNew = owe({ ...withNew(), 'docs/adr/ADR-301-丙.md': newRecord.replace('300', '301') })
+  eq('快车道欠条：新开两条记录，红', twoNew.some(f => f.includes('新开了 2 条记录')), true)
+  eq('快车道欠条：没有新记录时改索引，红', owe({ [REC]: before[REC] + iou, [INDEX]: before[INDEX] + '| x |\n' }).some(f => f.includes('M docs/adr/README.md')), true)
+  eq('快车道欠条：删掉一份记录，红', shapeFaults('欠条', { ...input({}), changes: [{ status: 'D', path: REC }] })[0]?.includes('D docs/adr/ADR-7-甲.md'), true)
+  eq('快车道：一个文件都没改，红', shapeFaults('欠条', { ...input({}), changes: [] }), ['这条改动一个文件都没改'])
+  // 判定的几种结论
+  const g = (after: Record<string, string>, extra: Partial<LaneInput>) => fastLane(input(after, extra))
+  eq('快车道判定：没声明的不核、不红，只报一行', [g({ [REC]: '全换了' }, {}).red, g({ [REC]: '全换了' }, {}).lines[0].startsWith('快车道形状（只报数）：没声明走快车道')], [false, true])
+  eq('快车道判定：声明了、形状对得上，不红', g({ [REC]: before[REC] + iou }, { declared: ['欠条'] }), { red: false, lines: ['✓ 快车道形状：声明走「欠条」，改了 1 个文件，形状对得上'] })
+  const red = g({ [REC]: '全换了' }, { declared: ['欠条'] })
+  eq('快车道判定：声明了、形状不合就红，第一行以 ✗ 起头点数，末行说两条路', [red.red, red.lines[0].startsWith('✗ 快车道形状：声明走「欠条」，有 1 处不合'), red.lines.at(-1)?.includes('另开普通 PR')], [true, true, true])
+  const onTrunk = g({ [REC]: '全换了' }, { declared: ['欠条'], trunk: true })
+  eq('快车道判定：主干上只报数、不红', [onTrunk.red, onTrunk.lines[0].startsWith('快车道形状（只报数）：主干上不拦')], [false, true])
+  const bad = g({}, { declared: ['快'] })
+  eq('快车道判定：trailer 认不得，红；主干上只报', [bad.red, bad.lines[0].startsWith('✗ 快车道形状：'), g({}, { declared: ['快'], trunk: true }).red], [true, true, false])
+})
+
+await group('h-fast-lane-entry', () => {
+  harness('快车道形状的入口：在玩具仓库里真起，读分支名、提交里的 trailer、改动前后两棵树，红了以 1 退出')
+  const entry = join(process.cwd(), 'scripts/check/fast-lane.ts')
+  withToyRepo(toy => {
+    const run = (extra: Record<string, string> = {}) => cxSpawnSync(...tsxCommand([entry]), { cwd: toy.dir, encoding: 'utf8', timeout: 120_000, env: { ...fixtureEnv({}), GITHUB_ACTIONS: '', GITHUB_HEAD_REF: '', SIZE_PR_BASE: '', ...extra } })
+    toy.git('init', '-q', '-b', 'main')
+    toy.write('docs/adr/ADR-7-甲.md', '# ADR-7 甲\n\n正文\n')
+    toy.git('add', '-A'); toy.git('commit', '-qm', 'base')
+    const lone = run()
+    eq('入口：主干上只有根提交时说没有改动前可比，以 0 退出', [lone.status, lone.stdout.startsWith('快车道形状（只报数）：HEAD 就是 main 且没有父提交')], [0, true])
+    toy.git('checkout', '-q', '-b', 'work')
+    toy.write('docs/adr/ADR-7-甲.md', '# ADR-7 甲\n\n正文\n\n> ⚠️ 欠条「漏」：缺 · 档：登记 · 重启条件：下次\n')
+    toy.git('commit', '-qam', '登记一张\n\nFast-lane: 欠条')
+    const ok = run()
+    eq('入口：提交里声明欠条快车道、只追加 ⚠️ 块，以 0 退出', [ok.status, ok.stdout.trim()], [0, '✓ 快车道形状：声明走「欠条」，改了 1 个文件，形状对得上'])
+    toy.write('notes.txt', '顺手改的\n')
+    // 工作区里没提交的不算
+    const dirty = run()
+    toy.git('add', '-A'); toy.git('commit', '-qm', '顺手')
+    const red = run()
+    eq('入口：没提交的不算；提交了别的文件就红，以 1 退出、点名那个文件', [dirty.status, red.status, red.stdout.includes('A notes.txt：欠条快车道只许')], [0, 1, true])
+    toy.git('checkout', '-q', '-b', 'plain', 'main')
+    toy.write('notes.txt', '普通改动\n'); toy.git('add', '-A'); toy.git('commit', '-qm', '普通')
+    const plain = run()
+    const asRevisit = run({ GITHUB_HEAD_REF: 'claude/revisit-2026-12-14' })
+    eq('入口：没声明的不核，以 0 退出；CI 上认 PR 的分支名，回访分支改了别的就红',
+      [plain.status, plain.stdout.startsWith('快车道形状（只报数）：没声明走快车道'), asRevisit.status, asRevisit.stdout.includes('回访只改回访台账')], [0, true, 1, true])
+    // 叠在 work 上：给了 base 就只看这条自己的提交，下面那条的声明不算这条的
+    toy.git('checkout', '-q', '-b', 'stacked', 'work')
+    const stacked = run({ SIZE_PR_BASE: 'work' })
+    eq('入口：叠在别的分支上、给了 base 时下面那条的声明与改动不算这条的，以 0 退出', [stacked.status, stacked.stdout.startsWith('快车道形状（只报数）：没声明走快车道')], [0, true])
+    rmSync(join(toy.dir, '.git'), { recursive: true, force: true })
+    const bare = run()
+    eq('入口：不是 git 仓库时说无从比较，以 1 退出', [bare.status, bare.stdout.startsWith('✗ 快车道形状：无从比较 —— ')], [1, true])
   })
 })
 
