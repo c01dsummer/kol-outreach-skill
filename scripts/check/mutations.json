@@ -4689,8 +4689,8 @@
       "req": "harness",
       "why": "被打断时只结束手上拿到的那一个,不结束整棵 —— 拿到的往往只是层壳,真正跑脚本的是壳再分出去的那个进程;壳死了,里面那个照样把后面那一次写盘做完,而「杀掉了吗」这个返回值还是真",
       "file": "scripts/check/mutate-restore.ts",
-      "find": "process.kill(-pid, 'SIGKILL')",
-      "replace": "process.kill(pid, 'SIGKILL')",
+      "find": "shootTree(-pid, 'SIGKILL', true)",
+      "replace": "shootTree(pid, 'SIGKILL', true)",
       "by": "test",
       "kills": [
         "挨刀之后那一轮测试也停了：没留下一个还在跑的"
@@ -42406,6 +42406,140 @@
       "by": "test",
       "kills": [
         "入口：拆进程那份其实没拆以 1 退出，说它没拆"
+      ]
+    },
+    {
+      "id": "M-H270-a",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "父进程号认不出也照用：写坏的一行会把一个错的号当成父进程，往下走认错子孙",
+      "find": "  if (!Number.isSafeInteger(ppid) || String(ppid) !== ppidText) return undefined\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "父进程号不是个号：认不出"
+      ]
+    },
+    {
+      "id": "M-H270-b",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "组号认不出也照用：写坏的一行会把一个错的号当成组号，拿去开刀",
+      "find": "  if (!Number.isSafeInteger(pgid) || String(pgid) !== pgidText) return undefined\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "组号不是个号：认不出"
+      ]
+    },
+    {
+      "id": "M-H270-c",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "不再往下走：只认得组里成员本身，验证者再分出去的进程一个都认不出，强行结束时照样收不到",
+      "find": "    todo.push(...(kids.get(p) ?? []))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打",
+        "逃出去的那一组又生的孩子也算在树里，往下走不看组号"
+      ]
+    },
+    {
+      "id": "M-H270-d",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "不在这棵树里的进程也挨刀：强行结束一个验证者，会把机器上不相干的进程一起杀掉",
+      "find": "    if (!tree.has(r.pid) || r.pgid === root) continue\n",
+      "replace": "    if (r.pgid === root) continue\n",
+      "by": "test",
+      "kills": [
+        "逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打"
+      ]
+    },
+    {
+      "id": "M-H270-e",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "验证者组自己的成员也算逃出去的：同一组多挨一刀，交回的刀里混进这一组本身",
+      "find": "    if (!tree.has(r.pid) || r.pgid === root) continue\n",
+      "replace": "    if (!tree.has(r.pid)) continue\n",
+      "by": "test",
+      "kills": [
+        "逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打",
+        "没有逃出去的：一刀不加"
+      ]
+    },
+    {
+      "id": "M-H270-f",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "挪进别人组里的也整组打：别人那一整组不相干的进程跟着挨刀",
+      "find": "    const lead = tree.has(r.pgid)\n",
+      "replace": "    const lead = true\n",
+      "by": "test",
+      "kills": [
+        "逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打"
+      ]
+    },
+    {
+      "id": "M-H270-g",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "逃出去的组正好是自己那一组也照打：强行结束时把检查自己连同终端前台那一组一起杀掉",
+      "find": "    if (n <= 1 || n === self.pid || n === self.pgid) continue\n",
+      "replace": "    if (n <= 1 || n === self.pid) continue\n",
+      "by": "test",
+      "kills": [
+        "逃出去的组正好是自己那一组：不打 —— 真正的自杀向量"
+      ]
+    },
+    {
+      "id": "M-H270-h",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "逃出去的正好是自己也照打：强行结束时检查自己被杀，收尾那几步走不到",
+      "find": "    if (n <= 1 || n === self.pid || n === self.pgid) continue\n",
+      "replace": "    if (n <= 1 || n === self.pgid) continue\n",
+      "by": "test",
+      "kills": [
+        "逃出去的正好是自己：不打"
+      ]
+    },
+    {
+      "id": "M-H270-i",
+      "req": "harness",
+      "file": "scripts/check/jobs-rule.ts",
+      "why": "号是 1 也照打：那一刀发给发得出的每一个进程",
+      "find": "    if (n <= 1 || n === self.pid || n === self.pgid) continue\n",
+      "replace": "    if (n === self.pid || n === self.pgid) continue\n",
+      "by": "test",
+      "kills": [
+        "号是 1：不打 —— kill(-1) 发给发得出的每一个进程"
+      ]
+    },
+    {
+      "id": "M-H270-j",
+      "req": "harness",
+      "file": "scripts/check/mutate-restore.ts",
+      "why": "被打断时只收验证者那一组：它脱离出去起的进程照样跑被改过的源码，还原之后还能再往盘上写",
+      "find": "  shootTree(-pid, 'SIGKILL', true)\n",
+      "replace": "  try { process.kill(-pid, 'SIGKILL') } catch { /* 组已经散了 */ }\n",
+      "by": "test",
+      "kills": [
+        "挨刀之后那一轮测试脱离出去起的那一个也停了"
+      ]
+    },
+    {
+      "id": "M-H270-k",
+      "req": "harness",
+      "file": "scripts/check/mutate-restore.ts",
+      "why": "拍了进程表却不补刀：逃出去的一个也收不到",
+      "find": "  for (const s of extra) { try { process.kill(s, signal) } catch { /* 早没了 */ } }\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "挨刀之后那一轮测试脱离出去起的那一个也停了"
       ]
     }
   ],

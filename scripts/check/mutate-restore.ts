@@ -20,8 +20,9 @@
  * 抽成模块而不是写在入口里:什么时候该写回、什么时候不该,是判定,
  * 而判定写在入口脚本里就永远测不到(`docs/CONVENTIONS.md` 第 10 条)。
  */
-import { writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
+import { escapedShots, ownGroup, statRow, type ProcRow } from './jobs-rule.js'
 import { createRequire } from 'node:module'
 import type * as Ts from 'typescript'
 
@@ -143,7 +144,46 @@ export function testRunning(): boolean {
 function killTest(): void {
   const pid = running?.pid
   if (pid === undefined) return
-  try { process.kill(-pid, 'SIGKILL') } catch { /* 组已经散了 */ }
+  shootTree(-pid, 'SIGKILL', true)
+}
+
+/**
+ * 整张进程表，读不到（非 Linux、procfs 没挂）就 undefined。读到一半进程没了的那一行跳过，
+ * 认不出的那一行也跳过（`statRow` 交 undefined）—— 少一行只是少收一个，不会多打一个。
+ */
+export function readProcTable(): ProcRow[] | undefined {
+  let names: string[]
+  try { names = readdirSync('/proc') } catch { return undefined }
+  const out: ProcRow[] = []
+  for (const name of names) {
+    if (!/^[1-9]\d*$/.test(name)) continue
+    let stat: string
+    try { stat = readFileSync(`/proc/${name}/stat`, 'utf8') } catch { continue }
+    const row = statRow(Number(name), stat)
+    if (row !== undefined) out.push(row)
+  }
+  return out
+}
+
+/**
+ * 给一个验证者组（`shot`，负数）发一刀，**连它子孙里逃出这一组的一起**（判定在 `escapedShots`，ADR-270）。
+ * 先拍进程表、后开枪：先打的话，被打死的验证者底下那些进程过继给别人，父子关系断了，就再也认不出来。
+ * 读不到进程表时只打这一组；`warn` 为真时说一句，那时逃出去的收不到，不假装收到了。见齐就停那一刀每条变异都可能发，
+ * 在非 Linux 上句句都说会把真出事的话淹掉，所以只有强行结束的那几刀说（ADR-270）。
+ * 交回这一组那一刀发没发出去（组早散了算没发出去），逃出去的那几刀发不出去不影响它。
+ */
+export function shootTree(shot: number, signal: NodeJS.Signals, warn: boolean): boolean {
+  const table = readProcTable()
+  let pgid: number | undefined
+  try { pgid = ownGroup(readFileSync('/proc/self/stat', 'utf8')) } catch { pgid = undefined }
+  const extra = table === undefined ? [] : escapedShots(table, shot, { pid: process.pid, pgid })
+  let hit = true
+  try { process.kill(shot, signal) } catch { hit = false }
+  for (const s of extra) { try { process.kill(s, signal) } catch { /* 早没了 */ } }
+  if (table === undefined && warn) {
+    try { writeFileSync(2, `\n  ⚠️ 读不到进程表（只有 Linux 有）：验证者若再脱离出去起了进程，这一刀收不到它\n`) } catch { /* 说不出也要收完 */ }
+  }
+  return hit
 }
 
 /**
