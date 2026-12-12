@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { factTableFaults } from './adr-fact-table.js'
+import { headerFaults } from './adr-header.js'
 import { PLAIN_INDEX_FILE, plainIndexFaults } from './adr-plain-index.js'
 import { quotedMask } from './quoted.js'
 import { TRUNK_CANDIDATES, type GitAsk } from './size-rule.js'
@@ -306,6 +307,8 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
     adrs.push({ file, num: Number(h[1]), title: h[2] })
     // 新记录要带「要用到的事实，各找谁要」那一节（ADR-224）；旧的不查
     errors.push(...factTableFaults(file, Number(h[1]), text))
+    // 新记录开头那几栏照模板写（ADR-267）；旧的不查
+    errors.push(...headerFaults(file, Number(h[1]), text))
   }
   errors.push(...checkAll(adrs))
   // 每份记录在白话目录里有一行、格都填了（ADR-236）
