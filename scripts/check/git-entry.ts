@@ -42,6 +42,8 @@ export const QUESTIONS: readonly (readonly string[])[] = [
   ['diff', '--numstat', '-z', REV, REV],
   ['diff', '--numstat', '-z', '-w', REV, REV],
   ['diff', '--name-only', '--no-renames', '-z', REV],
+  // 快车道形状：改动前那个提交到 HEAD 之间每个文件是新加、改了还是删了（ADR-268）
+  ['diff', '--name-status', '--no-renames', '-z', REV, REV],
   // 字段断言闸门：改过的文件（`--no-relative` 压住本机的 `diff.relative`）、单个文件新加了哪几行（只读块头，算法钉死），ADR-198 第四节
   ['diff', '--name-only', '--no-renames', '--no-relative', '-z', REV],
   ['diff', '--no-renames', '--no-relative', '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--diff-algorithm=myers', '--indent-heuristic', '-U0', '--inter-hunk-context=0', REV, '--', PATHS],
