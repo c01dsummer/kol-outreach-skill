@@ -646,6 +646,94 @@ export function groupShot(
   return -n
 }
 
+/**
+ * 进程表里的一行：号、父进程的号、组号，以及**起始时刻**（开机后第几个时钟滴答起的）。
+ * 号会被回收、再发给不相干的新进程；号加起始时刻才认得出「还是拍表时那一个」（同 psutil 发信号前的核对）。
+ * 只装事实，从哪读、读不读得到是入口的事
+ */
+export interface ProcRow { pid: number; ppid: number; pgid: number; start: number }
+
+/**
+ * 从 `/proc/<pid>/stat` 的正文里切出父进程号、组号与起始时刻。认不出就 undefined，不猜。
+ * 切法与 `ownGroup` 同一条理由：从**最后一个** `)` 之后切，comm 里可以带空格和右括号；
+ * 之后依次是状态、父进程号、组号……起始时刻是 `)` 之后第 20 段（proc(5) 的第 22 个字段）。
+ * 三个数都要过往返核对，理由见 `groupShot` 那张表。
+ */
+export function statRow(pid: number, stat: string): ProcRow | undefined {
+  const close = stat.lastIndexOf(')')
+  if (close < 0) return undefined
+  const parts = stat.slice(close + 1).trim().split(/\s+/)
+  const [, ppidText, pgidText] = parts
+  const startText = parts[19]
+  const ppid = Number(ppidText), pgid = Number(pgidText), start = Number(startText)
+  if (!Number.isSafeInteger(ppid) || String(ppid) !== ppidText) return undefined
+  if (!Number.isSafeInteger(pgid) || String(pgid) !== pgidText) return undefined
+  if (!Number.isSafeInteger(start) || String(start) !== startText) return undefined
+  return { pid, ppid, pgid, start }
+}
+
+/**
+ * 拍表之后、真开枪之前，`escapedShots` 交回的一刀（`target`）还该不该发：号对得上的，还是不是拍表时那一个进程。
+ * `was` 是快照里 `|target|` 那一行；`now` 是开枪前那一刻重读的同一个号：读到的那一行，
+ * 确知已经没了（`'gone'`：`/proc/<号>` 不存在），或读不出、认不出（undefined，比如打开的文件数到顶）。
+ *
+ * - 快照里没有它：不发（交回它的判定不该这样，宁可漏收也不乱打）；
+ * - 确知没了：打单个进程的不发（号空着，发了要么落空，要么正好落到刚拿到这个号的新进程上）；
+ *   打整组的照发 —— 组长退了组还在时，内核不会把这个号再发出去，这一组只可能是原来那一组的剩余成员；
+ * - 读不出、认不出：说不清现在这个号是谁，单个、整组都不发；
+ * - 读得到：起始时刻相同才发。不同即号已被回收给了别的进程，整组打的话那个新进程恰好又当了组长，一样不发。
+ *
+ * 剩下核完到真发之间那一小段仍可能被回收：Node 没有 pidfd，堵不死，ADR-270 记着。
+ */
+export function stillOurs(target: number, was: ProcRow | undefined, now: ProcRow | 'gone' | undefined): boolean {
+  if (was === undefined) return false
+  if (now === 'gone') return target < 0
+  return now !== undefined && now.start === was.start
+}
+
+/**
+ * 一刀打向一个验证者组（`shot`，负数）时，**这一组的子孙里逃出这一组的那些**也该挨的刀。
+ *
+ * 验证者自己那一组一刀就收掉；可它（或它的孩子）若 `detached` 再分出去一个进程，那个进程自成一组，
+ * 负 pid 那一刀够不到它，验证者死了它照样跑（ADR-74 第 203 行那张欠条）。这里照父子关系从这一组的每个成员
+ * 往下走，凡组号不是这一组的，都交回一刀：
+ *
+ * - **它自己那一组的组长也在这棵树里**（`detached`、`setsid` 起的就是自己当组长）→ 整组一刀，负数；
+ * - **组长不在这棵树里**（挪进了别人已有的一组）→ 只打它自己，正数。整组打的话，打到的是别人的组。
+ *
+ * 守卫与 `groupShot` 同一套：号 `<= 1`、是自己、是自己那一组的，都不交。交回的已去重。
+ *
+ * **表是一张快照。** 拍完之后才分出去的进程不在表里，这一刀收不到 —— 入口先拍表、后开枪，
+ * 剩下的只是拍表到开枪之间那一小段里新分出去的，如实记在 ADR-270。
+ */
+export function escapedShots(
+  table: readonly ProcRow[], shot: number, self: { pid: number; pgid?: number },
+): number[] {
+  const root = -shot
+  const kids = new Map<number, number[]>()
+  for (const r of table) {
+    const list = kids.get(r.ppid)
+    if (list === undefined) kids.set(r.ppid, [r.pid])
+    else list.push(r.pid)
+  }
+  const tree = new Set<number>()
+  const todo = table.filter(r => r.pgid === root).map(r => r.pid)
+  for (let p = todo.pop(); p !== undefined; p = todo.pop()) {
+    if (tree.has(p)) continue
+    tree.add(p)
+    todo.push(...(kids.get(p) ?? []))
+  }
+  const out = new Set<number>()
+  for (const r of table) {
+    if (!tree.has(r.pid) || r.pgid === root) continue
+    const lead = tree.has(r.pgid)
+    const n = lead ? r.pgid : r.pid
+    if (n <= 1 || n === self.pid || n === self.pgid) continue
+    out.add(lead ? -n : n)
+  }
+  return [...out]
+}
+
 /** 硬来那一步的一记动作。`shot` 已经是负数,入口照发即可 */
 export type HardStep<T> =
   | { do: 'kid'; kid: T }
@@ -693,8 +781,8 @@ export type HardStep<T> =
  * 把后两种压进第一种,每一次都安安静静地漏掉一组;把第一种压进后两种,每一次正常的硬来
  * 都刷一堆吓人的话,真出事那次淹在里面。
  *
- * **这一刀只收一层。** 收的是验证者自己那一组;验证者若再 `detached` 分出去孙子,
- * 那个孙子逃出这一组,谁也收不到 —— 如实写在这里,不写成「收掉它底下的一切」。
+ * **这一刀收的是验证者自己那一组。** 验证者若再 `detached` 分出去孙子,孙子逃出这一组 ——
+ * 入口照每一记 `group` 发刀时连它们一起收(`escapedShots`,ADR-270),计划里不另列。
  */
 export function hardStopPlan<T extends { pid?: number }>(
   slots: Iterable<{ kid: T; beacon: string }>,

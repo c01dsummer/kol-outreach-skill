@@ -8488,6 +8488,8 @@ group('stop-if-seen', [], () => {
   // 孩子不接管道（`stdio: 'ignore'`）：接着的话，关闭事件要等它写完才来，「停没停」就被拖成了「它自己退没退」
   const stopTmp = join(tmp, 'stop-on-kills')
   const childStarted = join(tmp, 'stop-on-kills-child-started'), childLate = join(tmp, 'stop-on-kills-child-late')
+  // 另一个孩子 `detached` 起、自成一组：整组那一刀够不到它，要由入口照进程表另补一刀（ADR-270）
+  const escStarted = join(tmp, 'stop-on-kills-escaped-started'), escLate = join(tmp, 'stop-on-kills-escaped-late')
   const childLateMs = 3000
   // 假验证者每一跑在它看到的临时目录里建一个目录、把路径记下来；mutate 收尾后一个都不该还在（ADR-243：被叫停的也要收）
   const leftLog = join(tmp, 'stop-on-kills-left'), cacheLog = join(tmp, 'stop-on-kills-cache')
@@ -8506,6 +8508,7 @@ group('stop-if-seen', [], () => {
   writeFileSync(sentinel, 'x', { flag: 'wx' })
   const childCode = `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(childStarted)}, String(Date.now()));`
     + ` setTimeout(() => fs.writeFileSync(${JSON.stringify(childLate)}, 'alive'), ${childLateMs})`
+  const escCode = childCode.replace(JSON.stringify(childStarted), JSON.stringify(escStarted)).replace(JSON.stringify(childLate), JSON.stringify(escLate))
   mkdirSync(join(stopTmp, 'scripts', 'check'), { recursive: true })
   mkdirSync(join(stopTmp, 'docs'), { recursive: true })
   writeFileSync(join(stopTmp, 'docs', 'requirements.json'),
@@ -8532,7 +8535,10 @@ group('stop-if-seen', [], () => {
      `const kid = spawn(process.execPath, ['-e', ${JSON.stringify(childCode)}], { stdio: 'ignore' })`,
      "kid.on('error', say)",
      "kid.on('exit', say)",
-     `const ready = setInterval(() => { if (existsSync(${JSON.stringify(childStarted)})) { clearInterval(ready); say() } }, 20)`,
+     `const esc = spawn(process.execPath, ['-e', ${JSON.stringify(escCode)}], { stdio: 'ignore', detached: true })`,
+     "esc.on('error', say)",
+     "esc.on('exit', say)",
+     `const ready = setInterval(() => { if (existsSync(${JSON.stringify(childStarted)}) && existsSync(${JSON.stringify(escStarted)})) { clearInterval(ready); say() } }, 20)`,
      'setTimeout(() => {}, 20_000)',
      ''].join('\n'), 'utf8')
   writeFileSync(join(stopTmp, 'scripts', 'check', 'mutations.json'), JSON.stringify({ mutations: [
@@ -8570,10 +8576,10 @@ group('stop-if-seen', [], () => {
   // 负 pid 是 POSIX 的进程组语义；Windows 上 `detached` 给的是一个控制台窗口，那一刀落空（`mutate.ts` 头上记着），这里不判
   if (process.platform === 'win32') { console.log('  ⊘ 见齐就停杀整组：Windows 上没有进程组，这里没验'); return }
   // 文件在、内容还没写进去时读成空串，`Number('')` 是 0：也当孩子没起来
-  const startedAt = existsSync(childStarted) ? Number(readFileSync(childStarted, 'utf8')) : Number.NaN
+  const startedAt = Math.max(...[childStarted, escStarted].map(f => existsSync(f) ? Number(readFileSync(f, 'utf8')) : Number.NaN))
   if (!Number.isFinite(startedAt) || startedAt <= 0) {
     failed++
-    console.error(`  ✗ 见齐就停杀整组${SELFCHECK_FIXTURE_MARK}：假验证者的孩子没起来 —— 夹具没造对，停的是不是整组这一跑分不出`)
+    console.error(`  ✗ 见齐就停杀整组${SELFCHECK_FIXTURE_MARK}：假验证者的两个孩子没都起来 —— 夹具没造对，停的是不是整组这一跑分不出`)
     return
   }
   // 等过孩子定的那一刻再多一秒：只杀手上那一个时，孩子此刻已经写了
@@ -8583,6 +8589,8 @@ group('stop-if-seen', [], () => {
   }
   named('见齐就停：停的是验证者整组，它起的孩子没活到写文件', !existsSync(childLate),
     `孩子起来之后 ${childLateMs} 毫秒照样写出了 ${childLate} —— 见齐就停只停了手上那一个，验证者自己起的子进程活着跑完`)
+  named('见齐就停：验证者脱离出去起的孩子也停了，没活到写文件', !existsSync(escLate),
+    `那个孩子起来之后 ${childLateMs} 毫秒照样写出了 ${escLate} —— 见齐就停只停了验证者那一组，没照进程表收逃出去的`)
 })
 
 // ---- 施加变异照字面：入口真的用 applyMutation 落盘（ADR-70「施加照字面」一节，接线证明）----
@@ -10310,6 +10318,8 @@ group('jobs-hard-stop', [], () => {
     console.log('  ⊘ 派工硬停按组收验证者：这台机器上没验 —— 读不到子进程表，那是 Linux 才有的'); return
   }
   const hardTmp = join(tmp, 'jobs-hard-stop'), beat = join(tmp, 'jobs-hard-stop-beat')
+  // 每个验证者另 `detached` 分出一个孙子，自成一组、心跳写另一份：整组那一刀够不到它，要照进程表另补一刀（ADR-270）
+  const escBeat = join(tmp, 'jobs-hard-stop-escaped')
   const hardDriver = join(tmp, 'jobs-hard-stop-driver.cjs'), hardLog = join(tmp, 'jobs-hard-stop.log')
   // 记当前目录的那份文件用不上：`scripts/test.ts` 紧接着整份换掉
   seedJobs(hardTmp, [jobMut('M-J-h0', 'keep', 'gone'), jobMut('M-J-h1', 'hold', 'lost')], join(tmp, 'jobs-hard-stop-cwd.txt'))
@@ -10318,18 +10328,21 @@ group('jobs-hard-stop', [], () => {
   writeFileSync(join(hardTmp, 'scripts', 'test.ts'), [
     "import { spawn } from 'node:child_process'",
     `spawn(process.execPath, ['-e', ${JSON.stringify(beatCode)}], { stdio: 'ignore' })`,
+    `spawn(process.execPath, ['-e', ${JSON.stringify(beatCode.replace(JSON.stringify(beat), JSON.stringify(escBeat)))}], { stdio: 'ignore', detached: true })`,
     'setTimeout(() => {}, 150000)',
   ].join('\n') + '\n', 'utf8')
   writeFileSync(hardDriver, String.raw`
 const { spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
-const [exe, argvJson, cwd, beat, logPath] = process.argv.slice(2), env = JSON.parse(fs.readFileSync(0, 'utf8'));
+const [exe, argvJson, cwd, beat, logPath, escBeat] = process.argv.slice(2), env = JSON.parse(fs.readFileSync(0, 'utf8'));
 const jobsDir = path.join(cwd, '.check-cache', 'mutate-jobs'), log = fs.openSync(logPath, 'w');
 const kid = spawn(exe, JSON.parse(argvJson), { cwd, env, stdio: ['ignore', log, log] });
 let ended; kid.on('exit', (code, signal) => { ended = { code, signal }; }); kid.on('error', e => { ended = { error: String(e) }; });
 const sleep = ms => new Promise(done => setTimeout(done, ms)), say = row => process.stdout.write(JSON.stringify(row) + '\n');
-const beatsOrThrow = () => { const dir = path.dirname(beat), stem = path.basename(beat) + '-';
+const beatsOrThrow = (at = beat) => { const dir = path.dirname(at), stem = path.basename(at) + '-';
   return fs.readdirSync(dir).filter(n => n.startsWith(stem)).map(n => fs.statSync(path.join(dir, n)).size); };
-const beats = () => { try { return beatsOrThrow(); } catch { return []; } }, sum = sizes => sizes.reduce((a, b) => a + b, 0);
+const beats = (at = beat) => { try { return beatsOrThrow(at); } catch { return []; } }, sum = sizes => sizes.reduce((a, b) => a + b, 0);
+// 逃出去的孙子的号写在它那份心跳的名字里：收尾时按号补刀，红的那一跑也不留孤儿
+const escPids = () => { try { const stem = path.basename(escBeat) + '-'; return fs.readdirSync(path.dirname(escBeat)).filter(n => n.startsWith(stem)).map(n => n.slice(stem.length)).filter(s => /^[1-9]\d*$/.test(s)).map(Number); } catch { return []; } };
 const numbered = name => { try { const t = fs.readFileSync(path.join(jobsDir, name), 'utf8'); return /^[1-9]\d*\n$/.test(t) ? Number(t) : undefined; } catch { return undefined; } };
 const childrenOf = pid => fs.readFileSync('/proc/' + pid + '/task/' + pid + '/children', 'utf8').split(/\s+/).filter(Boolean).map(Number);
 const descendants = pid => { const out = [], walk = p => { let kids = []; try { kids = childrenOf(p); } catch {} for (const k of kids) { out.push(k); walk(k); } }; walk(pid); return out; };
@@ -10343,6 +10356,7 @@ const seen = new Set(), frozen = [];
 const cleanup = () => {
   for (const v of seen) if (v > 1) { try { process.kill(-v, 'SIGKILL'); } catch {} }
   for (const w of frozen) { try { process.kill(w, 'SIGKILL'); } catch {} }
+  for (const e of escPids()) { try { process.kill(e, 'SIGKILL'); } catch {} }
   if (ended !== undefined) return;
   for (const p of descendants(kid.pid).reverse()) { try { process.kill(p, 'SIGKILL'); } catch {} }
   if (dispatcher !== undefined) { try { process.kill(dispatcher, 'SIGKILL'); } catch {} }
@@ -10352,9 +10366,9 @@ const cleanup = () => {
   for (const began = Date.now(); Date.now() - began < 60000 && ended === undefined; await sleep(50)) {
     // 号文件在这一跑自己那一层底下（作业根/<派工进程号>/w<i>.verifier，ADR-74 第 237 行），层名就是派工进程的号
     let names = []; try { names = fs.readdirSync(jobsDir).filter(d => /^\d+$/.test(d)).flatMap(d => fs.readdirSync(path.join(jobsDir, d)).map(n => d + '/' + n)); } catch {}
-    const hits = names.map(n => /^(\d+)\/w\d+\.verifier$/.exec(n)).filter(Boolean), pids = hits.map(m => numbered(m[0])), b = beats();
+    const hits = names.map(n => /^(\d+)\/w\d+\.verifier$/.exec(n)).filter(Boolean), pids = hits.map(m => numbered(m[0])), b = beats(), e = beats(escBeat);
     for (const p of pids) if (p !== undefined) seen.add(p);
-    if (hits.length === 2 && pids.every(p => p !== undefined) && b.length === 2 && b.every(s => s > 0)) { dispatcher = Number(hits[0][1]); foundAt = Date.now(); break; }
+    if (hits.length === 2 && pids.every(p => p !== undefined) && b.length === 2 && b.every(s => s > 0) && e.length === 2 && e.every(s => s > 0)) { dispatcher = Number(hits[0][1]); foundAt = Date.now(); break; }
   }
   if (dispatcher === undefined) { cleanup(); say({ setup: false, ended }); return; }
   let shells, workers = [];
@@ -10366,39 +10380,44 @@ const cleanup = () => {
   for (const began = Date.now(); Date.now() - began < 30000 && ended === undefined; ) await sleep(50);
   await sleep(200);
   // 量的这两次读不到就算没量成，不退回空表：两次都读成 0 的话「心跳停了」会白白成立
-  let first, second, before, after, left;
-  try { first = beatsOrThrow(); before = sum(first); await sleep(1000); second = beatsOrThrow(); after = sum(second); left = groupLeft(); }
+  let first, second, before, after, left, escFirst, escSecond;
+  try { first = beatsOrThrow(); escFirst = beatsOrThrow(escBeat); before = sum(first); await sleep(1000); second = beatsOrThrow(); escSecond = beatsOrThrow(escBeat); after = sum(second); left = groupLeft(); }
   catch (e) { cleanup(); say({ setup: false, measure: e.message, ended }); return; }
   const dirLeft = fs.existsSync(jobsDir) && fs.readdirSync(jobsDir).length > 0, slow = Date.now() - foundAt > 60000;
-  cleanup(); say({ setup: true, shells: shells.length, workers: workers.length, ended, beatFiles: first.length, beatFilesAfter: second.length, before, after, groupLeft: left, dirLeft, slow });
+  cleanup(); say({ setup: true, shells: shells.length, workers: workers.length, ended, beatFiles: first.length, beatFilesAfter: second.length, before, after, groupLeft: left, dirLeft, slow,
+    escFiles: escFirst.length, escFilesAfter: escSecond.length, escBefore: sum(escFirst), escAfter: sum(escSecond) });
 })();
 `, 'utf8')
   const hardEnv = { ...env, ...mutationFixtureEnv('mutate', ['--jobs=2'], hardTmp) }
   const [hardExe, hardArgv] = prebuiltCommand([S(SELFCHECK_TOOLS.mutate), '--jobs=2'], hardTmp, hardEnv)
   // 环境从标准输入交给驱动，不放进命令行：命令行谁都列得出来，环境里有继承来的令牌（CodeRabbit 指出）。
   // 也不用 `env` 选项给驱动本身：那份环境的 NODE_OPTIONS 要预加载 .ts 的假 fetch，是给被测入口的，裸 node 起的驱动不该加载
-  const r = spawnSync(process.execPath, [hardDriver, hardExe, JSON.stringify(hardArgv), hardTmp, beat, hardLog],
+  const r = spawnSync(process.execPath, [hardDriver, hardExe, JSON.stringify(hardArgv), hardTmp, beat, hardLog, escBeat],
     { encoding: 'utf8', timeout: 120_000, input: JSON.stringify(hardEnv) })
   const logTail = (): string => existsSync(hardLog) ? readFileSync(hardLog, 'utf8').split('\n').slice(-8).join('\n') : '（没有日志）'
   // 入口删不动目录时那句话打在退出之前，后面还跟着成本摘要那几行，末几行里看不见它，单独捞出来
   const logAbout = (word: string): string => existsSync(hardLog) ? readFileSync(hardLog, 'utf8').split('\n').filter(l => l.includes(word)).join('\n') : ''
   let got: { setup?: boolean; degraded?: string; shells?: number; workers?: number; ended?: { code?: number | null; signal?: string | null; error?: string };
-    beatFiles?: number; beatFilesAfter?: number; before?: number; after?: number; groupLeft?: number; dirLeft?: boolean; slow?: boolean } | undefined
+    beatFiles?: number; beatFilesAfter?: number; before?: number; after?: number; groupLeft?: number; dirLeft?: boolean; slow?: boolean
+    escFiles?: number; escFilesAfter?: number; escBefore?: number; escAfter?: number } | undefined
   try { got = JSON.parse((r.stdout ?? '').trim().split('\n').pop() ?? '') } catch { got = undefined }
   if (got?.degraded !== undefined) {
     console.log(`  ⊘ 派工硬停按组收验证者：这台机器上没验 —— 读不到派工进程的子进程表（${got.degraded}），那是 Linux 才有的`)
-  } else if (got?.setup !== true || got.shells !== 2 || got.workers !== 2 || got.slow !== false || got.beatFiles !== 2 || got.beatFilesAfter !== 2 || !((got.before ?? 0) > 0)) {
+  } else if (got?.setup !== true || got.shells !== 2 || got.workers !== 2 || got.slow !== false || got.beatFiles !== 2 || got.beatFilesAfter !== 2 || !((got.before ?? 0) > 0)
+    || got.escFiles !== 2 || got.escFilesAfter !== 2 || !((got.escBefore ?? 0) > 0)) {
     // 慢到超过一分钟的那一跑也不判：孙子的心跳有上限，量的时候它可能已经自己停了，删掉那一刀也照绿。
     // 量的时候不是两份心跳、或一个字节也没有，同样不判：两次都量成 0 也是「没长」。
     // 两次各数一遍份数：第二次少了一份、另一份正好长出这么多的话，总数不变也会读成「停了」（CodeRabbit 指出）
     failed++
-    console.error(`  ✗ 派工硬停${SELFCHECK_FIXTURE_MARK}：夹具没造对 —— 两个验证者、两份心跳没都起来，派工底下不是恰好两个 worker 壳、各带一个真 worker，`
+    console.error(`  ✗ 派工硬停${SELFCHECK_FIXTURE_MARK}：夹具没造对 —— 两个验证者、两份心跳与两份逃出去的心跳没都起来，派工底下不是恰好两个 worker 壳、各带一个真 worker，`
       + `量心跳的两次里有一次读不到那两份，或从心跳齐了到量完拖过了一分钟，硬来那一刀这一跑验不着：${JSON.stringify(got) ?? r.error ?? r.stderr}\n${logTail()}`)
   } else {
     // 两样都看：心跳只说孙子停了，验证者那几组自己有没有收干净，按组号数一遍才知道（CodeRabbit 指出）
     named('派工硬停：验证者那一组被收掉，孙子的心跳停了', got.groupLeft === 0 && got.before === got.after,
       `派工退出之后验证者那几组还剩 ${String(got.groupLeft)} 个活着的进程，心跳 ${got.before} → ${got.after}`
       + ' —— 硬来没给验证者那一组发那一刀，孤儿照样跑被改过的源码')
+    named('派工硬停：验证者脱离出去起的孙子也收掉了，它的心跳停了', got.escBefore === got.escAfter,
+      `逃出去的孙子心跳 ${got.escBefore} → ${got.escAfter} —— 硬来只收了验证者那一组，没照进程表收逃出去的`)
     named('派工硬停：隔离目录收干净了', got.dirLeft === false, `硬来之后 .check-cache/mutate-jobs 底下还有东西：\n${logAbout('隔离目录') || logTail()}`)
     named('派工硬停：以退出码 1 收场', got.ended?.code === 1,
       `派工那一跑的结局是 ${JSON.stringify(got.ended)} —— 硬来那一步以 1 退出，这里不是：\n${logTail()}`)
@@ -11395,8 +11414,9 @@ while (Date.now() - began < 2000) {
   Atomics.wait(pause, 0, 0, 10);
 }
 if (!coordinator || gone(coordinator.pid)) fault('unique live owned coordinator/ancestry unavailable');
-try { process.kill(coordinator.pid, 'SIGTERM'); } catch { fault('owned coordinator signal delivery failed'); }
+// 先记再发：入口挨了这一刀会连本进程一起收（本进程是验证者 detached 分出去的，ADR-270），发完就未必来得及记
 note({ kind: 'restore-coordinator-signal', targetPid: coordinator.pid, verifierPid, signal: 'SIGTERM' });
+try { process.kill(coordinator.pid, 'SIGTERM'); } catch { fault('owned coordinator signal delivery failed'); }
 const finish = Date.now(); while ((!gone(coordinator.pid) || !gone(verifierPid)) && Date.now() - finish < 4000) Atomics.wait(pause, 0, 0, 10);
 const events = rows(); if (!gone(coordinator.pid) || !gone(verifierPid)
   || !events.some(row => row.kind === 'owned-exit' && row.pid === coordinator.pid)
@@ -11498,14 +11518,13 @@ note({ kind: 'restore-actor-done', targetPid: coordinator.pid, verifierPid });
         if (!events.some(item=>item.kind==='restore-verifier-end'&&item.pid===changed[0].pid
           && JSON.stringify(item.failed)==='["认领恢复夹具声明值保持原值"]')) fault(id+' corresponding owned named assertion was not witnessed red');
       } else {
+        // 不再要求发刀的那个进程自己收尾、退 0：它是验证者 detached 分出去的，入口挨刀后会连它一起收（ADR-270）
         const actors=events.filter(item=>item.kind==='restore-actor-start'),signals=events.filter(item=>item.kind==='restore-coordinator-signal');
         if (actors.length!==1||signals.length!==1||signals[0].pid!==actors[0].pid||signals[0].targetPid!==coordinator[0].pid||signals[0].verifierPid!==changed[0].pid||signals[0].signal!=='SIGTERM'
           || !events.some(item=>item.kind==='restore-actor-spawn'&&item.pid===changed[0].pid&&item.childPid===actors[0].pid
             && item.detached===true&&item.stdio==='ignore'&&item.unref===true)
           || !events.some(item=>item.kind==='owned-spawn'&&item.pid===changed[0].pid&&item.childPid===actors[0].pid)
           || !native.some(item=>item.pid===actors[0].pid&&item.entry===actor)
-          || !events.some(item=>item.kind==='restore-actor-done'&&item.pid===actors[0].pid)
-          || !events.some(item=>item.kind==='owned-exit'&&item.pid===actors[0].pid&&item.code===0)
           || !events.some(item=>item.kind==='owned-exit'&&item.pid===coordinator[0].pid)
           || events.some(item=>item.kind==='owned-uncaught'&&(item.pid===actors[0].pid||item.pid===coordinator[0].pid)
             || item.kind==='restore-assertion'&&item.pid===changed[0].pid)) fault(id+' detached actor/signal/catchable exit ownership unavailable');

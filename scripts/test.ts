@@ -81,8 +81,8 @@ import {
 } from './check/mutate-restore.js'
 import {
   type BillRow, type Outcome, type Ran, BEACON_FLAG, beaconFrom, beaconGone, beaconNote, beaconPathOf, jobsRunDir, staleRunDirs, workerCopyList,
-  billLines, groupShot, handNext, hardStopPlan, jobsWanted, looksLikeReport, missingVerdicts, shardKey, shardOf, shardPlan, shardWanted,
-  neverStarted, noStdio, ownGroup, parseReport, processEnded, reportLine, signalTargets, verifierBill, workerLine,
+  billLines, escapedShots, groupShot, handNext, hardStopPlan, jobsWanted, looksLikeReport, missingVerdicts, shardKey, shardOf, shardPlan, shardWanted,
+  neverStarted, noStdio, ownGroup, parseReport, processEnded, reportLine, signalTargets, statRow, stillOurs, verifierBill, workerLine,
 } from './check/jobs-rule.js'
 import { type ShardWeights, CEILING_MINUTES, SHARD_COUNT, CEILING_SECONDS, WALL_PER_VERIFIER_SECOND, growthWaivers, mainCostWeights, pileSeconds, pileWeigher, shardLoadGate, weightsFromReports, pinnedLinesFaults, pinnedWorkflow, workflowWiringFaults } from './check/shard-load-rule.js'
 import {
@@ -12820,7 +12820,10 @@ harness('变异跑到一半被打断：动过的源文件要还回去')
   // 只杀手上那一个的话，壳死了，说话的那个还在，而它跑的正是被改过的源码。
   // 说话走的是继承来的那根管子，它一直不关，等它的那一方就一直收得到
   const printer = `setTimeout(() => console.log('孙子还活着'), 600)`
-  const shell = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(printer)}], { stdio: 'inherit' }); process.send('孙子分出来了'); setTimeout(() => {}, 2000)`
+  // 壳还 `detached` 再分一个出去，自成一组：整组那一刀够不到它，要照进程表另补一刀（ADR-270）
+  const escaped = `setTimeout(() => console.log('脱离出去的还活着'), 600)`
+  const shell = `const cp = require('node:child_process'); cp.spawn(process.execPath, ['-e', ${JSON.stringify(printer)}], { stdio: 'inherit' });`
+    + ` cp.spawn(process.execPath, ['-e', ${JSON.stringify(escaped)}], { stdio: 'inherit', detached: true }); process.send('孙子分出来了'); setTimeout(() => {}, 2000)`
   writeFileSync(kid, [
     `import { spawn } from 'node:child_process'`,
     `import { writeFileSync as w } from 'node:fs'`,
@@ -12850,6 +12853,7 @@ harness('变异跑到一半被打断：动过的源文件要还回去')
   // 而它跑的正是被改过的源码，还原完之后它再写一次，盘上留下的就是一份没人审过的东西。
   // 孙子那一层还有一个在说话，就说明这一刀只落在壳上（评审指出的正是这个）
   eq('挨刀之后那一轮测试也停了：没留下一个还在跑的', r.stdout.includes('孙子还活着'), false)
+  eq('挨刀之后那一轮测试脱离出去起的那一个也停了', r.stdout.includes('脱离出去的还活着'), false)
 
   // 这一刀指得着谁，取决于记着的那一个还算不算数。一轮跑完之后不抹掉，从这一轮结束到
   // 下一轮记上之间那段空档里，记着的是一个已经散了的组号 —— 而组号系统是会重新发给
@@ -16188,6 +16192,47 @@ harness('变异跑的派工：派几个、结论怎么带回来、派出去没�
   eq('正好是自己那一组 —— 真正的自杀向量', groupShot('4300\n', me), undefined)
   eq('正常：交回负数，入口一处算术都不做', groupShot('12345\n', me), -12345)
   eq('拿不到自己那一组时，那一格就是没守', groupShot('4300\n', { pid: 4321 }), -4300)
+
+  // 进程表的一行，与一刀打向验证者组时连带要收的那些（ADR-270）
+  // 真的 stat 在组号之后还有一长串；起始时刻在 `)` 之后第 20 段，这里中间那几段都填 0
+  const st = (head: string, start = '4242') => `${head}${' 0'.repeat(15)} ${start} 0 0`
+  eq('一行 stat：取父进程号与组号', statRow(10, st('10 (node) S 9 8 7')), { pid: 10, ppid: 9, pgid: 8, start: 4242 })
+  eq('comm 里带空格和右括号：从最后一个 `)` 之后切', statRow(10, st('10 (a b) c) S 9 8 7')), { pid: 10, ppid: 9, pgid: 8, start: 4242 })
+  eq('没有右括号：认不出，不猜', statRow(10, '10 node S 9 8 7'), undefined)
+  eq('父进程号不是个号：认不出', statRow(10, st('10 (x) S 0x9 8 7')), undefined)
+  eq('组号不是个号：认不出', statRow(10, st('10 (x) S 9 08 7')), undefined)
+  eq('起始时刻不是个号：认不出', statRow(10, st('10 (x) S 9 8 7', '4.2e3')), undefined)
+  eq('切完缺段：认不出', statRow(10, '10 (x) S 9 8 7 0'), undefined)
+  // 开枪前重读：号还是不是拍表时那一个（ADR-270）
+  const was = { pid: 600, ppid: 501, pgid: 600, start: 4242 }
+  eq('开枪前重读：起始时刻对得上，照打', [stillOurs(-600, was, { ...was }), stillOurs(600, was, { ...was })], [true, true])
+  eq('开枪前重读：号已被回收给了别的进程（起始时刻变了），整组的、单个的都不打',
+    [stillOurs(-600, was, { ...was, start: 9999 }), stillOurs(600, was, { ...was, start: 9999 })], [false, false])
+  eq('开枪前重读：确知没了 —— 单个的不打，整组的照打（组长退了组还在时号不会再发出去）',
+    [stillOurs(600, was, 'gone'), stillOurs(-600, was, 'gone')], [false, true])
+  eq('开枪前重读：读不出、认不出 —— 说不清是谁，整组的、单个的都不打',
+    [stillOurs(-600, was, undefined), stillOurs(600, was, undefined)], [false, false])
+  eq('快照里没有它：不打', [stillOurs(-600, undefined, 'gone'), stillOurs(600, undefined, 'gone')], [false, false])
+  eq('快照里没有它，现在读得到：也不打', [stillOurs(-600, undefined, was), stillOurs(600, undefined, was)], [false, false])
+  // 验证者组 500：组长 500，组里的 501 是它的孩子。501 再 detached 分出 600（自成一组），600 生 601（同在 600 组）；
+  // 500 还分出 700，挪进了别人已有的 800 组（组长 800 不在这棵树里）；900 是不相干的进程
+  const row = (pid: number, ppid: number, pgid: number) => ({ pid, ppid, pgid, start: 0 })
+  const tree = [row(500, 1, 500), row(501, 500, 500), row(600, 501, 600), row(601, 600, 600),
+    row(700, 500, 800), row(800, 1, 800), row(900, 1, 900), row(4321, 1, 4300)]
+  eq('逃出去自成一组的：整组一刀；挪进别人组里的：只打它自己；不相干的、组里的都不打',
+    escapedShots(tree, -500, me).sort((a, b) => a - b), [-600, 700])
+  eq('逃出去的那一组又生的孩子也算在树里，往下走不看组号',
+    escapedShots([row(500, 1, 500), row(600, 500, 600), row(650, 600, 600), row(651, 650, 651)], -500, me).sort((a, b) => a - b), [-651, -600])
+  eq('同一组里几个成员都指过去：只挨一刀',
+    escapedShots([row(500, 1, 500), row(501, 500, 500), row(600, 500, 600), row(601, 501, 600)], -500, me), [-600])
+  eq('没有逃出去的：一刀不加', escapedShots([row(500, 1, 500), row(501, 500, 500)], -500, me), [])
+  eq('组长已经不在了：从组里剩下的成员往下走，照样认得出',
+    escapedShots([row(501, 1, 500), row(600, 501, 600)], -500, me), [-600])
+  eq('那一组不在表里：一刀不加', escapedShots([row(600, 500, 600)], -500, me), [])
+  eq('逃出去的组正好是自己那一组：不打 —— 真正的自杀向量',
+    escapedShots([row(500, 1, 500), row(4300, 500, 4300)], -500, me), [])
+  eq('逃出去的正好是自己：不打', escapedShots([row(500, 1, 500), row(4321, 500, 77)], -500, me), [])
+  eq('号是 1：不打 —— kill(-1) 发给发得出的每一个进程', escapedShots([row(500, 1, 500), row(1, 500, 1)], -500, me), [])
 
   // 硬来那一步的整张计划。顺序契约就守在这里（M-H40-g / M-H40-h）
   const slotsOf = (...xs: { pid?: number; beacon: string }[]) =>

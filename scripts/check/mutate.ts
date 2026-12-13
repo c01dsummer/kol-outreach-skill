@@ -58,7 +58,7 @@ import {
   noStdio, ownGroup, reportLine, staleRunDirs, verifierBill, workerCopyList, workerLine,
 } from './jobs-rule.js'
 import {
-  INTERRUPTS, beginMutation, claimsRestoreAction, onInterrupt, restoreMutation, stopJobs, trackTest,
+  INTERRUPTS, beginMutation, claimsRestoreAction, onInterrupt, restoreMutation, shootTree, stopJobs, trackTest,
 } from './mutate-restore.js'
 import { compileCacheDir, tsxCommand } from './tsx-cmd.js'
 import { MAIN_COSTS_ENV, mainCostWeights, pileWeigher, type ShardWeights } from './shard-load-rule.js'
@@ -459,8 +459,8 @@ process.on('exit', publishCostAtExit)
  * 连同选它的理由都在 `tsx-cmd.ts` 上（ADR-69 第一块欠条 —— 那条欠条自己写明
  * 修法是三处一起改，只改一处就是又一次「只修实例」）。这里只剩没修的那一半。
  *
- * 没修的是**「把它停下来」**：`mutate-restore.ts` 的 `killTest` 用的是
- * `process.kill(-pid)` —— 负号是 POSIX 的进程组语义，配的是这里的 `detached`。
+ * 没修的是**「把它停下来」**：`mutate-restore.ts` 的 `killTest` 打的是
+ * 负 pid（经 `shootTree`）—— 负号是 POSIX 的进程组语义，配的是这里的 `detached`。
  * 而 `detached` 在 Windows 上给的是**一个自己的控制台窗口，不是进程组**，
  * 那一刀落不到任何东西上，还被 `catch` 吞掉。
  *
@@ -616,7 +616,7 @@ const runTest = (verifier: Verifier, kills?: readonly string[], only?: readonly 
     // 自检的子进程不接这边的管道，关闭照样几十毫秒就来，省下的时间不会丢。
     // 只给壳发的话，停不到的是验证者**自己起的**子进程：没人杀它们，验证者停了，它们照样
     // 跑到自己结束、照样写盘（按这里的起法实跑过，见 ADR-70 历史文件「追记：补两条负片」一节第六小节那块）—— 所以要杀整组，它们在
-    // 组里，一起停。整组也收不到的，只有验证者那边又自成一组的子进程。自检是同步等子进程的，
+    // 组里，一起停。验证者那边又自成一组的子进程整组收不到，由 `shootTree` 照进程表另补一刀（ADR-270）。自检是同步等子进程的，
     // 见齐那一刻手上可能正跑着一个 —— 下面「快照留在开枪之前」那句说的临死补打，就是这一刀打到了它
     const stopIfSeen = (): void => {
       // 停不停与启动数的判定共用一个谓词（`stopsEarly`，理由在它头上）；`kills === undefined` 那一半它也判，
@@ -631,12 +631,12 @@ const runTest = (verifier: Verifier, kills?: readonly string[], only?: readonly 
       // **杀成了才算停过**：信号发不出去（负 pid 在别的平台上不成立、或者它正好自己退了）
       // 时把标志立起来，判定就会去走那条绕开汇总的路，而这一次其实是跑到底的 ——
       // 一次普通的「非零退出、没有汇总」会被记成被抓到（#99 第二轮评审指出）
-      try {
-        process.kill(-(kid.pid as number), 'SIGTERM')
+      // 验证者再脱离出去起的进程一起停（`shootTree`，ADR-270）；那一组这一刀没发出去，才算没杀成
+      if (shootTree(-(kid.pid as number), 'SIGTERM', false)) {
         // **快照留在开枪之前。** 这一刀连验证者手上的子进程一起杀，它临死会补打一句
         // 带「进程」记号的失败 —— 那是我们自己打出来的，不能算进这条变异的账
         atStop = whole
-      } catch { /* 没杀成：这一次就当没停过，按老规矩判 */ }
+      } /* 没杀成：这一次就当没停过，按老规矩判 */
     }
     kid.stdout.on('data', d => { out += d; stopIfSeen() })
     kid.stderr.on('data', d => { err += d; stopIfSeen() })
@@ -667,7 +667,7 @@ const runTest = (verifier: Verifier, kills?: readonly string[], only?: readonly 
              + ` —— 就地把那一组收掉,这一条没有结论`
         // 算号走同一道判定(同样的往返核对与自保守卫),不在入口里另写一份
         const shot = groupShot(`${kid.pid}\n`, { pid: process.pid, pgid: readOwnGroup() })
-        if (shot !== undefined) { try { process.kill(shot, 'SIGKILL') } catch { /* 组散了 */ } }
+        if (shot !== undefined) shootTree(shot, 'SIGKILL', true)
       }
     }
   })
@@ -948,7 +948,8 @@ const dispatch = async (jobs: number): Promise<void> => {
     const self = { pid: process.pid, pgid: readOwnGroup() }
     for (const step of hardStopPlan(live, readBeacon, self)) {
       if (step.do === 'kid') { try { step.kid.kill('SIGKILL') } catch { /* 早没了 */ } }
-      else if (step.do === 'group') { try { process.kill(step.shot, 'SIGKILL') } catch { /* 组散了 */ } }
+      // 连验证者再脱离出去起的进程一起收（`shootTree`，ADR-270）
+      else if (step.do === 'group') shootTree(step.shot, 'SIGKILL', true)
       else if (step.do === 'warn') writeAllSync(2, step.text)   // 写不出去不抛，说不出也要收完
       else break
     }
@@ -1249,7 +1250,8 @@ if (subsets.size) {
   const baselineLive = new Set<ChildProcess>()
   const stopBaseline = (): never => {
     for (const kid of baselineLive) {
-      if (kid.pid !== undefined) try { process.kill(-kid.pid, 'SIGKILL') } catch { /* 已结束 */ }
+      // 连验证者再脱离出去起的进程一起收（`shootTree`，ADR-270）
+      if (kid.pid !== undefined) shootTree(-kid.pid, 'SIGKILL', true)
     }
     dropJobs()
     exitWith(1)
