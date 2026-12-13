@@ -60,7 +60,6 @@ const body = (t: string) => {
 }
 /** 段里这一行起头是标题、表格或围栏：这几样都不算一段话的续行 */
 const STRUCTURE = /^\s*(?:#|\||```|~~~)/
-const ADR_HISTORY = /^docs\/adr\/历史\/ADR-\d+-[^/]+\.md$/
 
 /** 改动后的全文是不是改动前的全文原样接上一段；是就交回接上的那一段，不是交回 undefined */
 export function appended(before: string, after: string): string | undefined {
@@ -225,27 +224,9 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   if (adds.length > 1) faults.push(`新开了 ${adds.length} 条记录；只装欠条的记录同一条改动里至多一条（流程：多条合在一条里）`)
   for (const c of ch) {
     if (adds.includes(c) || (adds.length === 1 && (c.path === INDEX_PATH || c.path === PLAIN_PATH))) continue
-    // 拆过的记录关上欠条：欠条块连同状态行挪进历史文件末尾（`process/6-INTEGRATE.md`「登记怎么做」第 3 条）；历史文件只许在末尾追加 ⚠️ 块
-    if (c.status === 'M' && ADR_HISTORY.test(c.path)) {
-      const tail = appended(input.before(c.path) ?? '', input.after(c.path) ?? '')
-      if (tail === undefined) { faults.push(`${c.path} 是历史文件，只许在末尾追加：改动前的全文要原样留在开头`); continue }
-      const prose = paragraphs(tail).find(p => !isWarning(p))
-      if (prose !== undefined) faults.push(`${c.path} 末尾追加的「${lines(prose)[0].slice(0, 40)}」这一段不是一整块 ⚠️：历史文件在欠条快车道上只接挪过来的欠条块与状态行`)
-      continue
-    }
-    if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件里插进 ⚠️ 块、把拆过的记录的欠条块挪进它的历史文件末尾，或新开一条只装欠条的记录`); continue }
+    if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件里插进 ⚠️ 块，或新开一条只装欠条的记录（拆过的记录关欠条要把块挪进历史文件、重钉指纹，走普通 PR）`); continue }
     const was = input.before(c.path) ?? ''
-    const now = input.after(c.path) ?? ''
-    const ins = inserted(was, now)
-    const hist = historyOf(c.path)
-    // 拆过的记录在一处整行拿掉一段：拿掉的每一段都要是一整块 ⚠️，而且原样出现在历史文件这次末尾追加的那一段里（挪走，不是删掉）
-    const out = ins === undefined && input.before(hist) !== undefined ? inserted(now, was) : undefined
-    if (out !== undefined) {
-      const moved = paragraphs(appended(input.before(hist) ?? '', input.after(hist) ?? '') ?? '')
-      const lost = paragraphs(out.text).find(p => !isWarning(p) || !moved.includes(p))
-      if (lost !== undefined) faults.push(`${c.path} 拿掉的「${lines(lost)[0].slice(0, 40)}」这一段不是原样挪进历史文件末尾的 ⚠️ 块：拆过的记录关上欠条，要把欠条块连同状态行一字不改挪进历史文件末尾`)
-      continue
-    }
+    const ins = inserted(was, input.after(c.path) ?? '')
     if (ins === undefined) { faults.push(`${c.path} 不是只在一处整行插进一段：改动前的每一行都要原样留着（不改既有内容）`); continue }
     // 没拆过的只许接在末尾（插在中间会挪动后面每一行的行号）；拆过的只许插在主文件里装开着的欠条的那一节
     if (input.before(historyOf(c.path)) === undefined) {
