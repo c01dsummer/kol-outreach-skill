@@ -29356,7 +29356,7 @@
       "req": "harness",
       "why": "返回类型是类型参数的不按约束找：约束里新加的字段闸门看不见，没有变异守着也放行",
       "file": "scripts/check/field-use-rule.ts",
-      "find": "    if (t.flags & ts.TypeFlags.TypeParameter) { const c = tc.getBaseConstraintOfType(t); if (c !== undefined) walk(c, via, seen, inner); return } // 按约束找：调用处读的是实参那份，宁可多报红\n",
+      "find": "    if (t.flags & ts.TypeFlags.TypeParameter) { const c = tc.getBaseConstraintOfType(t); if (c !== undefined) walk(c, via, seen, inner); return } // 按约束找：调用处读的是实参那份，宁可多报\n",
       "replace": "",
       "by": "test",
       "kills": [
@@ -29557,30 +29557,6 @@
       ]
     },
     {
-      "id": "M-H198-ev",
-      "req": "harness",
-      "why": "有没登记变异的新字段照样不红",
-      "file": "scripts/check/field-use-rule.ts",
-      "find": "red: unmarked.length > 0 || ",
-      "replace": "red: ",
-      "by": "test",
-      "kills": [
-        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来、红"
-      ]
-    },
-    {
-      "id": "M-H198-ew",
-      "req": "harness",
-      "why": "只新增一个空理由的豁免不红",
-      "file": "scripts/check/field-use-rule.ts",
-      "find": " || unjustified.length > 0 }",
-      "replace": " }",
-      "by": "test",
-      "kills": [
-        "字段闸门：有理由的豁免放行、不红；空理由与只有空白的理由不成立、红，有变异守着也算不成立，也不重复报缺变异"
-      ]
-    },
-    {
       "id": "M-H198-ff",
       "req": "harness",
       "why": "逗号后面的行尾豁免读不到：推断出来的对象字面量里写的豁免不算，误红",
@@ -29601,7 +29577,7 @@
       "replace": "f.waiver === ''",
       "by": "test",
       "kills": [
-        "字段闸门：有理由的豁免放行、不红；空理由与只有空白的理由不成立、红，有变异守着也算不成立，也不重复报缺变异"
+        "字段闸门：有理由的豁免放行、不报；空理由与只有空白的理由不成立、报出来，有变异守着也算不成立，也不重复报缺变异"
       ]
     },
     {
@@ -29745,7 +29721,7 @@
       "replace": "added.size > 0",
       "by": "test",
       "kills": [
-        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来、红"
+        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来"
       ]
     },
     {
@@ -29757,7 +29733,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来、红"
+        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来"
       ]
     },
     {
@@ -29829,7 +29805,7 @@
       "replace": "f.waiver !== undefined && !held(f)",
       "by": "test",
       "kills": [
-        "字段闸门：有理由的豁免放行、不红；空理由与只有空白的理由不成立、红，有变异守着也算不成立，也不重复报缺变异"
+        "字段闸门：有理由的豁免放行、不报；空理由与只有空白的理由不成立、报出来，有变异守着也算不成立，也不重复报缺变异"
       ]
     },
     {
@@ -30161,23 +30137,23 @@
       "req": "harness",
       "why": "不交回新增的字段：报数说一个都没新加",
       "file": "scripts/check/field-use-rule.ts",
-      "find": "return { fresh, unmarked, waived, unjustified, red",
-      "replace": "return { ['fresh']: [], unmarked, waived, unjustified, red",
+      "find": "return { fresh, unmarked, waived, unjustified }",
+      "replace": "return { ['fresh']: [], unmarked, waived, unjustified }",
       "by": "test",
       "kills": [
-        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来、红"
+        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来"
       ]
     },
     {
       "id": "M-H198-ig",
       "req": "harness",
-      "why": "不交回缺变异的字段：红了却说不出是哪个",
+      "why": "不交回缺变异的字段：报出来却说不出是哪个",
       "file": "scripts/check/field-use-rule.ts",
-      "find": "return { fresh, unmarked, waived, unjustified, red",
-      "replace": "return { fresh, ['unmarked']: [], waived, unjustified, red",
+      "find": "return { fresh, unmarked, waived, unjustified }",
+      "replace": "return { fresh, ['unmarked']: [], waived, unjustified }",
       "by": "test",
       "kills": [
-        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来、红"
+        "字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来"
       ]
     },
     {
@@ -30185,35 +30161,23 @@
       "req": "harness",
       "why": "不交回靠豁免放行的字段：放过了哪些看不见",
       "file": "scripts/check/field-use-rule.ts",
-      "find": "return { fresh, unmarked, waived, unjustified, red",
-      "replace": "return { fresh, unmarked, ['waived']: [], unjustified, red",
+      "find": "return { fresh, unmarked, waived, unjustified }",
+      "replace": "return { fresh, unmarked, ['waived']: [], unjustified }",
       "by": "test",
       "kills": [
-        "字段闸门：有理由的豁免放行、不红；空理由与只有空白的理由不成立、红，有变异守着也算不成立，也不重复报缺变异"
+        "字段闸门：有理由的豁免放行、不报；空理由与只有空白的理由不成立、报出来，有变异守着也算不成立，也不重复报缺变异"
       ]
     },
     {
       "id": "M-H198-ii",
       "req": "harness",
-      "why": "不交回空理由的豁免：红了却说不出是哪个",
+      "why": "不交回空理由的豁免：报出来却说不出是哪个",
       "file": "scripts/check/field-use-rule.ts",
-      "find": "return { fresh, unmarked, waived, unjustified, red",
-      "replace": "return { fresh, unmarked, waived, ['unjustified']: [], red",
+      "find": "return { fresh, unmarked, waived, unjustified }",
+      "replace": "return { fresh, unmarked, waived, ['unjustified']: [] }",
       "by": "test",
       "kills": [
-        "字段闸门：有理由的豁免放行、不红；空理由与只有空白的理由不成立、红，有变异守着也算不成立，也不重复报缺变异"
-      ]
-    },
-    {
-      "id": "M-H198-ij",
-      "req": "harness",
-      "why": "有没守着的新字段也以 0 退出：红了检查链却照样往下走",
-      "file": "scripts/check/field-use.ts",
-      "find": "      return 1\n    }\n    console.log(`✓ ${NAME}：比",
-      "replace": "      return 0\n    }\n    console.log(`✓ ${NAME}：比",
-      "by": "test",
-      "kills": [
-        "字段断言入口：新加的字段没有变异守着（改动还没提交）以 1 退出，点出文件、行号与字段；旁边没改的旧字段不报"
+        "字段闸门：有理由的豁免放行、不报；空理由与只有空白的理由不成立、报出来，有变异守着也算不成立，也不重复报缺变异"
       ]
     },
     {
@@ -30225,7 +30189,7 @@
       "replace": ".filter(() => false)) {\n    added.set",
       "by": "test",
       "kills": [
-        "字段断言入口：还没加进 git 的新文件里的字段整份算新加（头几行以后的也算），以 1 退出、点出它们"
+        "字段断言入口：还没加进 git 的新文件里的字段整份算新加（头几行以后的也算），以 0 退出、点出它们"
       ]
     },
     {
@@ -30238,18 +30202,6 @@
       "by": "test",
       "kills": [
         "没加进 git 的文件：整份算新加，行号只数换行符，末尾换行后的空段也算一行"
-      ]
-    },
-    {
-      "id": "M-H198-im",
-      "req": "harness",
-      "why": "主干上也判红：合进主干之后的那一跑把已经合入的东西再拦一遍",
-      "file": "scripts/check/field-use.ts",
-      "find": "    if (baseline.onTrunk) {\n",
-      "replace": "    if (false) {\n",
-      "by": "test",
-      "kills": [
-        "字段断言入口：HEAD 就在主干上时有没守着的新字段也只报数，以 0 退出"
       ]
     },
     {
@@ -30273,7 +30225,7 @@
       "replace": "'GIT_DIFF_OPTS', ",
       "by": "test",
       "kills": [
-        "字段断言入口：环境里开着按字面读路径，照样认出那个新字段、以 1 退出"
+        "字段断言入口：环境里开着按字面读路径，照样认出那个新字段、以 0 退出"
       ]
     },
     {
@@ -30309,7 +30261,7 @@
       "replace": "'scripts/check/'], '列没加进",
       "by": "test",
       "kills": [
-        "字段断言入口：在子目录里跑也从仓库根问 —— 改过的文件与还没加进 git 的新文件都点得出来，以 1 退出"
+        "字段断言入口：在子目录里跑也从仓库根问 —— 改过的文件与还没加进 git 的新文件都点得出来，以 0 退出"
       ]
     },
     {
@@ -42550,6 +42502,90 @@
       "by": "test",
       "kills": [
         "入口：拆进程那份其实没拆以 1 退出，说它没拆"
+      ]
+    },
+    {
+      "id": "M-H269-a",
+      "req": "harness",
+      "why": "查出不对又以 1 结束：等于没退，检查链照样被挡住",
+      "file": "scripts/check/field-use.ts",
+      "find": "（ADR-269）`)\n    return 0",
+      "replace": "（ADR-269）`)\n    return 1",
+      "by": "test",
+      "kills": [
+        "字段断言入口：新加的字段没有变异守着（改动还没提交）以 0 退出，在标准输出里点出文件、行号与字段；旁边没改的旧字段不报"
+      ]
+    },
+    {
+      "id": "M-H269-b",
+      "req": "harness",
+      "why": "查出不对时不打最后那行总结：读日志的人看不出几个没守着、也看不出只报数",
+      "file": "scripts/check/field-use.ts",
+      "find": "    console.log(`✓ ${NAME}：比 ${scope} 新加 ${v.fresh.length} 个字段，${v.unmarked.length} 个没有变异守着",
+      "replace": "    if (false) console.log(`✓ ${NAME}：比 ${scope} 新加 ${v.fresh.length} 个字段，${v.unmarked.length} 个没有变异守着",
+      "by": "test",
+      "kills": [
+        "字段断言入口：查出不对时最后一行数出新加几个、几个没有变异守着、几个豁免没写理由，说只报数、不挡合并"
+      ]
+    },
+    {
+      "id": "M-H269-c",
+      "req": "harness",
+      "why": "查出不对时不说该怎么补",
+      "file": "scripts/check/field-use.ts",
+      "find": "    console.log(`  补一条改坏它的值",
+      "replace": "    if (false) console.log(`  补一条改坏它的值",
+      "by": "test",
+      "kills": [
+        "字段断言入口：查出不对时，标准输出里在列出的那几行后面跟着该怎么补的提示"
+      ]
+    },
+    {
+      "id": "M-H269-d",
+      "req": "harness",
+      "why": "没守着的新字段那一行还打到标准错误：标准输出里的报告缺了它",
+      "file": "scripts/check/field-use.ts",
+      "find": "for (const f of v.unmarked) console.log(",
+      "replace": "for (const f of v.unmarked) console.error(",
+      "by": "test",
+      "kills": [
+        "字段断言入口：新加的字段没有变异守着（改动还没提交）以 0 退出，在标准输出里点出文件、行号与字段；旁边没改的旧字段不报"
+      ]
+    },
+    {
+      "id": "M-H269-e",
+      "req": "harness",
+      "why": "豁免没写理由不算一处不对：总结说都有变异守着或写了豁免",
+      "file": "scripts/check/field-use.ts",
+      "find": "const faults = v.unmarked.length + v.unjustified.length",
+      "replace": "const faults = v.unmarked.length",
+      "by": "test",
+      "kills": [
+        "字段断言入口：写了有理由的豁免以 0 退出、打 ⊘ 与理由；豁免没写理由也以 0 退出，在标准输出里列出来、末尾数出 1 个豁免没写理由"
+      ]
+    },
+    {
+      "id": "M-H269-f",
+      "req": "harness",
+      "why": "有不对时也打「都有变异守着」那句总结",
+      "file": "scripts/check/field-use.ts",
+      "find": "    if (faults === 0) {\n",
+      "replace": "    if (faults >= 0) {\n",
+      "by": "test",
+      "kills": [
+        "字段断言入口：查出不对时最后一行数出新加几个、几个没有变异守着、几个豁免没写理由，说只报数、不挡合并"
+      ]
+    },
+    {
+      "id": "M-H269-g",
+      "req": "harness",
+      "why": "都对时也打提示和「只报数」那句总结：读日志的人以为查出了不对",
+      "file": "scripts/check/field-use.ts",
+      "find": "    if (faults === 0) {\n",
+      "replace": "    if (faults < 0) {\n",
+      "by": "test",
+      "kills": [
+        "字段断言入口：补一条改到它赋值处的变异以 0 退出，说新加 1 个字段、都有变异守着，不打提示也不说只报数"
       ]
     },
     {
