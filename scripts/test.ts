@@ -20595,7 +20595,7 @@ harness('被引表：每条记录被几条别的记录引过、有没有教训�
 })
 
 await group('h-check-rules-field-use', () => {
-harness('字段断言闸门：检查链判定新增的返回字段，没有登记被测试打红的变异就红（ADR-198）')
+harness('字段断言闸门：检查链判定新增的返回字段，没有登记被测试打红的变异就列出来（ADR-198；ADR-269 起只报数）')
 {
   // 玩具仓库：几份判定文件、一份不归它管的 lib、一份验证者。期望值按 field-use-rule.ts 文件头的三条规则手推，不从运行结果抄
   const fieldToy = (tweak: (files: Record<string, string>) => void = () => {}) => {
@@ -20712,32 +20712,33 @@ harness('字段断言闸门：检查链判定新增的返回字段，没有登�
   eq('变异的位置：find 与 replace 相同的开头和结尾不算改动；只插入的剩一个空段，落在插入点', [markSite('f', '__a + b__', 'a + b', 'a - b'), markSite('f', '__a + b__', 'a + b', 'a + b + c'), markSite('f', 'xaay', 'aa', 'a')],
     [{ file: 'f', start: 4, end: 5 }, { file: 'f', start: 7, end: 7 }, { file: 'f', start: 2, end: 3 }])
 
-  // 判红：手搭的字段，一个只钉一件事
+  // 列不列出来：手搭的字段，一个只钉一件事
   const fld = (line: number, more: Partial<UseField> = {}): UseField => ({ file: 'f', line, via: `v${line}`, sites: [{ file: 'f', start: line * 10, end: line * 10 + 5 }], ...more })
   const lines = (...ls: number[]) => new Map([['f', new Set(ls)]])
   const at = (start: number, end: number, file = 'f') => ({ file, start, end })
   const ids = (fs: readonly UseField[]) => fs.map(f => f.line)
   const v1 = fieldVerdict([fld(2), fld(1), fld(3)], lines(1, 2), [])
-  eq('字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来、红', [ids(v1.fresh), ids(v1.unmarked), v1.red], [[1, 2], [1, 2], true])
+  eq('字段闸门：声明那一行是这次加的才算新增，按文件、行号排；没登记变异、没豁免的报出来', [ids(v1.fresh), ids(v1.unmarked), ids(v1.unjustified)], [[1, 2], [1, 2], []])
   eq('字段闸门：先按文件排，再按行号', fieldVerdict([{ ...fld(1), file: 'g' }, fld(2)], new Map([['f', new Set([2])], ['g', new Set([1])]]), []).fresh.map(f => f.file), ['f', 'g'])
   eq('字段闸门：别的文件同一行号加了行，不算这个字段新增', fieldVerdict([fld(1)], new Map([['g', new Set([1])]]), []).fresh.length, 0)
   eq('字段闸门：变异的那段和字段的一处赋值重叠就守住；只挨着（一个的结尾正好是另一个的开头）、在别的文件里的不算',
-    [[at(12, 13)], [at(5, 11)], [at(14, 20)], [at(5, 10)], [at(15, 20)], [at(10, 15, 'g')]].map(ms => fieldVerdict([fld(1)], lines(1), ms).red), [false, false, false, true, true, true])
+    [[at(12, 13)], [at(5, 11)], [at(14, 20)], [at(5, 10)], [at(15, 20)], [at(10, 15, 'g')]].map(ms => ids(fieldVerdict([fld(1)], lines(1), ms).unmarked)), [[], [], [], [1], [1], [1]])
   eq('字段闸门：只插入的变异，插入点落在赋值处里面才算；落在开头、结尾上不算',
-    [at(12, 12), at(10, 10), at(15, 15)].map(m => fieldVerdict([fld(1)], lines(1), [m]).red), [false, true, true])
-  eq('字段闸门：有几处赋值的，变异守着其中任一处就算', fieldVerdict([fld(1, { sites: [at(0, 2), at(50, 60)] })], lines(1), [at(55, 56)]).red, false)
+    [at(12, 12), at(10, 10), at(15, 15)].map(m => ids(fieldVerdict([fld(1)], lines(1), [m]).unmarked)), [[], [1], [1]])
+  eq('字段闸门：有几处赋值的，变异守着其中任一处就算', fieldVerdict([fld(1, { sites: [at(0, 2), at(50, 60)] })], lines(1), [at(55, 56)]).unmarked.length, 0)
   eq('字段闸门：没有赋值处的字段，什么变异都守不住', fieldVerdict([fld(1, { sites: [] })], lines(1), [at(0, 1000)]).unmarked.length, 1)
   const two = [fld(1, { via: 'same' }), fld(2, { via: 'same' })]
   eq('字段闸门：同名的两个字段各判各的 —— 变异守着一个，不替另一个挡；一个写了豁免，也不替另一个挡',
     [ids(fieldVerdict(two, lines(1, 2), [at(10, 11)]).unmarked), ids(fieldVerdict([two[0], { ...two[1], waiver: '子进程' }], lines(1, 2), []).unmarked)], [[2], [1]])
   eq('字段闸门：同名的两个字段只有一个是这次新加的，两条变异都只改旧的那个，新加的照样报缺变异', ids(fieldVerdict(two, lines(2), [at(10, 12), at(12, 14)]).unmarked), [2])
   const w = fieldVerdict([fld(1, { waiver: '子进程' }), fld(2, { waiver: '' }), fld(3, { waiver: '  ' }), fld(4, { waiver: '' })], lines(1, 2, 3, 4), [at(40, 41)])
-  eq('字段闸门：有理由的豁免放行、不红；空理由与只有空白的理由不成立、红，有变异守着也算不成立，也不重复报缺变异',
-    [ids(w.waived), ids(w.unjustified), ids(w.unmarked), w.red, fieldVerdict([fld(1, { waiver: '子进程' })], lines(1), []).red], [[1], [2, 3, 4], [], true, false])
+  const justified = fieldVerdict([fld(1, { waiver: '子进程' })], lines(1), [])
+  eq('字段闸门：有理由的豁免放行、不报；空理由与只有空白的理由不成立、报出来，有变异守着也算不成立，也不重复报缺变异',
+    [ids(w.waived), ids(w.unjustified), ids(w.unmarked), ids(justified.unmarked), ids(justified.unjustified)], [[1], [2, 3, 4], [], [], []])
   eq('字段闸门：有变异守着的字段写了理由，不算靠豁免放行', fieldVerdict([fld(1, { waiver: '子进程' })], lines(1), [at(10, 11)]).waived.length, 0)
   const cutField = fld(9, { cut: true, sites: [] })
   eq('字段闸门：「没展开完」那一条不论哪一行改没改都判；变异守不了，写了豁免才放行',
-    [ids(fieldVerdict([cutField], new Map(), [at(0, 1000)]).unmarked), fieldVerdict([{ ...cutField, waiver: '故意套二十层' }], new Map(), []).red], [[9], false])
+    [ids(fieldVerdict([cutField], new Map(), [at(0, 1000)]).unmarked), ((v: ReturnType<typeof fieldVerdict>) => [ids(v.unmarked), ids(v.unjustified)])(fieldVerdict([{ ...cutField, waiver: '故意套二十层' }], new Map(), []))], [[9], [[], []]])
   const real = fieldVerdict(toy, new Map([['scripts/check/c.ts', new Set([1])], ['scripts/check/s.ts', new Set([1])]]), [markSite('scripts/check/c.ts', toyFiles['scripts/check/c.ts'], 'bb: 1', 'bb: 2')!])
   eq('字段闸门：玩具上 —— 新加的行上的字段才判，变异改到它的赋值处就守住', [real.fresh.map(f => f.via), real.unmarked.map(f => f.via)],
     [['lonely().bb', 'make().ok', 'make().n', 'make().late'], ['make().ok', 'make().n', 'make().late']])
@@ -30313,40 +30314,54 @@ function fakeGitDir(when: string, then: string): string {
 }
 
 await group('h-field-use-entry', () => {
-  harness('字段断言闸门的入口：在玩具仓库里真起，新字段没有变异守着以 1 退出，补了变异或写了有理由的豁免以 0 退出，主干上只报数；检查链里接着它')
+  harness('字段断言闸门的入口：在玩具仓库里真起，新字段没有变异守着照样列出、只报数、以 0 退出，补了变异或写了有理由的豁免以 0 退出，主干上打同一种报告；检查链里接着它')
   const root = cxMkdtempSync(cxJoin(cxTmpdir(), 'kol-field-use-'))
   try {
     const { run, g, put, muts, a } = fieldUseToy(root)
     const quiet = run(root)
     eq('字段断言入口：分支上什么都没改时以 0 退出，说新加 0 个字段', [quiet.status, String(quiet.stdout).includes('新加 0 个字段')], [0, true])
-    // 给返回类型加一个字段（还没提交）：没有变异改到给它赋值的地方，红，点出它；旁边没动的旧字段 keep 不算新
+    // 给返回类型加一个字段（还没提交）：没有变异改到给它赋值的地方，列出来、点出它，只报数；旁边没动的旧字段 keep 不算新
     a('')
     const bare = run(root)
-    eq('字段断言入口：新加的字段没有变异守着（改动还没提交）以 1 退出，点出文件、行号与字段；旁边没改的旧字段不报',
-      [bare.status, String(bare.stderr).includes('scripts/check/a.ts 第 4 行 f().fresh 是新加的字段'), String(bare.stderr).includes('f().keep')], [1, true, false])
+    eq('字段断言入口：新加的字段没有变异守着（改动还没提交）以 0 退出，在标准输出里点出文件、行号与字段；旁边没改的旧字段不报',
+      [bare.status, String(bare.stdout).includes('✗ 字段断言：scripts/check/a.ts 第 4 行 f().fresh 是新加的字段'), String(bare.stdout).includes('f().keep'), String(bare.stderr).includes('字段断言')], [0, true, false, false])
+    const bareLines = String(bare.stdout).split('\n').filter(l => l.trim() !== '')
+    const hintAt = bareLines.findIndex(l => l.includes('补一条改坏它的值、会被测试打红的变异（scripts/check/mutations.json），或在声明前写豁免；见 ADR-198'))
+    eq('字段断言入口：查出不对时，标准输出里在列出的那几行后面跟着该怎么补的提示',
+      [hintAt > bareLines.findIndex(l => l.includes('✗ 字段断言：scripts/check/a.ts 第 4 行 f().fresh')), hintAt >= 0], [true, true])
+    const bareLast = bareLines[bareLines.length - 1] ?? ''
+    eq('字段断言入口：查出不对时最后一行数出新加几个、几个没有变异守着、几个豁免没写理由，说只报数、不挡合并',
+      [bareLast.startsWith('✓ 字段断言：比 main（'), bareLast.includes('新加 1 个字段，1 个没有变异守着，0 个豁免没写理由'), bareLast.includes('只报数、不挡合并'), bareLast.includes('ADR-269')], [true, true, true, true])
     // 补一条改到它赋值处的变异：守住了，绿
     muts(['old: 1', 'old: 0'], ['fresh: 2', 'fresh: 3'])
     const held = run(root)
-    eq('字段断言入口：补一条改到它赋值处的变异以 0 退出，说新加 1 个字段', [held.status, String(held.stdout).includes('新加 1 个字段')], [0, true])
-    // 没变异、写有理由的豁免：绿，打 ⊘；空理由：红
+    eq('字段断言入口：补一条改到它赋值处的变异以 0 退出，说新加 1 个字段、都有变异守着，不打提示也不说只报数',
+      [held.status, String(held.stdout).includes('新加 1 个字段'), String(held.stdout).includes('都有变异守着或写了豁免'), String(held.stdout).includes('只报数、不挡合并'), String(held.stdout).includes('补一条改坏它的值')],
+      [0, true, true, false, false])
+    // 没变异、写有理由的豁免：绿，打 ⊘；空理由：列出来、只报数
     muts(['old: 1', 'old: 0'])
     a(' // 字段不入断言：只能从输出行验')
     const waived = run(root)
     a(' // 字段不入断言：')
     const blank = run(root)
-    eq('字段断言入口：写了有理由的豁免以 0 退出、打 ⊘ 与理由；豁免没写理由以 1 退出',
-      [waived.status, String(waived.stdout).includes('⊘ 字段断言：scripts/check/a.ts 第 4 行 f().fresh 靠豁免放行（只能从输出行验）'), blank.status, String(blank.stderr).includes('写了豁免标记却没写理由')], [0, true, 1, true])
+    const blankLines = String(blank.stdout).split('\n').filter(l => l.trim() !== '')
+    const blankLast = blankLines[blankLines.length - 1] ?? ''
+    eq('字段断言入口：写了有理由的豁免以 0 退出、打 ⊘ 与理由；豁免没写理由也以 0 退出，在标准输出里列出来、末尾数出 1 个豁免没写理由',
+      [waived.status, String(waived.stdout).includes('⊘ 字段断言：scripts/check/a.ts 第 4 行 f().fresh 靠豁免放行（只能从输出行验）'), blank.status, String(blank.stdout).includes('写了豁免标记却没写理由'),
+        blankLast.includes('0 个没有变异守着，1 个豁免没写理由'), blankLast.includes('只报数、不挡合并')], [0, true, 0, true, true, true])
     // 还没加进 git 的新文件：整份算新加，里面每一行的字段都算
     a()
     put('scripts/check/b.ts', 'export function h() {\n  return {\n    neu: 1,\n    more: 2,\n  }\n}\n')
     const untracked = run(root)
-    eq('字段断言入口：还没加进 git 的新文件里的字段整份算新加（头几行以后的也算），以 1 退出、点出它们',
-      [untracked.status, String(untracked.stderr).includes('scripts/check/b.ts 第 3 行 h().neu 是新加的字段'), String(untracked.stderr).includes('scripts/check/b.ts 第 4 行 h().more 是新加的字段')], [1, true, true])
+    eq('字段断言入口：还没加进 git 的新文件里的字段整份算新加（头几行以后的也算），以 0 退出、点出它们',
+      [untracked.status, String(untracked.stdout).includes('scripts/check/b.ts 第 3 行 h().neu 是新加的字段'), String(untracked.stdout).includes('scripts/check/b.ts 第 4 行 h().more 是新加的字段')], [0, true, true])
     cxRmSync(cxJoin(root, 'scripts/check/b.ts'))
-    // 主干上：新字段直接提交在 main 上，只报数，以 0 退出
+    // 主干上：新字段直接提交在 main 上，打的是和分支上同一种报告，以 0 退出
     g('checkout', '-q', '-f', 'main'); a(''); g('commit', '-qam', 'more')
     const trunk = run(root)
-    eq('字段断言入口：HEAD 就在主干上时有没守着的新字段也只报数，以 0 退出', [trunk.status, String(trunk.stdout).includes('只报数不判定'), String(trunk.stdout).includes('1 个没有变异守着')], [0, true, true])
+    eq('字段断言入口：HEAD 就在主干上时有没守着的新字段也只报数，以 0 退出',
+      [trunk.status, String(trunk.stdout).includes('✗ 字段断言：scripts/check/a.ts 第 4 行 f().fresh 是新加的字段'), String(trunk.stdout).includes('只报数、不挡合并'), String(trunk.stdout).includes('main 的上一版'), String(trunk.stdout).includes('1 个没有变异守着')],
+      [0, true, true, true, true])
   } finally { cxRmSync(root, { recursive: true, force: true }) }
   const check = (JSON.parse(rf('package.json', 'utf8')) as { scripts: Record<string, string> }).scripts
   eq('字段断言检查链：package.json 里 fields 起的是这个入口，check 里紧跟类型检查', [check.fields, check.check.includes('npm run typecheck && npm run fields &&')], ['tsx scripts/check/field-use.ts', true])
@@ -30359,14 +30374,14 @@ await group('h-field-use-entry-git', () => {
     const { run, g, put, a } = fieldUseToy(root)
     a('')
     const literal = run(root, { GIT_LITERAL_PATHSPECS: '1' })
-    eq('字段断言入口：环境里开着按字面读路径，照样认出那个新字段、以 1 退出', [literal.status, String(literal.stderr).includes('第 4 行 f().fresh 是新加的字段')], [1, true])
+    eq('字段断言入口：环境里开着按字面读路径，照样认出那个新字段、以 0 退出', [literal.status, String(literal.stdout).includes('第 4 行 f().fresh 是新加的字段')], [0, true])
     const context = run(root, { GIT_DIFF_OPTS: '-u5' })
     eq('字段断言入口：环境里把 diff 的上下文改成五行，新字段旁边没改的旧字段照样不算新加',
-      [context.status, String(context.stderr).includes('第 4 行 f().fresh 是新加的字段'), String(context.stderr).includes('f().keep')], [1, true, false])
+      [context.status, String(context.stdout).includes('第 4 行 f().fresh 是新加的字段'), String(context.stdout).includes('f().keep')], [0, true, false])
     put('scripts/check/b.ts', 'export function h() {\n  return { neu: 1 }\n}\n')
     const deeper = run(cxJoin(root, 'scripts'))
-    eq('字段断言入口：在子目录里跑也从仓库根问 —— 改过的文件与还没加进 git 的新文件都点得出来，以 1 退出',
-      [deeper.status, String(deeper.stderr).includes('scripts/check/a.ts 第 4 行 f().fresh'), String(deeper.stderr).includes('scripts/check/b.ts 第 2 行 h().neu')], [1, true, true])
+    eq('字段断言入口：在子目录里跑也从仓库根问 —— 改过的文件与还没加进 git 的新文件都点得出来，以 0 退出',
+      [deeper.status, String(deeper.stdout).includes('scripts/check/a.ts 第 4 行 f().fresh'), String(deeper.stdout).includes('scripts/check/b.ts 第 2 行 h().neu')], [0, true, true])
     cxRmSync(cxJoin(root, 'scripts/check/b.ts'))
     const bins: string[] = []
     try {
