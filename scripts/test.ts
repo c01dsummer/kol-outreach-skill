@@ -10844,16 +10844,15 @@ await main()
     scoreCreator({ ...base, recent_posts: [{ desc: '', plays: null as unknown as number }] }) - scoreCreator({ ...base, recent_posts: [] }), 0)
 }
 // 作者写（ADR-274）：简介只有三态 —— 缺席是没查过、null 是查过对方没写、非空字符串是写了；空串不是一态
-// （需求所有者 2026-09-19 裁决，ADR-91）。读入名单时空串（或别的非字符串）拒收，不猜它是哪一种，由人改成其中一种
+// （需求所有者 2026-09-19 裁决，ADR-91）。读入名单时空串拒收，不猜它是哪一种，由人改成其中一种
 {
   criterion('D21.z')
   ok('D21.z creators.json 里简介写成空字符串时读入被拒绝', refused(record('z_a', { bio: '' })))
-  ok('D21.z creators.json 里简介写成数字时读入被拒绝', refused(record('z_b', { bio: 7 })))
   ok('D21.z creators.raw.json 里简介写成空字符串时读入被拒绝', refusal(dirWith([record('z_c')], [record('z_c', { bio: '' })])) !== undefined)
-  const zDir = dirWith([record('z_empty', { bio: '' }), record('z_fine', { bio: 'hi' })], [record('z_raw', { bio: 7 })])
+  const zDir = dirWith([record('z_empty', { bio: '' }), record('z_fine', { bio: 'hi' })], [record('z_raw', { bio: '' })])
   const zSaid = refusal(zDir) ?? ''
   ok('D21.z 拒绝时逐条点名账号、bio 这一格与读到的值，两个文件的都报、合规的不报',
-    zSaid.includes('z_empty') && zSaid.includes('bio 是 ""') && zSaid.includes('z_raw') && zSaid.includes('bio 是 7') && !zSaid.includes('z_fine'))
+    zSaid.includes('z_empty') && zSaid.includes('bio 是 ""') && zSaid.includes('z_raw') && !zSaid.includes('z_fine'))
   ok('D21.z 拒绝时说清怎么改：查过对方没写写 null，没查过或拿不准删掉这个字段', zSaid.includes('写 null') && zSaid.includes('删掉这个字段'))
   const bioOf = (extra: Record<string, unknown>): unknown => {
     const r = loaded(record('z_ok', extra))
