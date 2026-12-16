@@ -49,7 +49,7 @@
 | `scripts/` | 是 | Node 执行的脚本：入口与需求测试 `test.ts` 在顶层，产品逻辑在 `lib/`，数据源在 `providers/`，检查链在 `check/`；逐个模块见下面的锚点表 |
 | `docs/` | 是 | 业务文档与决策记录（`adr/`；拆成主文件加历史文件的记录，过程放在 `adr/历史/` 下的同名文件里，见 ADR-211 主文件只放现行结论那一份）；逐个文件管什么见 `docs/SYNC.md` 的文档地图 |
 | `process/` | 是 | 跨项目通用的流程与纪律 |
-| `.github/` | 是 | CI，以及给评审器的转发（`copilot-instructions.md`） |
+| `.github/` | 是 | CI |
 | `.agents/` | 是 | 只装 `skills/kol-outreach`，一个指向 `skill/` 的软链，给 Codex 发现 Skill 用；不放别的内容 |
 | `.claude/` | 是 | 只装 `skills/kol-outreach`，一个指向 `skill/` 的软链，给 Claude Code 发现 Skill 用；不放别的内容 |
 | `proposals/` | 是 | 跨两层、**尚未采纳**的方案：既含通用方法又含本产品实例，两边都放不下整份时先放这里。不是规则，`AGENTS.md` 不路由到这里；采纳时按层拆开落位（通用的进 `process/`，本产品的进 `docs/`），原文只留转发或删除 |
