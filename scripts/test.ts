@@ -28035,7 +28035,7 @@ suite('U7', '交付信息按能力分开数已测、不可用、没查过')
   const AT = '2026-12-16T00:00:00.000Z'
   const yes = (value: unknown) => ({ status: 'measured' as const, value, source: PUBLIC_SOURCE, observed_at: AT, sample_size: 1, basis: 'fixture' })
   const no = { status: 'unavailable' as const, reason: 'account_unavailable' as const, source: PUBLIC_SOURCE, observed_at: AT }
-  // 名单六行（六人）：
+  // 名单六行（a 与 a_ig 是同一个人在两个平台的两行；按人数算的能力按行数数，即 6）：
   //   a     TikTok，关联 instagram:a_ig；名单上带着验证标记 true，有受众地域
   //   a_ig  Instagram，关联 tiktok:a —— 与上一行是同一个人的两个平台互相关联，两个账号各只算一次
   //   b     Instagram；带着验证标记 false
