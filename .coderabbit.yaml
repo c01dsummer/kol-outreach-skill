@@ -1,6 +1,6 @@
 # CodeRabbit 的评审配置。
 #
-# 评审规矩这份只做转发，不装 —— 和 .github/copilot-instructions.md、CLAUDE.md 同一个形状。
+# 评审规矩这份只做转发，不装 —— 和 CLAUDE.md 同一个形状。
 # 规矩的正本在根目录 REVIEW.md，那里只有指针，真规则在 process/ 与 docs/。
 # 另有一个开关在末尾（auto_review），不是规矩，见那里的注释；
 # 还有一条只管新增决策记录的点名（同类候选），见那里的注释。

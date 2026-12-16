@@ -31,13 +31,14 @@ import { enrichedFlag, renderHtml } from './lib/report.js'
 import { MissingValueError } from './lib/safe-html.js'
 import { verifiedFacts } from './lib/draft-claims.js'
 import { readLessonsSeen } from './lib/lessons.js'
-import { accountKey, attachAssessments, currentEnrichmentView } from './lib/assessment.js'
+import { attachAssessments, currentEnrichmentView } from './lib/assessment.js'
+import { accountKeysFor, capabilityCounts } from './lib/capability-counts.js'
 import { costView } from './lib/budget.js'
 import { sourceDuplicateKeys, sourceDuplicates, sourceNumberToken, stringifyCostJson } from './lib/cost-json.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import { resumeProgressProblems } from './lib/resume-progress.js'
 import { asMemoryStatus } from './lib/types.js'
-import type { Creator, ManualMeasurement, TaskState } from './lib/types.js'
+import type { Creator, TaskState } from './lib/types.js'
 import { EXIT } from './lib/exit-codes.js'
 import { lockMemory, lockTaskDir } from './lib/write-lease.js'
 
@@ -130,21 +131,6 @@ const options = firstUnreadable === undefined ? undefined : { prior_unreadable: 
 // 读得出（options 缺席）时上面已经拿了记忆的锁
 const memoryPass = options !== undefined ? { unavailable: options.prior_unreadable } : memoryLock!
 
-const accountKeysFor = (list: Creator[]): Set<string> => {
-  const keys = new Set<string>()
-  for (const c of list) {
-    keys.add(accountKey(c.platform, c.handle))
-    if (!c.linked_handle) continue
-    const split = c.linked_handle.indexOf(':')
-    const platform = c.linked_handle.slice(0, split)
-    const handle = c.linked_handle.slice(split + 1)
-    if ((platform === 'tiktok' || platform === 'instagram') && handle) {
-      keys.add(accountKey(platform, handle))
-    }
-  }
-  return keys
-}
-
 // D8/U7：直接导出也先在内存重核旧样本；不改 enrichment.json、不发请求。
 const riskPeers = accountKeysFor(creators.filter(c => c.fit === '✅' || c.fit === '⚠️'))
 const enrichment = currentEnrichmentView(storedEnrichment, riskPeers)
@@ -158,7 +144,6 @@ catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.e
 try {
 persistListAndStatus(dir, state, creators, memoryStatus)
 } catch (e) { saveFailed(e) }
-const accountKeys = accountKeysFor(creators)
 
 // ---------- CSV（单表，供脚本与其他工具消费）----------
 const csvPath = join(dir, 'kol.csv')
@@ -183,21 +168,6 @@ const mailboxText = JSON.stringify(mailboxDrafts(creators), null, 2) + '\n'
 try {
 writeFileAtomic(mailboxPath, mailboxText)
 } catch (e) { saveFailed(e) }
-
-// ---------- HTML + meta ----------
-const countMeasurements = <T>(total: number, values: Array<ManualMeasurement<T> | undefined>) => ({
-  total,
-  measured: values.filter(v => v?.status === 'measured').length,
-  unavailable: values.filter(v => v?.status === 'unavailable').length,
-  unqueried: total - values.filter(Boolean).length,
-})
-
-const assessedAccounts = [...accountKeys].map(k => enrichment?.accounts[k])
-// P5.f：外部邮箱验证一家都没接。名单上带着的 email_verified（盘上原样带进来的，true、false 都一样）
-// 不是验证结果，不记 measured —— 记了，人人带着时那句「未做有效性验证」就不印了（ADR-150）。
-// 接邮箱验证那一天，在这里改成数它写下的结果。
-const emailVerified = 0
-const audienceGeo = creators.filter(c => c.audience_geo !== undefined).length
 
 // ---------- 写回记忆 ----------
 // 在 meta 之前 —— 报告要声明写回的结果，就得先拿到结果。
@@ -257,24 +227,8 @@ const meta = {
   // 只在真的没写回时出现。原因有两类（读不出来 / 写不进去），
   // 报告要把原文带给用户，否则他会去修一份根本没坏的 JSON（ADR-20）。
   ...(writeBack.written ? {} : { memory_write_error: writeBack.reason }),
-  capabilities: {
-    email_verification: {
-      total: creators.length, measured: emailVerified, unavailable: 0,
-      unqueried: creators.length - emailVerified,
-    },
-    audience_geo: {
-      total: creators.length, measured: audienceGeo, unavailable: 0,
-      unqueried: creators.length - audienceGeo,
-    },
-    public_post_sample: countMeasurements(
-      accountKeys.size, assessedAccounts.map(a => a?.sample)),
-    audience_quality_risk: countMeasurements(
-      accountKeys.size, assessedAccounts.map(a => a?.metrics?.audience_quality_risk)),
-    creator_activity: countMeasurements(
-      accountKeys.size, assessedAccounts.map(a => a?.metrics?.activity_status)),
-    collaboration_quote: countMeasurements(
-      accountKeys.size, assessedAccounts.map(a => a?.collaboration_quote)),
-  },
+  // U7.d：各能力已测／不可用／没查过分开数，判定在 lib/capability-counts.ts（ADR-273），这里只接线
+  capabilities: capabilityCounts(creators, enrichment?.accounts),
 }
 // P2.c：草稿里的数字与承诺词拿任务里已证实的产品事实对，对不上的在报告里标出，不拦（ADR-199）
 const facts = verifiedFacts(state.brand_calibration)
