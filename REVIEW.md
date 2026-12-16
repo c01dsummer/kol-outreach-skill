@@ -3,8 +3,7 @@
 > **只做转发，不装规则。** 规则在 `process/`（通用）与 `docs/`（业务）——
 > 往这里抄一份就多一份会漂的副本，这个仓库刚清掉 47 处（ADR-82）。
 >
-> 三个评审器各有一份转发都指到这里：`.github/copilot-instructions.md`、
-> `.coderabbit.yaml`、`AGENTS.md` 的路由表。**改规矩只改被指的那几份。**
+> 两处转发都指到这里：CodeRabbit 读 `.coderabbit.yaml`，Claude 读 `AGENTS.md` 的路由表。**改规矩只改被指的那几份。**
 
 | 要评的 | 读 |
 |---|---|

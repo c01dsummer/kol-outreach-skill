@@ -3542,7 +3542,7 @@
       "id": "M-P5-z",
       "req": "P5.f",
       "why": "把名单上带着 email_verified 的人记作邮箱已验证 —— 人人带着时 meta.json 的邮箱验证计数等于总数，报告不再声明邮箱未做有效性验证，而一个地址都没验证过",
-      "file": "scripts/render.ts",
+      "file": "scripts/lib/capability-counts.ts",
       "find": "const emailVerified = 0",
       "replace": "const emailVerified = creators.filter(c => c.email_verified !== undefined).length",
       "by": "selfcheck",
@@ -8365,7 +8365,7 @@
       "id": "M-P1-l",
       "req": "P1",
       "why": "能力统计把「没查过」并进「查了测不出」。**三项之和仍然等于总数** —— 平账那一条照样全绿，而报表上再也分不出「这批人我们没去查」和「查了但测不出来」：前者补一次就有，后者补多少次都没有，运营看到的是同一个数字",
-      "file": "scripts/render.ts",
+      "file": "scripts/lib/capability-counts.ts",
       "find": "  unavailable: values.filter(v => v?.status === 'unavailable').length,\n  unqueried: total - values.filter(Boolean).length,",
       "replace": "  unavailable: values.filter(v => v?.status === 'unavailable').length + (total - values.filter(Boolean).length),\n  unqueried: 0,",
       "by": "selfcheck",
@@ -10082,6 +10082,145 @@
       "by": "selfcheck",
       "kills": [
         "IG 历史样本 CSV 与 HTML 都显示仅视频范围"
+      ]
+    },
+    {
+      "id": "M-U7-d",
+      "req": "U7.d",
+      "why": "按账号算的能力把增强结果里整格缺席（没查过）的账号也数进「不可用」：报表上「这批账号我们没去查」变成「查了测不出来」，运营以为补查也没用",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "  unavailable: values.filter(v => v?.status === 'unavailable').length,",
+      "replace": "  unavailable: values.filter(v => v?.status !== 'measured').length,",
+      "by": "test",
+      "kills": [
+        "U7.d 公开样本按名单上的账号数（主账号加关联账号，同一账号只算一次，名单外的不算）：已测 a、b、e，不可用 a_ig、e_ig，没查过 c、d",
+        "U7.d 受众质量风险：已测 a、e，不可用 b、e_ig，没查过 a_ig、c、d",
+        "U7.d 活跃度：已测 a，不可用 a_ig、e；b、e_ig 有指标却没有活跃度那一格，与 c、d 一起记没查过",
+        "U7.d 合作报价：已测 a、e_ig，不可用 b，没查过 a_ig、c、d、e",
+        "U7.d 没有增强结果时，按账号算的四样整份记没查过（名单两人、关联一个，账号 3 个）"
+      ]
+    },
+    {
+      "id": "M-U7-e",
+      "req": "U7.d",
+      "why": "名单上带着的邮箱验证标记被当成验证结果：一家验证服务都没接，meta.json 却说有人的邮箱已验证（P5.f）",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "const emailVerified = 0",
+      "replace": "const emailVerified = creators.filter(c => c.email_verified === true).length",
+      "by": "test",
+      "kills": [
+        "U7.d 邮箱验证按人数：没接验证服务，名单上带着的验证标记（真假都一样）不算已测，六人都记没查过",
+        "U7.d 没有增强结果时，按人数算的两样照样是两人、都没查过"
+      ]
+    },
+    {
+      "id": "M-U7-f",
+      "req": "U7.d",
+      "why": "关联的另一平台账号不算进按账号统计的总数：跨平台的人只数了一个账号，关联账号查没查过从报表上消失",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "    if (!c.linked_handle) continue",
+      "replace": "    continue",
+      "by": "test",
+      "kills": [
+        "U7.d 公开样本按名单上的账号数（主账号加关联账号，同一账号只算一次，名单外的不算）：已测 a、b、e，不可用 a_ig、e_ig，没查过 c、d",
+        "U7.d 没有增强结果时，按账号算的四样整份记没查过（名单两人、关联一个，账号 3 个）"
+      ]
+    },
+    {
+      "id": "M-U7-g",
+      "req": "U7.d",
+      "why": "关联账号写着认不出的平台（不是 TikTok、Instagram）也被算成一个账号：总数虚多一个，而它永远查不了，凭空多出一个「没查过」",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "(platform === 'tiktok' || platform === 'instagram') && handle",
+      "replace": "handle",
+      "by": "test",
+      "kills": [
+        "U7.d 公开样本按名单上的账号数（主账号加关联账号，同一账号只算一次，名单外的不算）：已测 a、b、e，不可用 a_ig、e_ig，没查过 c、d"
+      ]
+    },
+    {
+      "id": "M-U7-h",
+      "req": "U7.d",
+      "why": "关联账号的账号名是空的也被算成一个账号：总数虚多一个「没查过」",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "(platform === 'tiktok' || platform === 'instagram') && handle",
+      "replace": "(platform === 'tiktok' || platform === 'instagram')",
+      "by": "test",
+      "kills": [
+        "U7.d 公开样本按名单上的账号数（主账号加关联账号，同一账号只算一次，名单外的不算）：已测 a、b、e，不可用 a_ig、e_ig，没查过 c、d"
+      ]
+    },
+    {
+      "id": "M-U7-i",
+      "req": "U7.d",
+      "why": "增强结果里有、名单上没有的账号也被数进去：已测的数虚高，没查过的数被抵掉，名单为空时也数出已测的账号",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "const assessedAccounts = [...accountKeys].map(k => accounts?.[k])",
+      "replace": "const assessedAccounts = [...new Set([...accountKeys, ...Object.keys(accounts ?? {})])].map(k => accounts?.[k])",
+      "by": "test",
+      "kills": [
+        "U7.d 公开样本按名单上的账号数（主账号加关联账号，同一账号只算一次，名单外的不算）：已测 a、b、e，不可用 a_ig、e_ig，没查过 c、d",
+        "U7.d 名单为空时六样的总数与三桶都是 0，增强结果里的账号一个不算"
+      ]
+    },
+    {
+      "id": "M-U7-j",
+      "req": "U7.d",
+      "why": "有受众地域数据的人不记已测：人人都显示没查过，已经补到的地域数据在报表上看不见",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "const audienceGeo = creators.filter(c => c.audience_geo !== undefined).length",
+      "replace": "const audienceGeo = 0",
+      "by": "test",
+      "kills": [
+        "U7.d 受众地域按人数：有地域数据的 a 记已测，其余五人记没查过"
+      ]
+    },
+    {
+      "id": "M-U7-k",
+      "req": "U7.d",
+      "why": "公开样本按人数而不是按账号数统计：跨平台的人只占一格，关联账号的样本查没查过对不上总数",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "      accountKeys.size, assessedAccounts.map(a => a?.sample)),",
+      "replace": "      creators.length, assessedAccounts.map(a => a?.sample)),",
+      "by": "test",
+      "kills": [
+        "U7.d 公开样本按名单上的账号数（主账号加关联账号，同一账号只算一次，名单外的不算）：已测 a、b、e，不可用 a_ig、e_ig，没查过 c、d"
+      ]
+    },
+    {
+      "id": "M-U7-l",
+      "req": "U7.d",
+      "why": "受众质量风险数的其实是公开样本查没查过：样本拿到了、风险算不出来的账号被报成风险已测",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "assessedAccounts.map(a => a?.metrics?.audience_quality_risk)",
+      "replace": "assessedAccounts.map(a => a?.sample)",
+      "by": "test",
+      "kills": [
+        "U7.d 受众质量风险：已测 a、e，不可用 b、e_ig，没查过 a_ig、c、d"
+      ]
+    },
+    {
+      "id": "M-U7-m",
+      "req": "U7.d",
+      "why": "合作报价数的其实是活跃度：没要到报价的账号被报成报价已测，要到报价的反而报成没查过",
+      "file": "scripts/lib/capability-counts.ts",
+      "find": "assessedAccounts.map(a => a?.collaboration_quote)",
+      "replace": "assessedAccounts.map(a => a?.metrics?.activity_status)",
+      "by": "test",
+      "kills": [
+        "U7.d 合作报价：已测 a、e_ig，不可用 b，没查过 a_ig、c、d、e"
+      ]
+    },
+    {
+      "id": "M-U7-n",
+      "req": "U7.d",
+      "why": "只有公开指标、没有受众地域的名单，兼容字段 enriched 被置为 true：旧的读法据此以为邮箱与受众增强都做过了",
+      "file": "scripts/lib/report.ts",
+      "find": "  creators.some(c => c.audience_geo !== undefined)",
+      "replace": "  creators.some(c => c.audience_geo !== undefined || c.account_assessment?.sample?.status === 'measured')",
+      "by": "test",
+      "kills": [
+        "U7.d 人人带着已测的公开指标、没有受众地域时，兼容字段 enriched 仍为 false"
       ]
     },
     {
