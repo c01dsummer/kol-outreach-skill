@@ -119,6 +119,11 @@ import {
   type ChainCommit, DOCS_BLOCK, type ReviewComment, type Round, type Spot, WAIVER_TABLE_HEAD, WHOLE_FILE, type Waiver as SpotWaiver,
   chainFrom, changedRecords, freshWaivers, codeSpots, docSpots, hitsOf, positionIn, roundsOf, sameSpot, spotText, spotsOf, waiversOf,
 } from './check/same-spot-rule.js'
+import {
+  CHAIN_JOB, CHAIN_STEP_PREFIX, CHECKS as VERDICT_CHECKS, COMMENT_HEAD as VERDICT_HEAD, type JobRecord, MAX_LINES as VERDICT_MAX_LINES,
+  SAME_SPOT_BLOCK, SAME_SPOT_STEP, bannerOf, cell as verdictCell, chainSteps, chainVerdict, excerpt as verdictExcerpt, keysIn, rowKey,
+  rowOf, sameSpotVerdict, stepSection, stripStamp,
+} from './check/check-verdicts-rule.js'
 import { endsOpen, quotedMask } from './check/quoted.js'
 import { compileCacheDir, tsxCommand } from './check/tsx-cmd.js'
 import {
@@ -465,6 +470,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-cpu-time-entry', needs: [] },
   { id: 'h-jargon-entry', needs: [] },
   { id: 'h-same-spot', needs: [] },
+  { id: 'h-check-verdicts', needs: [] },
   { id: 'h-never-red', needs: [] },
   { id: 'h-catalog-read', needs: [] },
   { id: 'h-catalog-door', needs: [] },
@@ -31883,6 +31889,89 @@ await group('h-same-spot', () => {
     ['pull-requests: read', 'contents: read', 'pull_request_review:', 'synchronize', 'npm run same-spot', 'cancel-in-progress: true'].filter(x => !wf.includes(x)), [])
   eq('同一处：工作流不给写权限', /:\s*write/.test(wf), false)
   eq('同一处：工作流不用单条行内意见那个事件，并发按事件分组', [wf.includes('pull_request_review_comment:'), wf.includes('-${{ github.event_name }}')], [false, true])
+})
+
+await group('h-check-verdicts', () => {
+  harness('每一跑 CI 结束后把三道检查的结论留进 PR 的留档评论：认 job 与步骤、读日志、写表格行（ADR-276）')
+  const PKG = 'kol-outreach-skill'
+  const STEPS = ['anchors', 'spec', 'adr', 'iou-gate', 'test', 'selfcheck', 'audit']
+  const header = `${CHAIN_STEP_PREFIX}${STEPS.map(x => (x === 'test' ? 'npm test' : `npm run ${x}`)).join(' && ')}'`
+  const stamp = (l: string) => `2026-12-16T14:10:51.3354070Z ${l}`
+  // 照真日志的样子拼一段：前一步、检查链那一步（到 upTo 为止的各步横幅与输出）、后一步
+  const chainLog = (upTo: string, extra: Record<string, string[]> = {}) => {
+    const out = ['##[group]Run npm ci --prefer-offline --no-audit', 'added 300 packages', `##[group]${header}`, '##[endgroup]']
+    for (const st of STEPS.slice(0, STEPS.indexOf(upTo) + 1)) out.push('', `> ${PKG}@0.1.0 ${st}`, `> tsx scripts/check/${st}.ts`, '', ...(extra[st] ?? [`✓ ${st} 过了`]))
+    out.push('##[notice]CPU 时间：检查链：CPU 1 秒', '##[group]Run npm run -s debt-touch', '✗ 这一行在后一步，不算')
+    return out.map(stamp).map(stripStamp)
+  }
+  const jobs = (conclusion: string | null, stepName = `${header}`.slice(0, 120), jobName = '检查链（变异以外各步）'): JobRecord[] => [
+    { id: 1, name: '取主干上一跑的变异实测', status: 'completed', conclusion: 'success', completed_at: null, steps: [{ name: 'Set up job', conclusion: 'success' }] },
+    { id: 2, name: jobName, status: 'completed', conclusion: conclusion === 'success' ? 'success' : 'failure', completed_at: '2026-12-16T14:21:46Z',
+      steps: [{ name: 'Set up job', conclusion: 'success' }, { name: stepName, conclusion }, { name: '欠条点名提醒（只提醒）', conclusion: 'success' }] },
+  ]
+  const v = (step: 'adr' | 'audit', j: JobRecord[], log: string[] | undefined) => {
+    const got = chainVerdict(step === 'adr' ? VERDICT_CHECKS.adr : VERDICT_CHECKS.audit, step, j, log, PKG)
+    return [got.verdict, got.why, got.lines]
+  }
+
+  eq('留档：去掉行首时间戳与 BOM，没有时间戳的行原样', [stripStamp('﻿2026-12-16T14:10:51.3354070Z > a'), stripStamp('2026-12-16T14:10:51Z x'), stripStamp('没有时间戳')], ['> a', 'x', '没有时间戳'])
+  eq('留档：检查链那一行拆出各步，npm test 记成 test', chainSteps(header), STEPS)
+  eq('留档：检查链那一行不是 npm 命令用 && 连起来的就不认', [chainSteps(`${CHAIN_STEP_PREFIX}npm run a; npm run b'`), chainSteps(`${CHAIN_STEP_PREFIX}npm run a && echo b'`), chainSteps(`${CHAIN_STEP_PREFIX}npm run a`)], [undefined, undefined, undefined])
+  eq('留档：横幅只认这个包自己的', [bannerOf(`> ${PKG}@0.1.0 adr`, PKG), bannerOf('> toy@1.0.0 adr', PKG), bannerOf(`> ${PKG}@0.1.0 adr extra`, PKG)], ['adr', undefined, undefined])
+  eq('留档：一步的日志段从它的 Run 行到下一个 Run 行或收尾那一段；找不到或不止一处都不认',
+    [stepSection(['##[group]Run a', 'x', '##[group]Run b', 'y'], 'Run a')?.body, stepSection(['##[group]Run a', 'x', 'Post job cleanup.', '[command]/usr/bin/git version'], 'Run a')?.body,
+      stepSection(['##[group]Run b'], 'Run a'), stepSection(['##[group]Run a', '##[group]Run a'], 'Run a')], [['x'], ['x'], undefined, undefined])
+
+  eq('留档：检查链跑完全绿，两道都没红', [v('adr', jobs('success'), chainLog('audit')), v('audit', jobs('success'), chainLog('audit'))], [['没红', '', []], ['没红', '', []]])
+  eq('留档：检查链红在 adr —— adr 红、抄它自己的 ✗ 行（后一步的不抄）；audit 没跑到',
+    [v('adr', jobs('failure'), chainLog('adr', { adr: ['✗ 历史文件配不上：ADR-1.md', '还有一行', '  ✗ 第二处'] })), v('audit', jobs('failure'), chainLog('adr'))],
+    [['红', '', ['✗ 历史文件配不上：ADR-1.md', '✗ 第二处']], ['没跑到', '检查链停在 adr', []]])
+  eq('留档：红了却没有 ✗ 行，抄最后几行', v('adr', jobs('failure'), chainLog('adr', { adr: ['TypeError: boom', '    at x'] }))[2], ['TypeError: boom', 'at x'])
+  eq('留档：检查链红在 test —— adr 没红（后面还有横幅），audit 没跑到', [v('adr', jobs('failure'), chainLog('test'))[0], v('audit', jobs('failure'), chainLog('test'))], ['没红', ['没跑到', '检查链停在 test', []]])
+  eq('留档：检查链红在最后一步 audit —— audit 红', v('audit', jobs('failure'), chainLog('audit', { audit: ['  ✗ 短名字重了'] })), ['红', '', ['✗ 短名字重了']])
+  eq('留档：跑到 adr 时被取消是无从确认，到 test 时被取消 adr 照样没红', [v('adr', jobs('cancelled'), chainLog('adr'))[0], v('adr', jobs('cancelled'), chainLog('test'))[0], v('audit', jobs('cancelled'), chainLog('test'))[0]], ['无从确认', '没红', '没跑到'])
+  eq('留档：那一步成功日志却没跑到这一步，是自相矛盾，无从确认', v('audit', jobs('success'), chainLog('test'))[0], '无从确认')
+  eq('留档：取不到日志是无从确认，不当成没红', v('adr', jobs('success'), undefined), ['无从确认', '取不到这个 job 的日志', []])
+  const dup = chainLog('audit'); dup.splice(dup.indexOf(`> ${PKG}@0.1.0 iou-gate`), 0, `> ${PKG}@0.1.0 adr`)
+  const skip = chainLog('audit').filter(l => l !== `> ${PKG}@0.1.0 spec`)
+  eq('留档：横幅多了一个或少了中间一步，都无从确认', [v('adr', jobs('success'), dup)[0], v('adr', jobs('success'), skip)[0]], ['无从确认', '无从确认'])
+  const foreign = chainLog('audit'); foreign.splice(foreign.indexOf(`> ${PKG}@0.1.0 selfcheck`) + 1, 0, '> toy@1.0.0 adr')
+  eq('留档：别的包起的 npm 横幅不打乱', v('audit', jobs('success'), foreign)[0], '没红')
+  eq('留档：这一跑一个 job 都没起是没跑到；那一步被跳过也是没跑到', [v('adr', [], undefined), v('adr', jobs('skipped'), undefined)[0]], [['没跑到', '这一跑一个 job 都没起', []], '没跑到'])
+  eq('留档：认不出检查链那个 job 或那一步（改过名字），无从确认，不当成没跑', [v('adr', jobs('success', 'Run npm run anchors && npm run adr'), chainLog('audit'))[0], v('adr', jobs('success', undefined, 'check'), chainLog('audit'))[0]], ['无从确认', '无从确认'])
+  const noAdr = chainLog('audit').map(l => (l.startsWith('##[group]Run bash') ? l.replace('npm run adr && ', '') : l)).filter(l => l !== `> ${PKG}@0.1.0 adr`)
+  eq('留档：这一跑的检查链里没有这一步，没跑到', v('adr', jobs('success'), noAdr)[0], '没跑到')
+
+  const ssJobs = (conclusion: string | null): JobRecord[] => [{ id: 9, name: VERDICT_CHECKS.sameSpot, status: 'completed', conclusion: 'failure', completed_at: null,
+    steps: [{ name: 'Run npm ci --prefer-offline --no-audit', conclusion: 'success' }, { name: SAME_SPOT_STEP, conclusion }] }]
+  const ssLog = (...body: string[]) => ['##[group]Run npm ci', `##[group]${SAME_SPOT_STEP}`, ...body, '##[group]Run actions/checkout@v4']
+  const ss = (c: string | null, log?: string[]) => { const got = sameSpotVerdict(ssJobs(c), log); return [got.verdict, got.lines] }
+  eq('留档：同一处那一步成功就是没红，不读日志', ss('success'), ['没红', []])
+  eq('留档：同一处有「✗ 拦」那一行才是红，抄下来',
+    ss('failure', ssLog('同一处连着两轮（ADR-225）：PR #1', `${SAME_SPOT_BLOCK}a.ts#f：版本 1 那一轮与版本 2 那一轮`, '· 只列出  b.md#x')), ['红', ['✗ 拦  a.ts#f：版本 1 那一轮与版本 2 那一轮']])
+  eq('留档：同一处只有别的 ✗（缺环境变量、取不到评审意见）是入口出错，无从确认', ss('failure', ssLog('✗ 同一处连着两轮：缺环境变量 SAME_SPOT_PR')), ['无从确认', ['✗ 同一处连着两轮：缺环境变量 SAME_SPOT_PR']])
+  eq('留档：同一处那一步被跳过是没跑到，被取消是无从确认', [ss('skipped')[0], ss('cancelled', ssLog('同一处连着两轮（ADR-225）'))[0]], ['没跑到', '无从确认'])
+
+  eq('留档：抄的行最多几行、每行截短', [verdictExcerpt(Array.from({ length: 20 }, (_u, i) => `✗ ${i}`)).length, verdictExcerpt([`✗ ${'长'.repeat(400)}`])[0].length], [VERDICT_MAX_LINES, 301])
+  eq('留档：单元格里换行、竖线、尖括号、Markdown 记号都原样显示', verdictCell('a|b\n<c>&*_`[d]\\'), 'a\\|b &lt;c&gt;&amp;\\*\\_\\`\\[d\\]\\\\')
+  const run = { id: 49816069378, attempt: 2, url: 'https://github.com/o/r/actions/runs/49816069378/attempts/2', event: 'pull_request', headSha: 'eac77de0123', completedAt: '2026-12-16T14:30:00Z' }
+  const row = rowOf(run, { check: VERDICT_CHECKS.adr, verdict: '红', why: '', lines: ['✗ 配不上 | x'] }, '2026-12-16T14:21:46Z')
+  eq('留档：一行写出运行、检查、结论、完成时间、头提交、触发与抄的行',
+    row, '| [49816069378 第 2 次](https://github.com/o/r/actions/runs/49816069378/attempts/2) | npm run adr | 红 | 2026-12-16 14:21 | eac77de | 推送 | ✗ 配不上 \\| x |')
+  eq('留档：写出的行读得回键；表头与别的行不算',
+    [...keysIn([...VERDICT_HEAD, row, rowOf(run, { check: VERDICT_CHECKS.sameSpot, verdict: '没红', why: '', lines: [] }, null)].join('\n'))],
+    [rowKey(49816069378, 2, 'npm run adr'), rowKey(49816069378, 2, '同一处连着两轮')])
+
+  // 判定里写死的几样名字要与工作流、入口里真实的那几处一字不差：改了那边、这边没跟上就红在这里，而不是留档悄悄全变成「无从确认」
+  const check = rf('.github/workflows/check.yml', 'utf8'), same = rf('.github/workflows/same-spot.yml', 'utf8')
+  eq('留档：检查链那一行、那个 job 的名字、同一处那一步与「✗ 拦」那一句，都与工作流和入口里的一致',
+    [check.includes(`- run: ${CHAIN_STEP_PREFIX.slice('Run '.length)}`), check.includes(`    name: ${CHAIN_JOB}`), same.includes(`- run: ${SAME_SPOT_STEP.slice('Run '.length)}\n`),
+      same.includes(`name: ${VERDICT_CHECKS.sameSpot}`), rf('scripts/check/same-spot.ts', 'utf8').includes(`'${SAME_SPOT_BLOCK.trimEnd()}' : '· 只列出'}  \${spotText`)], [true, true, true, true, true])
+  const wf = rf('.github/workflows/check-verdicts.yml', 'utf8')
+  eq('留档：工作流在 check 与 same-spot 跑完后触发，只给写 PR 评论的权限，检出主干、不碰 PR 的代码',
+    [wf.includes('workflow_run:'), wf.includes('workflows: [check, same-spot]'), wf.includes('pull-requests: write'), /contents:\s*write|actions:\s*write/.test(wf),
+      /head_sha|head_branch\s*}}\s*$|ref:\s/m.test(wf.split('steps:')[1] ?? ''), wf.includes('npm run -s check-verdicts'), wf.includes('cancel-in-progress: false')],
+    [true, true, true, false, false, true, true])
 })
 
 await group('h-never-red', () => {

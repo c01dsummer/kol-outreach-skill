@@ -3113,6 +3113,106 @@
       "kills": ["同一处：分叉点上已有的解除行不算这条 PR 的，补了一行「已还」也不算"]
     },
     {
+      "id": "M-H276-a",
+      "req": "harness",
+      "why": "检查链里这一步后面还有横幅也不算没红 —— 跑过、退出码是 0 的配对检查被记成红，ADR-211 那两条半年永远数不满",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (idx < banners.length - 1) return { check, verdict: '没红', why: '', lines: [] }",
+      "replace": "  if (idx < banners.length - 1) return { check, verdict: '红', why: '', lines: [] }",
+      "by": "test",
+      "kills": ["留档：检查链红在 test —— adr 没红（后面还有横幅），audit 没跑到"]
+    },
+    {
+      "id": "M-H276-b",
+      "req": "harness",
+      "why": "同一处那一步失败就记成红，不看有没有「✗ 拦」—— 缺环境变量那种入口出错也算拦过，ADR-225 那条的名单多出假的",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (section.body.some(l => l.startsWith(SAME_SPOT_BLOCK))) return",
+      "replace": "    if (section.body.length >= 0) return",
+      "by": "test",
+      "kills": ["留档：同一处只有别的 ✗（缺环境变量、取不到评审意见）是入口出错，无从确认"]
+    },
+    {
+      "id": "M-H276-c",
+      "req": "harness",
+      "why": "横幅与检查链对不上时照样往下认 —— 日志里多出一个横幅（嵌套的 npm、改了顺序）时把没跑完的一步记成没红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (banners.length > steps.length || banners.some((b, i) => b.name !== steps[i])) {",
+      "replace": "  if (banners.length > steps.length) {",
+      "by": "test",
+      "kills": ["留档：横幅多了一个或少了中间一步，都无从确认"]
+    },
+    {
+      "id": "M-H276-d",
+      "req": "harness",
+      "why": "认不出检查链那个 job 或那一步时记成没跑到 —— 工作流改了名字以后，留档悄悄全成了「没跑到」，数的时候当成没红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (hits.length !== 1) return unknown(check, hits.length === 0 ? `认不出${what}那个 job` : `像${what}的 job 不止一个`)",
+      "replace": "  if (hits.length !== 1) return { check, verdict: '没跑到', why: '', lines: [] }",
+      "by": "test",
+      "kills": ["留档：认不出检查链那个 job 或那一步（改过名字），无从确认，不当成没跑"]
+    },
+    {
+      "id": "M-H276-e",
+      "req": "harness",
+      "why": "日志里同名的步骤不止一处时取第一处 —— 不知道读的是哪一段",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (starts.length !== 1) return undefined",
+      "replace": "  if (starts.length === 0) return undefined",
+      "by": "test",
+      "kills": ["留档：一步的日志段从它的 Run 行到下一个 Run 行或收尾那一段；找不到或不止一处都不认"]
+    },
+    {
+      "id": "M-H276-f",
+      "req": "harness",
+      "why": "单元格里的竖线不转义 —— 日志原文里一个 | 就把表格撑出一栏，那一行读回来键也错位",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": ".replace(/[\\\\`*_[\\]|]/g, c => `\\\\${c}`)",
+      "replace": ".replace(/[\\\\`*_[\\]]/g, c => `\\\\${c}`)",
+      "by": "test",
+      "kills": ["留档：单元格里换行、竖线、尖括号、Markdown 记号都原样显示"]
+    },
+    {
+      "id": "M-H276-g",
+      "req": "harness",
+      "why": "检查链那一步成功、日志却没跑到这一步时记成没跑到 —— 自相矛盾的记录被当成确切的",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (conclusion === 'success') return unknown(check, '检查链那一步是成功的，日志里却没跑到这一步')\n",
+      "replace": "",
+      "by": "test",
+      "kills": ["留档：那一步成功日志却没跑到这一步，是自相矛盾，无从确认"]
+    },
+    {
+      "id": "M-H276-h",
+      "req": "harness",
+      "why": "取不到日志时照样往下认 —— 日志过期或接口出错时的那一跑被记成别的结论",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (log === undefined) return unknown(check, '取不到这个 job 的日志')\n  const section = stepSection(log, CHAIN_STEP_PREFIX)",
+      "replace": "  const section = stepSection(log ?? [], CHAIN_STEP_PREFIX)",
+      "by": "test",
+      "kills": ["留档：取不到日志是无从确认，不当成没红"]
+    },
+    {
+      "id": "M-H276-i",
+      "req": "harness",
+      "why": "别的包起的 npm 横幅也算进检查链 —— 玩具仓库里起的 npm 让每一跑都记成无从确认",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  return m !== null && m[1] === pkg ? m[2] : undefined",
+      "replace": "  return m !== null ? m[2] : undefined",
+      "by": "test",
+      "kills": ["留档：横幅只认这个包自己的", "留档：别的包起的 npm 横幅不打乱"]
+    },
+    {
+      "id": "M-H276-j",
+      "req": "harness",
+      "why": "被取消时把收尾那一段（git 清理、孤儿进程）当成这一步的输出 —— 抄进留档的不是检查自己打的行",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": " && lines[to] !== 'Post job cleanup.') to++",
+      "replace": ") to++",
+      "by": "test",
+      "kills": ["留档：一步的日志段从它的 Run 行到下一个 Run 行或收尾那一段；找不到或不止一处都不认"]
+    },
+    {
       "id": "M-D8-c",
       "req": "D8",
       "why": "旧缓存的样本记录不再收进窗口 —— 交付物上声称记着 16 条，而指标是按窗口内的 11 条算的，同一行数据自己打自己",

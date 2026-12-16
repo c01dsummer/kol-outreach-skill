@@ -32,6 +32,7 @@
     "due-list": "tsx scripts/check/revisit-due.ts --list",
     "conditions": "tsx scripts/check/conditions.ts",
     "same-spot": "tsx scripts/check/same-spot.ts",
+    "check-verdicts": "tsx scripts/check/check-verdicts.ts",
     "debt-touch": "tsx scripts/check/debt-touch.ts",
     "iou-gate": "tsx scripts/check/iou-gate.ts",
     "fast-lane": "tsx scripts/check/fast-lane.ts",
