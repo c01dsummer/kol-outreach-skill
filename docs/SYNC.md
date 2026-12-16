@@ -56,7 +56,7 @@
 | **改白话目录的表头、四格的含义，或它的核法** | `docs/ARCHITECTURE.md` 的 `adr-plain-index.ts` 一行 · `docs/adr/白话目录.md` 开头的说明 · `docs/adr/README.md` 开头那句 · ADR-236 |
 | **改同一处连着两轮那道闸门：怎么分轮、怎么换算地方、Markdown 拦不拦、解除表的写法、工作流的触发与权限** | `docs/ARCHITECTURE.md` 的 `same-spot-rule.ts`、`same-spot.ts` 两行 · ADR-225（怎么判、拦不住的、什么时候撤）· `process/6-INTEGRATE.md` 第三层「同一处连着两轮」那一行 · `docs/GLOSSARY.md`「解除表」 | 部分：`h-same-spot`（分轮、换算地方、比较、解除、#471 回放、工作流只读）守行为；分支保护要不要必过不在仓库里 |
 | **改两层的判别规则** | `process/README.md`「为什么要分两层」（原则）· `process/AGENTS.md.tpl` · `AGENTS.md` · 本表「一条判别规则」· `REVIEW.md` 那句指针 | ✗ 靠执行（替代「读」的，不建检查；判据见 `process/README.md` 第二层） |
-| **重命名／删掉 `process/` 或 `docs/` 下被 `REVIEW.md` 指到的那几份** | `REVIEW.md` 的指针（两处转发一般不用动，它们只指 `REVIEW.md`；例外见下一行） | ✗ 靠执行 |
+| **重命名／删掉被 `REVIEW.md` 链接指到的文件、决策记录，或改了被它链接的小节标题** | `REVIEW.md` 的链接（两处转发一般不用动，它们只指 `REVIEW.md`；例外见下一行）· 改了这道检查时：`docs/ARCHITECTURE.md` 的 `review-links.ts` 一行 · ADR-271 | 部分：`npm run adr` 用现成的链接检查核链接指不指得到（ADR-271），`h-review-links` 守接法；没写成链接的点名、指得对不对靠评审读 |
 | **改名、挪走或删掉 `docs/adr/README.md`「同类」一节（文件本身不动也算）** | 所有按名字指到这一节的地方，不靠记，现找：`git grep -n '「同类」' -- '*.md' '*.yaml' ':!docs/adr/ADR-*' ':!docs/adr/历史/'`（不带管道，表格里也能原样复制；没拆过的决策记录与历史文件只追加，旧文字不改，所以排除）；拆过的记录主文件可以重写，`docs/adr/历史/` 下有同名文件的那几份主文件另用 `git grep -n '「同类」' -- docs/adr/<那份主文件>` 看。其中 `.coderabbit.yaml` 里只管 `docs/adr/ADR-*.md` 的那一条点名的就是这一节的名字，漏改了评审器就照着一个不存在的节提 | ✗ 靠执行 |
 | **改 `process/` 里任何一份** | 各工具的入口文件（`AGENTS.md`、`CLAUDE.md`）与 `process/AGENTS.md.tpl` 里指向 `process/` 章节的路由 · 改的是一条纪律（加、改、删）时另要的两样，见 `process/2-CHANGE.md`「文档同步规则」那张表的「改本目录里的任何一份」 | ✗ 靠执行 |
 | **改流程阶段** | `skill/SKILL.md` · `docs/business-requirements.md` · 对应 reference | ✗ 靠执行 |

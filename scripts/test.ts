@@ -457,6 +457,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-child-process-stand-in-spies', needs: [] },
   { id: 'h-adr-fact-table', needs: [] },
   { id: 'h-adr-header', needs: [] },
+  { id: 'h-review-links', needs: [] },
   { id: 'h-adr-plain-index', needs: [] },
   { id: 'h-jargon', needs: [] },
   { id: 'h-main-costs-entry', needs: [] },
@@ -30205,6 +30206,8 @@ await group('h-adr-sync-entry', () => {
     toy.write('docs/adr/ADR-01-甲.md', '# ADR-01 甲\n现行\n')
     toy.write('docs/adr/历史/ADR-01-甲.md', '# ADR-01 甲\n过程\n')
     toy.write(`docs/adr/${PLAIN_INDEX_FILE}`, [PLAIN_INDEX_HEAD, '|---|---|---|---|', '| ADR-01 | 甲 | 无 | 无 |', ''].join('\n'))
+    const review = '见 [索引](docs/adr/README.md#索引)\n'
+    toy.write('REVIEW.md', review)
     const reg = more('reg'), empty = join(reg, 'empty.json'), missing = join(reg, 'missing.json')
     writeFileSync(empty, '[]')
     writeFileSync(missing, JSON.stringify([{ binds: 'ADR-01 第 9 行', kind: '欠条', name: '不在', pin: '0000000000000000',
@@ -30214,9 +30217,13 @@ await group('h-adr-sync-entry', () => {
     const written = run('--write', '--conditions', empty)
     toy.git('add', '-A'); toy.git('commit', '-q', '-m', 'main')
     const faulty = run('--conditions', missing)
+    toy.write('REVIEW.md', review + '另见 [不在](nope.md)\n')
+    const pointer = run('--conditions', empty)
+    toy.write('REVIEW.md', review)
     eq('决策记录同步的入口：回写成功、打出回写了，以 0 退出；换的登记表绑了台账里没有的记法、量的文件不在，报到标准错误、以 1 退出',
       [written.status, written.stdout.includes('✓ 决策记录：索引与历史文件指纹已回写'), written.stderr.startsWith(`用的是换过的登记表 ${empty}`),
         faulty.status, faulty.stderr.includes('条件探针「不在」（绑 ADR-01 第 9 行）：台账里没有这个记法'), faulty.stderr.includes('：文件 nope.txt 不在')], [0, true, true, 1, true, true])
+    eq('决策记录同步的入口：只有 REVIEW.md 的链接指不到，报到标准错误、以 1 退出（ADR-271）', [pointer.status, pointer.stderr.includes('REVIEW.md 第 2 行的链接指不到：Cannot find file `nope.md`')], [1, true])
     const unreadable = run('--conditions', join(reg, '不在.json'))
     eq('决策记录同步的入口：换的登记表读不出，以 2 退出、什么都不比', [unreadable.status, unreadable.stdout, unreadable.stderr.includes('读不出或不是 JSON')], [2, '', true])
     // 分支上删了主干钉过的历史文件、也删了本树的指纹表：本树什么都比不出来、自己是过的，只有拿主干上那份比才红
@@ -31444,6 +31451,37 @@ await group('h-adr-header', () => {
     writeFileSync(join(root, 'docs', 'adr', PLAIN_INDEX_FILE), `${PLAIN_INDEX_HEAD}\n|---|---|---|---|\n| ADR-300 | 甲 | 无 | 无 |\n`)
     const r = adrSync(root, false)
     eq('记录开头：npm run adr 里查得到，缺了就红', [r.ok, r.err.some(e => e.includes('缺「理由」那一栏')), r.err.length], [false, true, 3])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+await group('h-review-links', async () => {
+  harness('评审须知里的链接都指得到：文件不在、标题锚点找不到都红，交给现成的链接检查（ADR-271）')
+  // 用到时才装：链接检查带进来的是开发时才用的依赖，需求测试一启动就装进来会拖慢每一次起测试（另有一组测试守着「需求测试启动时不装开发时才用的依赖」）
+  const { reviewLinkFaults } = await import('./check/review-links.js')
+  const { remark } = await import('remark')
+  const { default: remarkValidateLinks } = await import('remark-validate-links')
+  const root = mkdtempSync(join(tmpdir(), 'kol-review-links-'))
+  try {
+    mkdirSync(join(root, 'docs'), { recursive: true })
+    writeFileSync(join(root, 'docs', 'a.md'), '# 甲\n\n## 节一\n\n见 [坏的](nope.md)\n')
+    writeFileSync(join(root, 'docs', '中.md'), '# 中\n')
+    writeFileSync(join(root, 'docs', 'x.yaml'), 'a: 1\n')
+    const review = async (...lines: string[]) => { writeFileSync(join(root, 'REVIEW.md'), lines.join('\n') + '\n'); return reviewLinkFaults(root) }
+    const one = async (piece: string, ...lines: string[]) => { const r = await review(...lines); return [r.length, r[0]?.includes(piece)] }
+    eq('评审须知链接：文件、标题、目录、网址、本页标题都指得到时不报',
+      await review('# 须知', '', '[甲](docs/a.md) [节](docs/a.md#节一) [目录](docs/) [网](https://example.com/x.md) [本页](#须知)'), [])
+    eq('评审须知链接：文件不在报红', await one('Cannot find file', '[甲](docs/b.md)'), [1, true])
+    eq('评审须知链接：别的文件里的标题锚点找不到报红', await one('Cannot find heading', '[甲](docs/a.md#没有)'), [1, true])
+    eq('评审须知链接：本页标题锚点找不到报红', await one('Cannot find heading', '# 须知', '', '[甲](#没有)'), [1, true])
+    eq('评审须知链接：引用式链接的定义指的标题找不到也报红', await one('Cannot find heading', '[甲][r]', '', '[r]: docs/a.md#没有'), [1, true])
+    eq('评审须知链接：百分号编码的文件名照样认得、核得到标题', await one('Cannot find heading', '[甲](docs/%E4%B8%AD.md#没有)'), [1, true])
+    eq('评审须知链接：被指文件里自己的坏链接不算须知的问题', await review('[甲](docs/a.md#节一)'), [])
+    // 钉住为什么要经引擎跑：单拿 remark 处理一份，插件不去读被指的文件，标题找不到也不报
+    const lone = await remark().use(remarkValidateLinks, { repository: false }).process({ path: join(root, 'REVIEW.md'), cwd: root, value: '[甲](docs/a.md#没有)\n' })
+    eq('评审须知链接：不经引擎、单处理一份时，被指文件里的标题核不到（所以要经引擎）', lone.messages.length, 0)
+    rmSync(join(root, 'REVIEW.md'))
+    const none = await reviewLinkFaults(root)
+    eq('评审须知链接：REVIEW.md 读不到报红', [none.length, none[0]?.includes('读不到')], [1, true])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
