@@ -49,7 +49,7 @@
 | `scripts/` | 是 | Node 执行的脚本：入口与需求测试 `test.ts` 在顶层，产品逻辑在 `lib/`，数据源在 `providers/`，检查链在 `check/`；逐个模块见下面的锚点表 |
 | `docs/` | 是 | 业务文档与决策记录（`adr/`；拆成主文件加历史文件的记录，过程放在 `adr/历史/` 下的同名文件里，见 ADR-211 主文件只放现行结论那一份）；逐个文件管什么见 `docs/SYNC.md` 的文档地图 |
 | `process/` | 是 | 跨项目通用的流程与纪律 |
-| `.github/` | 是 | CI，以及给评审器的转发（`copilot-instructions.md`） |
+| `.github/` | 是 | CI |
 | `.agents/` | 是 | 只装 `skills/kol-outreach`，一个指向 `skill/` 的软链，给 Codex 发现 Skill 用；不放别的内容 |
 | `.claude/` | 是 | 只装 `skills/kol-outreach`，一个指向 `skill/` 的软链，给 Claude Code 发现 Skill 用；不放别的内容 |
 | `proposals/` | 是 | 跨两层、**尚未采纳**的方案：既含通用方法又含本产品实例，两边都放不下整份时先放这里。不是规则，`AGENTS.md` 不路由到这里；采纳时按层拆开落位（通用的进 `process/`，本产品的进 `docs/`），原文只留转发或删除 |
@@ -142,6 +142,7 @@
 | `scripts/lib/enrichment-check.ts` | 逻辑 | D21 | 增强结果（`enrichment.json`）整份对照格式说明：第一次用到时拿 Ajv 编好校验函数，把每处不合规翻成一句点名文件、账号、哪一格、读到什么的话；同一格缺的几项合成一句（D21.w） |
 | `scripts/lib/enrichment-schema.ts` | 逻辑 | D21 | 增强结果的格式说明（JSON Schema），由 `types.ts` 的 `EnrichmentState` 生成，勿手改；写成 `.ts` 是为了预编 JS 也认得 |
 | `scripts/lib/assessment.ts` | 逻辑 | D8 D9 D10 F8 U7 | 公开样本范围归一化 → 指标 / 风险 / 活跃度 / 报价效率，每项带测量状态与溯源；新抓与缓存重算在这里共用窗口与媒体范围契约，入口脚本只负责调用与落盘 |
+| `scripts/lib/capability-counts.ts` | 逻辑 | U7 P1 P5 | `meta.json` 里每样能力的已测、不可用、没查过三桶：邮箱验证与受众地域按人数，公开样本、受众质量风险、活跃度、合作报价按名单上的账号数（主账号加认得出的关联账号，同一账号只算一次，增强结果里有、名单上没有的不算）；那一格缺席记没查过，不并进不可用；名单上带着的邮箱验证标记不算已测。render 只接线（ADR-273） |
 | `scripts/lib/rows.ts` | 逻辑 | P1 P2 U5 U7 U9 | 旧行与排序保持；显式评审输出消费已投影判断，旧列前缀后追加评审列，按有效建议再按原层级和分数排序；草稿占位符原样穿透 |
 | `scripts/lib/mailbox-drafts.ts` | 逻辑 | U14 P1 P2 | 存进用户邮箱用的逐封清单：每人的收件人（只取 `email` 那一格，没查过、查过没有、几个地址各记各的原因）、主题（拆法同 `rows.ts` 的 `draftSubject`）、去掉主题行之后的正文（原文切出，一个字不改）和该跳过／先问／可以给用户过目；不碰邮箱、不发请求，render 写成 `mailbox-drafts.json` |
 | `scripts/lib/csv.ts` | 逻辑 | D5 D4 | UTF-8 with BOM 与转义；名单里可能被当成公式的文字格先加 `'`；落盘走整体替换 |
@@ -514,6 +515,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 非 unchanged 计划实际保存成功；合法 unchanged 零写入确认 → 才输出成功 JSON | `scripts/lib/feedback-template-task.ts`、`scripts/feedback-template.ts` | 保存失败仍报成功，或失败覆盖旧作答、留下首次创建目标 | M-D26-m、M-D26-r |
 | 补发件人姓名：姓名过 D30 那一道 → 既有 `task.json` 读成对象、任一层没有写重复的键 → 才只换根上 `sender_name` 整份写回 | `scripts/sender.ts` | 空串或只有空白的姓名写进任务；写重复的键被整份写回悄悄只留最后一处；其余键被丢掉；姓名被修剪后才写 | M-D30-i、M-D30-j、M-D30-k、M-D30-l |
 | render 按当前记忆滤掉已联系、已屏蔽的人并排好序 → 才从这份名单写存邮箱用的逐封清单 `mailbox-drafts.json` | `scripts/render.ts`、`scripts/lib/mailbox-drafts.ts` | 从滤之前的名单出清单，已联系的人也会被存进草稿箱、再打扰一次；先后与交付名单不同，用户对着两份对不上 | M-U14-c |
+| render 先在内存里把报告整份拼好（有本该总有的值缺了就以 2 拒绝）→ 才写 `meta.json` 与 `report.html` | `scripts/render.ts` | 拒绝之前先写了新的 `meta.json`，留在盘上的旧报告与它对不上（ADR-231） | M-P1-bb |
 | 写一条经验：带 `--confirmed-by-user` → 品类名合规 → 草稿不带版本与时间、五项齐 → 那一份经验库读得出来（或还没有） → 才追加写回 | `scripts/lessons.ts`、`scripts/lib/lessons.ts` | 用户没确认的草稿进库；经验写到别的目录；起草的一方替经验报版本；读不出来的经验库被只剩新一条的文件盖掉 | M-D31-a、M-D31-c、M-D31-d、M-D31-e、M-D31-n、M-D31-m |
 <!-- END:ORDER -->
 
