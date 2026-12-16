@@ -3410,8 +3410,8 @@
       "req": "harness",
       "why": "红的那一段不设字数上限 —— 一行留档能把评论撑过 GitHub 的上限，写不进去",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "if (used + t.length > RED_CHARS) break",
-      "replace": "if (used + t.length > RED_CHARS * 100) break",
+      "find": "if (used + shown > RED_CHARS) break",
+      "replace": "if (used + shown > RED_CHARS * 100) break",
       "by": "test",
       "kills": [
         "留档：红的那一段抄到两万字为止、每行截到 300 字，末尾说还有几行没抄"
@@ -3439,6 +3439,30 @@
       "by": "test",
       "kills": [
         "留档：只看 PR 上触发的（推送、评审），推到主干与手动起的不看"
+      ]
+    },
+    {
+      "id": "M-H276-ae",
+      "req": "harness",
+      "why": "「无从确认」在后就盖掉前面的确定结论 —— 两份同时写、一份没取到日志，确定的红被读成无从确认",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "      if (m[4] === '无从确认' && keys.has(key)) continue\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：确定结论在前、「无从确认」在后（两份同时写、一份没取到日志），仍以确定的为准，不看先后"
+      ]
+    },
+    {
+      "id": "M-H276-af",
+      "req": "harness",
+      "why": "红的那一段只按原文字数算 —— 几万行短行包成行内代码后一格撑过评论上限，写不进去",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "const shown = codeCell(t).length + '<br>'.length",
+      "replace": "const shown = t.length",
+      "by": "test",
+      "kills": [
+        "留档：几万行很短的输出，按写进评论后的长度（行内代码外壳、行间 <br>）算，整格不过两万字"
       ]
     },
     {

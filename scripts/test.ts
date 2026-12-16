@@ -31935,6 +31935,9 @@ await group('h-check-verdicts', () => {
   eq('留档：红的那一段审计两百行照样整段抄下，最后一行在', v('audit', jobs('failure'), chainLog('audit', { audit: ['✗ 链路审计：200 处', ...many] }))[2].at(-1), many.at(-1))
   const huge = Array.from({ length: 100 }, (_u, i) => `${i} ${'长'.repeat(400)}`)
   const cut = redExcerpt(huge)
+  const tiny = redExcerpt(Array.from({ length: 20000 }, () => 'x'))
+  eq('留档：几万行很短的输出，按写进评论后的长度（行内代码外壳、行间 <br>）算，整格不过两万字',
+    tiny.slice(0, -1).map(verdictCodeCell).join('<br>').length <= RED_CHARS, true)
   eq('留档：红的那一段抄到两万字为止、每行截到 300 字，末尾说还有几行没抄',
     [cut.slice(0, -1).reduce((n, l) => n + l.length, 0) <= RED_CHARS, cut[0].length, cut.at(-1), cut.length > 60],
     [true, 301, `（另有 ${100 - (cut.length - 1)} 行没抄）`, true])
@@ -32053,8 +32056,10 @@ await group('h-check-verdicts', () => {
   const unsure = rowOf(run, { check: VERDICT_CHECKS.sameSpot, verdict: '无从确认', why: '取不到这个 job 的日志', lines: [] }, null)
   const later = rowOf(run, { check: VERDICT_CHECKS.sameSpot, verdict: '没红', why: '', lines: [] }, null)
   const have = keysIn([[...VERDICT_HEAD, row, unsure].join('\n'), later])
-  eq('留档：写出的行读得回键与结论，后写的盖先写的；表头与别的行不算',
+  eq('留档：写出的行读得回键与结论，「无从确认」后来读到确定结论的以确定的为准；表头与别的行不算',
     [...have], [[rowKey(49816069378, 2, 'npm run adr'), '红'], [rowKey(49816069378, 2, '同一处连着两轮'), '没红']])
+  eq('留档：确定结论在前、「无从确认」在后（两份同时写、一份没取到日志），仍以确定的为准，不看先后',
+    [...keysIn([later, unsure])], [[rowKey(49816069378, 2, '同一处连着两轮'), '没红']])
   eq('留档：读回键只认行首的表格行，日志原文里夹着的不算', [...keysIn([`x ${row}`, `| ${row}`])], [])
   const half = keysIn([unsure])
   const k = rowKey(49816069378, 2, '同一处连着两轮')

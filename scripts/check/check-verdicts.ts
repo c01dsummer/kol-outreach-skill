@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 
 import {
-  CHECKS, type CheckVerdict, type JobRecord, MARKER, type PullRecord, type RunInfo,
+  CHECKS, type CheckVerdict, type Verdict, type JobRecord, MARKER, type PullRecord, type RunInfo,
   attemptsOf, chainVerdict, checksOf, commentWrites, isChainJob, isChainStep, isPrRun, isSameSpotJob, isSameSpotRun, isSameSpotStep, keysIn,
   needsLook, prOfRun, rowKey, rowOf, sameSpotVerdict, shouldAppend, stepStarted, stripStamp,
 } from './check-verdicts-rule.js'
@@ -105,13 +105,13 @@ async function pullsOf(owner: string, branch: string): Promise<PullRecord[]> {
 }
 
 /** 每条 PR 的留档评论与已记的键，读一次 */
-type Ledger = { last?: { id: number; body: string }; have: Map<string, string>; fresh: Array<{ when: string; row: string }> }
+type Ledger = { older: string[]; last?: { id: number; body: string }; have: Map<string, string>; fresh: Array<{ when: string; row: string }> }
 const ledgers = new Map<number, Ledger>()
 async function ledgerOf(pr: number): Promise<Ledger> {
   if (!ledgers.has(pr)) {
     const comments = (await pages<{ id: number; body: string; user: { login: string } }>(`issues/${pr}/comments`, p => p as never))
       .filter(c => c.user.login === BOT && c.body.startsWith(MARKER))
-    ledgers.set(pr, { last: comments.at(-1), have: keysIn(comments.map(c => c.body)), fresh: [] })
+    ledgers.set(pr, { older: comments.slice(0, -1).map(c => c.body), last: comments.at(-1), have: keysIn(comments.map(c => c.body)), fresh: [] })
   }
   return ledgers.get(pr)!
 }
@@ -220,9 +220,17 @@ async function flush(): Promise<void> {
     try {
       // 写之前重读那条评论再接上去：另一份同时在跑的（跑完一跑触发的与那一扫各在各的并发组）可能刚往里写过，拿开头读的那份去盖会把它写的冲掉。
       // 读与写之间那一下仍可能被插进来，见 ADR-276 第五节
+      // 重读到的若已有这个键的确定结论（另一份刚写的），这边算出的「无从确认」就不再追加，照 `shouldAppend` 按键判
       const last = ledger.last === undefined ? undefined : await api<{ id: number; body: string }>(`issues/comments/${ledger.last.id}`)
-      const there = new Set(last?.body.split('\n') ?? [])
-      for (const w of commentWrites(last === undefined ? undefined : { id: last.id, body: last.body }, rows.filter(r => !there.has(r)))) {
+      const there = keysIn([...ledger.older, ...(last === undefined ? [] : [last.body])])
+      const keep = rows.filter(r => {
+        const [[key, verdict]] = [...keysIn([r])]
+        if (!shouldAppend(there, key, verdict as Verdict)) return false
+        there.set(key, verdict)
+        return true
+      })
+      if (keep.length === 0) continue
+      for (const w of commentWrites(last === undefined ? undefined : { id: last.id, body: last.body }, keep)) {
         const got = w.id === undefined
           ? await api<{ id: number }>(`issues/${pr}/comments`, { method: 'POST', body: { body: w.body } })
           : await api<{ id: number }>(`issues/comments/${w.id}`, { method: 'PATCH', body: { body: w.body } })

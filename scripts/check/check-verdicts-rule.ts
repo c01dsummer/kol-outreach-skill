@@ -147,7 +147,7 @@ export function excerpt(body: readonly string[]): string[] {
 
 /**
  * 检查链 `npm run adr`、`npm run audit` 红了时抄的行：那一段整段照抄（空行与 `##[` 开头的 GitHub 自己的行不抄），每行截到 `MAX_LINE_CHARS`，
- * 合起来到 `RED_CHARS` 字为止，再多就加一行说还有几行没抄。
+ * 按写进评论后的长度（包成行内代码、加上行间的 `<br>`）合起来到 `RED_CHARS` 字为止，再多就加一行说还有几行没抄。
  */
 export function redExcerpt(body: readonly string[]): string[] {
   const pool = body.filter(l => l.trim() !== '' && !l.startsWith('##['))
@@ -155,8 +155,10 @@ export function redExcerpt(body: readonly string[]): string[] {
   let used = 0
   for (const l of pool) {
     const t = l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l
-    if (used + t.length > RED_CHARS) break
-    out.push(t); used += t.length
+    // 按写进评论后的长度算：每行包成行内代码（`codeCell`），行与行之间隔一个 `<br>`
+    const shown = codeCell(t).length + '<br>'.length
+    if (used + shown > RED_CHARS) break
+    out.push(t); used += shown
   }
   if (pool.length > out.length) out.push(`（另有 ${pool.length - out.length} 行没抄）`)
   return out
@@ -302,7 +304,7 @@ export const COMMENT_HEAD = [
   '',
   '每一跑 CI 结束后由「检查结论留档」那份工作流自动追加：「同一处连着两轮」、`npm run adr`（历史文件配对在里面）、`npm run audit`（台账短名字在里面）三道检查各一行。',
   'GitHub 上的运行日志 90 天后就删，这里不删；只追加，不改旧行。结论四种：红、没红、没跑到（检查链在它之前就停了，或那一步这一次没起来）、无从确认（后面写着为什么）。',
-  '同一跑同一次同一道检查记过「无从确认」的，后来读到了会再追加一行；数的时候每个键以最后一行为准。认法见 ADR-276。',
+  '同一跑同一次同一道检查记过「无从确认」的，后来读到了会再追加一行；数的时候每个键有一行是确定结论（红、没红、没跑到）就以它为准，只有「无从确认」的才算无从确认，不看哪行在前。认法见 ADR-276。',
   '',
   '| 运行 | 检查 | 结论 | 完成时间（UTC） | 头提交 | 触发 | 说明与日志原文 |',
   '|---|---|---|---|---|---|---|',
@@ -311,25 +313,33 @@ export const COMMENT_HEAD = [
 /** 一行的键：哪一跑、第几次尝试、哪道检查 */
 export function rowKey(runId: number, attempt: number, check: string): string { return `${runId}/${attempt}/${check}` }
 
-/** 从留档评论里读出已经记过的键，各取最后一行的结论（评论按先后给，后面的盖前面的）。只认 `rowOf` 写出的行首 */
+/**
+ * 从留档评论里读出已经记过的键与结论。只认 `rowOf` 写出的行首。
+ * 一个键有一行是确定结论（红、没红、没跑到），就以确定的为准，后面再有「无从确认」也不盖它 —— 不看哪行在前：
+ * 两份同时在写（跑完触发的与那一扫），一份取到了日志、一份没取到，两行谁先落下不由我们定；确定结论出自不会变的记录，同一个键只会从「无从确认」变成确定。
+ * 同一个键两行确定结论不同（只会是判定改过一版），取后写的那一行。
+ */
 export function keysIn(bodies: readonly string[]): Map<string, string> {
   const keys = new Map<string, string>()
   for (const body of bodies) {
     for (const line of body.split('\n')) {
       const m = /^\| \[(\d+) 第 (\d+) 次\]\([^)\s]*\) \| ([^|]+?) \| ([^|]+?) \| /.exec(line)
-      if (m !== null) keys.set(rowKey(Number(m[1]), Number(m[2]), m[3]), m[4])
+      if (m === null) continue
+      const key = rowKey(Number(m[1]), Number(m[2]), m[3])
+      if (m[4] === '无从确认' && keys.has(key)) continue
+      keys.set(key, m[4])
     }
   }
   return keys
 }
 
-/** 这个键还要不要判：没记过，或记过的最后一行是「无从确认」（日志一时取不到、限流，下一次可能就读到了） */
+/** 这个键还要不要判：没记过，或读回的结论是「无从确认」（日志一时取不到、限流，下一次可能就读到了） */
 export function needsLook(have: ReadonlyMap<string, string>, key: string): boolean {
   const last = have.get(key)
   return last === undefined || last === '无从确认'
 }
 
-/** 判出来的这一行要不要追加：没记过；或记过的最后一行是「无从确认」、这次读出了别的结论。记过确定结论的不再碰，「无从确认」不重复记 */
+/** 判出来的这一行要不要追加：没记过；或读回的结论是「无从确认」、这次读出了别的结论。记过确定结论的不再碰，「无从确认」不重复记 */
 export function shouldAppend(have: ReadonlyMap<string, string>, key: string, verdict: Verdict): boolean {
   const last = have.get(key)
   return last === undefined || (last === '无从确认' && verdict !== '无从确认')
