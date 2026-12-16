@@ -199,6 +199,7 @@ import {
   accountKey, assignAudienceRisks, attachAssessments, calculatePublicMetrics,
   calculateQuoteEfficiency, measured, publicPostSample, recomputeCachedAssessment, unavailable,
 } from './lib/assessment.js'
+import { capabilityCounts } from './lib/capability-counts.js'
 import {
   writeFileSync, unlinkSync, truncateSync, rmSync, mkdirSync, mkdtempSync, existsSync,
   readdirSync, chmodSync, statSync, symlinkSync, lstatSync, utimesSync, cpSync, realpathSync,
@@ -382,6 +383,7 @@ const GROUPS: readonly Group[] = [
   { id: 'd30-render', needs: [] },
   { id: 'd30-set', needs: [] },
   { id: 'u14-mailbox-drafts', needs: [] },
+  { id: 'u7-capability-counts', needs: [] },
   { id: 'd31-store-outside-repo', needs: [] },
   { id: 'd31-lessons-lib', needs: [] },
   { id: 'd31-lessons-write', needs: [] },
@@ -28018,6 +28020,85 @@ suite('U14', '存进邮箱用的逐封清单：收件人、主题、正文和该
       pick(ACTION), want(ACTION))
     criterion('U14.a', 'U14.b', 'U14.c', 'U14.d'); tension('U14', 'P1'); tension('U14', 'P2')
   } finally { rmSync(root, { recursive: true, force: true }) }
+}
+})
+
+
+// U7.d（ADR-273，还 ADR-90 第七节「能力计数没有单元测试」）：meta.json 里每样能力的已测、不可用、没查过三桶。
+// 期望只来自 U7.d 原文、P1（没查过是那一格整个缺席，查了测不出写 unavailable）、P5.f（邮箱验证一家都没接，
+// 名单上带着的验证标记不是验证结果，ADR-150）与下面写进夹具的字面值；每个数旁边写着是哪几个账号，不读实现。
+// 三桶分别断言，不只断三项之和等于总数：「没查过」并进「不可用」时和照样相等（ADR-90 第三节）。
+await group('u7-capability-counts', () => {
+suite('U7', '交付信息按能力分开数已测、不可用、没查过')
+{
+  const AT = '2026-12-16T00:00:00.000Z'
+  const yes = (value: unknown) => ({ status: 'measured' as const, value, source: PUBLIC_SOURCE, observed_at: AT, sample_size: 1, basis: 'fixture' })
+  const no = { status: 'unavailable' as const, reason: 'account_unavailable' as const, source: PUBLIC_SOURCE, observed_at: AT }
+  // 名单五人：
+  //   a  TikTok，关联 Instagram a_ig；名单上带着验证标记 true，有受众地域
+  //   b  Instagram；带着验证标记 false
+  //   c  TikTok，关联写成 youtube:c_yt（认不出的平台，不算一个账号）
+  //   d  TikTok，关联写成 instagram:（账号名是空的，不算一个账号）
+  //   e  TikTok，关联写成 tiktok:a（就是 a 的主账号，同一账号只算一次）
+  // 名单上的账号因此是 6 个：tiktok a、instagram a_ig、instagram b、tiktok c、tiktok d、tiktok e。
+  const creators = [
+    mk('tiktok', 'a', { linked_handle: 'instagram:a_ig', email: 'a@example.com', email_verified: true, audience_geo: { US: 0.6 } }),
+    mk('instagram', 'b', { email: 'b@example.com', email_verified: false }),
+    mk('tiktok', 'c', { linked_handle: 'youtube:c_yt' }),
+    mk('tiktok', 'd', { linked_handle: 'instagram:' }),
+    mk('tiktok', 'e', { linked_handle: 'tiktok:a' }),
+  ]
+  // 增强结果：
+  //   tiktok a       样本已测；风险已测；活跃度已测；报价已测
+  //   instagram a_ig 样本不可用；风险不可用；没有活跃度那一格（老文件的样子）；没有报价
+  //   instagram b    样本已测；风险已测；活跃度不可用；报价不可用
+  //   tiktok c       只有账号本身，四格都没有
+  //   tiktok d、e    整个不在增强结果里
+  //   tiktok stranger 四格全已测，但不在名单上 —— 不算
+  const accounts = {
+    [accountKey('tiktok', 'a')]: { platform: 'tiktok', handle: 'a', sample: yes([]),
+      metrics: { audience_quality_risk: yes({}), activity_status: yes('active') }, collaboration_quote: yes({}) },
+    [accountKey('instagram', 'a_ig')]: { platform: 'instagram', handle: 'a_ig', sample: no,
+      metrics: { audience_quality_risk: no } },
+    [accountKey('instagram', 'b')]: { platform: 'instagram', handle: 'b', sample: yes([]),
+      metrics: { audience_quality_risk: yes({}), activity_status: no }, collaboration_quote: { ...no, reason: '创作者未回复报价' } },
+    [accountKey('tiktok', 'c')]: { platform: 'tiktok', handle: 'c' },
+    [accountKey('tiktok', 'stranger')]: { platform: 'tiktok', handle: 'stranger', sample: yes([]),
+      metrics: { audience_quality_risk: yes({}), activity_status: yes('active') }, collaboration_quote: yes({}) },
+  } as unknown as Record<string, AccountAssessment>
+  const got = capabilityCounts(creators, accounts)
+  // 能力的名字取自交付契约（meta.json 的 capabilities 那几个字段）；加第七样而不补下面三桶的断言，这一条当场红（ADR-273 第三节）
+  eq('U7.d 交付信息里的能力正好是这六样：邮箱验证、受众地域、公开样本、受众质量风险、活跃度、合作报价',
+    Object.keys(got).sort(), ['audience_geo', 'audience_quality_risk', 'collaboration_quote', 'creator_activity', 'email_verification', 'public_post_sample'])
+  eq('U7.d 邮箱验证按人数：没接验证服务，名单上带着的验证标记（真假都一样）不算已测，五人都记没查过',
+    got.email_verification, { total: 5, measured: 0, unavailable: 0, unqueried: 5 })
+  eq('U7.d 受众地域按人数：有地域数据的 a 记已测，其余四人记没查过',
+    got.audience_geo, { total: 5, measured: 1, unavailable: 0, unqueried: 4 })
+  eq('U7.d 公开样本按名单上的账号数（主账号加认得出的关联账号，同一账号只算一次，名单外的不算）：已测 a、b，不可用 a_ig，没查过 c、d、e',
+    got.public_post_sample, { total: 6, measured: 2, unavailable: 1, unqueried: 3 })
+  eq('U7.d 受众质量风险：已测 a、b，不可用 a_ig，没查过 c、d、e',
+    got.audience_quality_risk, { total: 6, measured: 2, unavailable: 1, unqueried: 3 })
+  eq('U7.d 活跃度：已测 a，不可用 b；a_ig 有指标却没有活跃度那一格，与 c、d、e 一起记没查过',
+    got.creator_activity, { total: 6, measured: 1, unavailable: 1, unqueried: 4 })
+  eq('U7.d 合作报价：已测 a，不可用 b，没查过 a_ig、c、d、e',
+    got.collaboration_quote, { total: 6, measured: 1, unavailable: 1, unqueried: 4 })
+
+  // 没有增强结果：名单两人，x 关联 instagram x_ig，账号 3 个；按账号算的四样整份记没查过，不记成不可用，也不记成 0 个账号
+  const bare = capabilityCounts([
+    mk('tiktok', 'x', { linked_handle: 'instagram:x_ig' }),
+    mk('instagram', 'y', { email_verified: true }),
+  ], undefined)
+  eq('U7.d 没有增强结果时，按账号算的四样整份记没查过（名单两人、关联一个，账号 3 个）',
+    [bare.public_post_sample, bare.audience_quality_risk, bare.creator_activity, bare.collaboration_quote],
+    Array(4).fill({ total: 3, measured: 0, unavailable: 0, unqueried: 3 }))
+  eq('U7.d 没有增强结果时，按人数算的两样照样是两人、都没查过',
+    [bare.email_verification, bare.audience_geo], Array(2).fill({ total: 2, measured: 0, unavailable: 0, unqueried: 2 }))
+
+  // 名单为空：六样都是 0，不因为增强结果里有账号就数出人来
+  const none = capabilityCounts([], accounts)
+  eq('U7.d 名单为空时六样的总数与三桶都是 0，增强结果里的账号一个不算',
+    Object.values(none), Array(6).fill({ total: 0, measured: 0, unavailable: 0, unqueried: 0 }))
+  criterion('U7.d')
 }
 })
 
