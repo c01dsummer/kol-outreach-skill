@@ -115,9 +115,6 @@ import {
 import { FACT_TABLE_FROM, FACT_TABLE_HEAD, OLD_GAPS, cellsOf, factTableFaults } from './check/adr-fact-table.js'
 import { HEADER_FROM, REQUIRED_FIELDS, VERDICTS, headerFaults } from './check/adr-header.js'
 import { PLAIN_INDEX_FILE, PLAIN_INDEX_HEAD, plainIndexFaults } from './check/adr-plain-index.js'
-import { reviewLinkFaults } from './check/review-links.js'
-import { remark } from 'remark'
-import remarkValidateLinks from 'remark-validate-links'
 import {
   type ChainCommit, DOCS_BLOCK, type ReviewComment, type Round, type Spot, WAIVER_TABLE_HEAD, WHOLE_FILE, type Waiver as SpotWaiver,
   chainFrom, changedRecords, freshWaivers, codeSpots, docSpots, hitsOf, positionIn, roundsOf, sameSpot, spotText, spotsOf, waiversOf,
@@ -31321,6 +31318,10 @@ await group('h-adr-header', () => {
 
 await group('h-review-links', async () => {
   harness('评审须知里的链接都指得到：文件不在、标题锚点找不到都红，交给现成的链接检查（ADR-271）')
+  // 用到时才装：链接检查带进来的是开发时才用的依赖，需求测试一启动就装进来会拖慢每一次起测试（另有一组测试守着「需求测试启动时不装开发时才用的依赖」）
+  const { reviewLinkFaults } = await import('./check/review-links.js')
+  const { remark } = await import('remark')
+  const { default: remarkValidateLinks } = await import('remark-validate-links')
   const root = mkdtempSync(join(tmpdir(), 'kol-review-links-'))
   try {
     mkdirSync(join(root, 'docs'), { recursive: true })
