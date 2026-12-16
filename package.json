@@ -48,9 +48,12 @@
     "@types/node": "^22.10.0",
     "esbuild": "^0.28.2",
     "marked": "^18.2.1",
+    "remark": "^15.0.1",
+    "remark-validate-links": "^13.1.0",
     "ts-json-schema-generator": "^2.9.0",
     "tsx": "^4.19.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "unified-engine": "^12.0.1"
   },
   "dependencies": {
     "ajv": "^8.20.0"
