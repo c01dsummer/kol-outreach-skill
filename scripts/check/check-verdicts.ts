@@ -40,10 +40,23 @@ const WORKFLOWS = ['check.yml', 'same-spot.yml']
 
 const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }
 
+/**
+ * 工作流令牌按仓库每小时只有 1000 次请求（GitHub 文档「Rate limits for the REST API」），`check`、`same-spot` 也用同一份。
+ * 每次回应都带剩余次数（`x-ratelimit-remaining`）；剩到 `RESERVE` 以下就不再往下看新的运行，留给那两份工作流，
+ * 攒下的照写，打一条 error 说下一次从哪天起（`main`）。
+ */
+const RESERVE = 300
+let remaining = Number.POSITIVE_INFINITY
+function note(res: Response): void {
+  const left = Number(res.headers.get('x-ratelimit-remaining'))
+  if (res.headers.get('x-ratelimit-remaining') !== null && Number.isFinite(left)) remaining = left
+}
+
 async function api<T>(path: string, init?: { method: string; body: unknown }): Promise<T> {
   const res = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
     method: init?.method ?? 'GET', headers, body: init === undefined ? undefined : JSON.stringify(init.body),
   })
+  note(res)
   if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}：HTTP ${res.status}`)
   return await res.json() as T
 }
@@ -63,6 +76,7 @@ const logs = new Map<number, string[] | undefined>()
 async function logOf(jobId: number): Promise<string[] | undefined> {
   if (!logs.has(jobId)) {
     const res = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${jobId}/logs`, { headers })
+    note(res)
     logs.set(jobId, res.ok ? (await res.text()).split(/\r?\n/).map(stripStamp) : undefined)
   }
   return logs.get(jobId)
@@ -218,6 +232,11 @@ async function main(): Promise<void> {
   for (const t of await todos()) {
     const k = `${t.run.id}/${t.attempt}`
     if (seen.has(k)) continue
+    if (remaining < RESERVE) {
+      await flush()
+      console.log(`::error title=检查结论留档::请求额度只剩 ${remaining} 次，留给 check 与 same-spot，停在 ${t.run.created_at.slice(0, 10)} 建的运行；一小时后从那天扫起（ADR-276）`)
+      process.exit(1)
+    }
     seen.add(k)
     // 一跑出错不拖累别的：记下来，别的照常算、照常写，最后以 1 退出
     try { await look(t) } catch (e) { failed++; console.log(`::error title=检查结论留档::运行 ${t.run.id} 第 ${t.attempt} 次：${(e as Error).message}`) } finally { logs.clear() }

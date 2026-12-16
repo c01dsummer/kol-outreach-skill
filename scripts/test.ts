@@ -32012,12 +32012,12 @@ await group('h-check-verdicts', () => {
   eq('留档：运行与 PR 建于同一刻算开着；PR 自己的头仓库没了的不算候选',
     [prOfRun(runAt('2026-12-16T08:00:00Z'), seq), prOfRun(runAt('2026-12-16T09:00:00Z'), [...seq, pull(611, '2026-12-16T08:30:00Z', null, 'claude/b', null)])],
     [{ pr: 603 }, { pr: 603 }])
-  eq('留档：评审触发、头提交是先关掉那条 PR 的头提交，可能是在关掉的 PR 上交的评审，认不出；推送触发的、或头提交对不上的照常认',
+  eq('留档：头提交是先关掉那条 PR 的头提交（关掉的 PR 上交的评审、建得晚的运行），不论哪种触发都认不出；头提交对不上的照常认',
     [prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', 'o/r', { sha: 'sha598', event: 'pull_request_review' }), seq),
       prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', 'o/r', { sha: 'sha598', event: 'pull_request' }), seq),
       prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', 'o/r', { sha: 'sha603', event: 'pull_request_review' }), seq),
       prOfRun(runAt('2026-12-16T07:00:00Z', 'claude/b', 'o/r', { sha: 'sha598', event: 'pull_request_review' }), seq)],
-    [{ why: '这一跑是评审触发的，头提交是已关的 #598 的头提交，可能是在关掉的 PR 上交的评审，分不出是哪条的' }, { pr: 603 }, { pr: 603 }, { pr: 598 }])
+    [{ why: '这一跑的头提交是已关的 #598 的头提交，可能是为那条起的，分不出是哪条的' }, { why: '这一跑的头提交是已关的 #598 的头提交，可能是为那条起的，分不出是哪条的' }, { pr: 603 }, { pr: 598 }])
 
   eq('留档：抄的行最多 8 行加一行说明，每行截到 300 字加省略号', [verdictExcerpt(Array.from({ length: 20 }, (_u, i) => `✗ ${i}`)).length, verdictExcerpt([`✗ ${'长'.repeat(400)}`])[0].length], [9, 301])
   eq('留档：说明文字放进单元格，换行、竖线、尖括号原样显示', verdictCell('a|b\n<c>&d'), 'a\\|b &lt;c&gt;&amp;d')

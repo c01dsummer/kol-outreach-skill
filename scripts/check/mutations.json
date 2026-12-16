@@ -3372,13 +3372,13 @@
     {
       "id": "M-H276-y",
       "req": "harness",
-      "why": "评审触发的运行不核先关掉的那条 PR —— 在关掉的 PR 上交的评审，结论记到同一分支上后开的那条 PR 名下",
+      "why": "不核先关掉的那条 PR —— 在关掉的 PR 上交的评审、建得晚的运行，结论记到同一分支上后开的那条 PR 名下",
       "file": "scripts/check/check-verdicts-rule.ts",
       "find": "  if (closedSame.length > 0) return",
       "replace": "  if (closedSame.length > 99) return",
       "by": "test",
       "kills": [
-        "留档：评审触发、头提交是先关掉那条 PR 的头提交，可能是在关掉的 PR 上交的评审，认不出；推送触发的、或头提交对不上的照常认"
+        "留档：头提交是先关掉那条 PR 的头提交（关掉的 PR 上交的评审、建得晚的运行），不论哪种触发都认不出；头提交对不上的照常认"
       ]
     },
     {
