@@ -43,7 +43,7 @@ export const accountKeysFor = (list: Creator[]): Set<string> => {
 }
 
 /** 一样按账号算的能力：那一格缺席的记没查过，写着 unavailable 的记不可用，写着 measured 的记已测 */
-export const countMeasurements = <T>(total: number, values: Array<ManualMeasurement<T> | undefined>): CapabilityCount => ({
+const countMeasurements = <T>(total: number, values: Array<ManualMeasurement<T> | undefined>): CapabilityCount => ({
   total,
   measured: values.filter(v => v?.status === 'measured').length,
   unavailable: values.filter(v => v?.status === 'unavailable').length,

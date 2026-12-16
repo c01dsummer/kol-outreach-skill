@@ -169,8 +169,6 @@ try {
 writeFileAtomic(mailboxPath, mailboxText)
 } catch (e) { saveFailed(e) }
 
-// ---------- HTML + meta ----------
-
 // ---------- 写回记忆 ----------
 // 在 meta 之前 —— 报告要声明写回的结果，就得先拿到结果。
 // 记忆读不出来时不写回（绝不拿一份「谁都没联系过」去盖掉它，ADR-15），

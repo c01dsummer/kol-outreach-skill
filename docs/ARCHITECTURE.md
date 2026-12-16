@@ -514,6 +514,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 非 unchanged 计划实际保存成功；合法 unchanged 零写入确认 → 才输出成功 JSON | `scripts/lib/feedback-template-task.ts`、`scripts/feedback-template.ts` | 保存失败仍报成功，或失败覆盖旧作答、留下首次创建目标 | M-D26-m、M-D26-r |
 | 补发件人姓名：姓名过 D30 那一道 → 既有 `task.json` 读成对象、任一层没有写重复的键 → 才只换根上 `sender_name` 整份写回 | `scripts/sender.ts` | 空串或只有空白的姓名写进任务；写重复的键被整份写回悄悄只留最后一处；其余键被丢掉；姓名被修剪后才写 | M-D30-i、M-D30-j、M-D30-k、M-D30-l |
 | render 按当前记忆滤掉已联系、已屏蔽的人并排好序 → 才从这份名单写存邮箱用的逐封清单 `mailbox-drafts.json` | `scripts/render.ts`、`scripts/lib/mailbox-drafts.ts` | 从滤之前的名单出清单，已联系的人也会被存进草稿箱、再打扰一次；先后与交付名单不同，用户对着两份对不上 | M-U14-c |
+| render 先在内存里把报告整份拼好（有本该总有的值缺了就以 2 拒绝）→ 才写 `meta.json` 与 `report.html` | `scripts/render.ts` | 拒绝之前先写了新的 `meta.json`，留在盘上的旧报告与它对不上（ADR-231） | M-P1-bb |
 | 写一条经验：带 `--confirmed-by-user` → 品类名合规 → 草稿不带版本与时间、五项齐 → 那一份经验库读得出来（或还没有） → 才追加写回 | `scripts/lessons.ts`、`scripts/lib/lessons.ts` | 用户没确认的草稿进库；经验写到别的目录；起草的一方替经验报版本；读不出来的经验库被只剩新一条的文件盖掉 | M-D31-a、M-D31-c、M-D31-d、M-D31-e、M-D31-n、M-D31-m |
 <!-- END:ORDER -->
 
