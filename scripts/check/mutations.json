@@ -35395,7 +35395,7 @@
     {
       "id": "M-P1-bs",
       "req": "P1.r",
-      "why": "搜索结果里简介是空字符串时原样存下 —— 精简版的空串不证明对方没写，存下来就成了契约里没有的第四态，邮箱跟着被记成「查过，没有」",
+      "why": "搜索结果里简介是空字符串时原样存下 —— 精简版的空串不证明对方没写，存下来就成了契约里没有的第四态",
       "file": "scripts/providers/tikhub.ts",
       "find": "  return raw === '' ? undefined : raw",
       "replace": "  return raw",
@@ -35422,7 +35422,7 @@
       "req": "D21.z",
       "why": "读入名单时不查简介 —— 手改坏的简介（空串、数字）照收，到后面报告和对账时才以别的样子出错，看不出是哪个文件第几条",
       "file": "scripts/lib/task.ts",
-      "find": "    problems.push(wrong('bio', '非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段）'))\n",
+      "find": "    problems.push(wrong('bio', '非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段；旧版本可能把供应商回的空字符串原样存了进来）'))\n",
       "replace": "    void 0\n",
       "by": "test",
       "kills": [

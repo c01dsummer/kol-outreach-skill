@@ -127,7 +127,7 @@ function recordShapeProblems(file: string, index: number, creator: unknown): str
   // 空串不是一态，不猜它是哪一种：拒收，由人改成其中一种
   const bio = creator.bio
   if (bio !== undefined && bio !== null && (typeof bio !== 'string' || bio === ''))
-    problems.push(wrong('bio', '非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段）'))
+    problems.push(wrong('bio', '非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段；旧版本可能把供应商回的空字符串原样存了进来）'))
   const invalid = creator.invalid_from_provider
   if (invalid !== undefined) {
     if (!Array.isArray(invalid) || !invalid.every(name => (COUNT_FIELDS as readonly unknown[]).includes(name))
