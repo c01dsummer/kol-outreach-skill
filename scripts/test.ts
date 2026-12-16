@@ -30079,13 +30079,14 @@ await group('h-adr-sync-entry', () => {
       { cwd: toy.dir, env: fixtureEnv({}), encoding: 'utf8', timeout: 60_000 })
     const written = run('--write', '--conditions', empty)
     toy.git('add', '-A'); toy.git('commit', '-q', '-m', 'main')
-    toy.write('REVIEW.md', review + '另见 `nope.md`\n')
     const faulty = run('--conditions', missing)
+    toy.write('REVIEW.md', review + '另见 `nope.md`\n')
+    const pointer = run('--conditions', empty)
     toy.write('REVIEW.md', review)
     eq('决策记录同步的入口：回写成功、打出回写了，以 0 退出；换的登记表绑了台账里没有的记法、量的文件不在，报到标准错误、以 1 退出',
       [written.status, written.stdout.includes('✓ 决策记录：索引与历史文件指纹已回写'), written.stderr.startsWith(`用的是换过的登记表 ${empty}`),
         faulty.status, faulty.stderr.includes('条件探针「不在」（绑 ADR-01 第 9 行）：台账里没有这个记法'), faulty.stderr.includes('：文件 nope.txt 不在')], [0, true, true, 1, true, true])
-    eq('决策记录同步的入口：REVIEW.md 点名的文件不在，报到标准错误（ADR-271）', faulty.stderr.includes('REVIEW.md 点名的 `nope.md` 不在'), true)
+    eq('决策记录同步的入口：只有 REVIEW.md 点名的文件不在，报到标准错误、以 1 退出（ADR-271）', [pointer.status, pointer.stderr.includes('REVIEW.md 点名的 `nope.md` 不在')], [1, true])
     const unreadable = run('--conditions', join(reg, '不在.json'))
     eq('决策记录同步的入口：换的登记表读不出，以 2 退出、什么都不比', [unreadable.status, unreadable.stdout, unreadable.stderr.includes('读不出或不是 JSON')], [2, '', true])
     // 分支上删了主干钉过的历史文件、也删了本树的指纹表：本树什么都比不出来、自己是过的，只有拿主干上那份比才红
@@ -31317,10 +31318,11 @@ await group('h-adr-header', () => {
 })
 
 await group('h-review-pointers', () => {
-  harness('评审须知点名的文件、目录、决策记录、小节与条目都还在，认不得的反引号与书名号一律红（ADR-271）')
+  harness('评审须知点名的文件、目录、决策记录、小节与条目都还在，认不得的写法一律红（ADR-271）')
   const files: Record<string, string> = {
     'docs/a.md': ['# 甲', '', '## 节一', '', '1. 一', '2. 二', '', '### 下面一层', '', '5. 五', '', '## 节二', '', '3. 三', '',
-      '**小标题只有加粗**', '', '## 8. 第八条', '', '## 重名甲', '', '## 重名乙', '', '## 12. 十二条', '', '## 无序', '', '- 甲', ''].join('\n'),
+      '**小标题只有加粗**', '', '## 8. 第八条', '', '## 重名甲', '', '## 重名乙', '', '## 12. 十二条', '', '## 无序', '', '- 甲', '',
+      '## 7.1 小数编号', '', '##   `代码`标题  ', ''].join('\n'),
     'docs/c.md': '',
   }
   const tree: ReviewTree = {
@@ -31332,7 +31334,8 @@ await group('h-review-pointers', () => {
   const one = (text: string, piece: string) => { const r = f(text); return [r.length, r[0]?.includes(piece)] }
   eq('评审须知指针：两张表里各有一项是这里用得到的', [NOT_PATHS.includes('git log'), NOT_SECTIONS.includes('我不知道')], [true, true])
   eq('评审须知指针：每种写法都指得到的不报',
-    f('`docs/` 与 `docs/a.md`「节一」第 1、2 条，`docs/a.md`「节一」第 5 条，`docs/a.md` 第 8 条，`docs/a.md`「小标题」，ADR-07、ADR-83', '', '「我不知道」，`git log`'), [])
+    f('`docs/` 与 `docs/a.md`「节一」第 1、2 条，`docs/a.md`「节一」第 5 条，`docs/a.md` 第 8、12 条，`docs/a.md`「小标题」，`docs/a.md`「代码标题」，ADR-07、ADR-83',
+      '', '「我不知道」，`git log`', '', '| `docs/a.md` |', '|---|', '| x |'), [])
   eq('评审须知指针：文件不在报红', one('`docs/b.md`', '`docs/b.md` 不在'), [1, true])
   eq('评审须知指针：以斜杠结尾的要是目录，指着文件报红', one('`docs/a.md/`', '不是目录'), [1, true])
   eq('评审须知指针：不以斜杠结尾的要是文件，指着目录报红', one('`docs`', '不是文件'), [1, true])
@@ -31340,24 +31343,37 @@ await group('h-review-pointers', () => {
   eq('评审须知指针：带两点的路径报红', one('`docs/../docs/a.md`', '不是仓库里的相对路径'), [1, true])
   eq('评审须知指针：决策记录不在报红', one('见 ADR-9', 'ADR-9 在 docs/adr/ 下没有这份决策记录'), [1, true])
   eq('评审须知指针：决策记录编号按数比，带前导零的也认', f('ADR-007'), [])
+  eq('评审须知指针：转义拆开的字照样拼回去核', one('见 ADR\\-9', 'ADR-9 在 docs/adr/ 下没有'), [1, true])
   eq('评审须知指针：小节标题没有了报红', one('`docs/a.md`「节三」', '没有以「节三」开头的标题'), [1, true])
+  eq('评审须知指针：书名号里夹着加粗照样拼成一串核', one('`docs/a.md`「节**三**」', '没有以「节三」开头的标题'), [1, true])
   eq('评审须知指针：以那几个字开头的标题不止一个报红', one('`docs/a.md`「重名」', '标题有 2 个'), [1, true])
   eq('评审须知指针：那一节的编号列表里没有那一条报红（别的节里的不算）', one('`docs/a.md`「节一」第 3 条', '没有第 3 条'), [1, true])
   eq('评审须知指针：几条里只缺一条也报红，点名缺的那条', one('`docs/a.md`「节一」第 2、4 条', '没有第 4 条'), [1, true])
   eq('评审须知指针：加粗小标题下的第几条划不出范围，报红', one('`docs/a.md`「小标题」第 1 条', '加粗的小标题'), [1, true])
-  eq('评审须知指针：文件名后跟第几条，没有以那个编号开头的标题报红', one('`docs/a.md` 第 9 条', '没有以「9.」开头的标题'), [1, true])
-  eq('评审须知指针：第 1 条要以「1.」开头，「12.」不算', one('`docs/a.md` 第 1 条', '没有以「1.」开头的标题'), [1, true])
   eq('评审须知指针：那一节只有不带编号的列表，第几条报红', one('`docs/a.md`「无序」第 1 条', '没有第 1 条'), [1, true])
+  eq('评审须知指针：文件名后跟第几条，没有以那个编号开头的标题报红', one('`docs/a.md` 第 9 条', '没有以「9.」开头的标题'), [1, true])
+  eq('评审须知指针：文件名后跟几条，只缺一条也报红', one('`docs/a.md` 第 8、9 条', '没有以「9.」开头的标题'), [1, true])
+  eq('评审须知指针：第 1 条要以「1.」开头，「12.」不算', one('`docs/a.md` 第 1 条', '没有以「1.」开头的标题'), [1, true])
+  eq('评审须知指针：第 7 条不认「7.1」开头的标题', one('`docs/a.md` 第 7 条', '没有以「7.」开头的标题'), [1, true])
   eq('评审须知指针：被指小节的文件读不到报红', one('`docs/c.md`「节一」', '那份文件读不到'), [1, true])
-  eq('评审须知指针：不紧跟文件名的书名号不在引话表里报红', one('见「节一」', '没紧跟在反引号里的文件名后面'), [1, true])
+  eq('评审须知指针：不紧跟文件名的书名号不在引的话表里报红', one('见「节一」', '没紧跟在反引号里的文件名后面'), [1, true])
+  eq('评审须知指针：不紧跟文件名、里面夹着加粗的书名号照样报红', one('见「没有**这**节」', '「没有这节」没紧跟'), [1, true])
   eq('评审须知指针：文件名和书名号之间隔了空格，不算指一节，报红', one('`docs/a.md` 「节一」', '没紧跟'), [1, true])
-  eq('评审须知指针：书名号紧跟的是目录不是文件，指不了哪一节，报红', one('`docs/`「节一」', '书名号紧跟的是目录'), [1, true])
+  eq('评审须知指针：书名号紧跟的是目录不是文件，指不了哪一节，报红', one('`docs/`「节一」', '紧跟的是目录'), [1, true])
+  eq('评审须知指针：第几条紧跟的是目录，指不了哪一条，报红', one('`docs/` 第 1 条', '紧跟的是目录'), [1, true])
   eq('评审须知指针：紧跟文件名的只算第一个书名号，同一段里后面的照样核', one('`docs/a.md`「节一」和「节二」', '「节二」没紧跟'), [1, true])
-  eq('评审须知指针：表格、加粗、列表里的一样核',
-    f('| 甲 | 乙 |', '|---|---|', '| 读 | `docs/b.md` |', '', '**`docs/d.md`**', '', '- `docs/e.md`「节一」', '- 见 ADR-9').length, 4)
-  eq('评审须知指针：文件不在时紧跟的书名号不另报一处', f('`docs/e.md`「节一」').length, 1)
+  eq('评审须知指针：没被认下的第几条报红（中间多个字）', one('`docs/a.md` 的第 9 条', '「第 9 条」没紧跟'), [1, true])
+  eq('评审须知指针：没被认下的第几条报红（写成范围）', one('`docs/a.md`「节一」第 1～9 条', '「第 1～9 条」没紧跟'), [1, true])
+  eq('评审须知指针：决策记录后面跟第几节报红（只核得了编号）', one('ADR-07 第一节', '「第一节」没紧跟'), [1, true])
+  eq('评审须知指针：文件不在时紧跟的书名号与第几条不另报', [f('`docs/e.md`「节一」第 1 条').length, f('`docs/e.md` 第 1 条').length], [1, 1])
+  eq('评审须知指针：表格（表头与各格）、加粗、列表里的一样核',
+    f('| `docs/b.md` | 乙 |', '|---|---|', '| 读 | `docs/b.md` |', '', '**`docs/d.md`**', '', '- `docs/e.md`「节一」', '- 见 ADR-9').length, 5)
   eq('评审须知指针：列表项里指得到的不报，也不把整项原文再核一遍', f('- `docs/a.md`「节一」 ADR-07'), [])
-  eq('评审须知指针：围栏代码块与 HTML 注释里的不核', f('```', '`docs/b.md` ADR-9「节三」', '```', '', '<!-- `docs/b.md` ADR-9 -->', '', '正文 <!-- ADR-9 --> 里'), [])
+  eq('评审须知指针：HTML 注释里的不核', f('<!-- `docs/b.md` ADR-9「节三」 -->', '', '正文 <!-- ADR-9 --> 里'), [])
+  for (const [what, text] of [['链接', '[甲](docs/b.md)'], ['图片', '![甲](docs/b.png)'], ['HTML 块', '<details>\n\n`docs/b.md`\n\n</details>'],
+    ['行内 HTML', '见 <b>甲</b>'], ['代码块', '```\n`docs/b.md`\n```'], ['引用式链接的定义', '[甲]: docs/b.md']]) {
+    eq(`评审须知指针：${what}核不了，写了就红`, f(text).some(x => x.includes('核不了的写法')), true)
+  }
   eq('评审须知指针：REVIEW.md 读不到报红', [reviewPointerFaults(undefined, tree).length, reviewPointerFaults(undefined, tree)[0]?.includes('读不到')], [1, true])
 })
 

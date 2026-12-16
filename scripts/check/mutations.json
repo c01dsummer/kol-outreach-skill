@@ -43828,7 +43828,7 @@
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "命令与参数不再跳过：反引号里写的命令也当路径核，须知里的命令全报不在",
-      "find": "      if (NOT_PATHS.includes(path)) return\n",
+      "find": "      if (NOT_PATHS.includes(path)) continue\n",
       "replace": "",
       "by": "test",
       "kills": [
@@ -43901,8 +43901,8 @@
       "id": "M-H271-g",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "紧跟文件名的书名号不记成已核：每个指一节的书名号又被当成没紧跟的引话报红",
-      "find": "      if (section) used.add(next)\n",
+      "why": "紧跟文件名的书名号与第几条不记成已用：每个指一节、指一条的写法又被当成没紧跟报红",
+      "find": "      if (hit) used.push([at + 1, at + 1 + hit[0].length])\n",
       "replace": "",
       "by": "test",
       "kills": [
@@ -43910,19 +43910,20 @@
       ]
     },
     {
-      "id": "M-H271-i",
+      "id": "M-H271-h",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "书名号紧跟目录时不拦，去把目录当文件读",
-      "find": "        if (want !== 'file') { faults.push(",
-      "replace": "        if (false) { faults.push(",
+      "why": "书名号、第几条紧跟目录时不拦，去把目录当文件读",
+      "find": "      if (hit && want !== 'file') {",
+      "replace": "      if (false) {",
       "by": "test",
       "kills": [
-        "评审须知指针：书名号紧跟的是目录不是文件，指不了哪一节，报红"
+        "评审须知指针：书名号紧跟的是目录不是文件，指不了哪一节，报红",
+        "评审须知指针：第几条紧跟的是目录，指不了哪一条，报红"
       ]
     },
     {
-      "id": "M-H271-j",
+      "id": "M-H271-i",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "以那几个字开头的标题有好几个也算指得准",
@@ -43934,19 +43935,19 @@
       ]
     },
     {
-      "id": "M-H271-k",
+      "id": "M-H271-j",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "标题要一字不差才算，写标题开头的指针全报没有",
-      "find": "headingsOf(top).filter(h => h.text.startsWith(start))",
-      "replace": "headingsOf(top).filter(h => h.text === start)",
+      "find": "h => h.startsWith(section[1])",
+      "replace": "h => h === section[1]",
       "by": "test",
       "kills": [
         "评审须知指针：每种写法都指得到的不报"
       ]
     },
     {
-      "id": "M-H271-l",
+      "id": "M-H271-k",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "整段只有加粗的小标题不再算标题",
@@ -43958,7 +43959,7 @@
       ]
     },
     {
-      "id": "M-H271-m",
+      "id": "M-H271-l",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "加粗小标题下的第几条不拦，去一路数到文件末尾",
@@ -43970,7 +43971,7 @@
       ]
     },
     {
-      "id": "M-H271-n",
+      "id": "M-H271-m",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "一节的范围不在同级标题处收住，别的节的条目也算进来",
@@ -43982,7 +43983,7 @@
       ]
     },
     {
-      "id": "M-H271-o",
+      "id": "M-H271-n",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "编号列表不按起始号数，从 5 起的列表被当成从 1 起",
@@ -43994,7 +43995,7 @@
       ]
     },
     {
-      "id": "M-H271-p",
+      "id": "M-H271-o",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "不带编号的列表也当编号列表数",
@@ -44006,15 +44007,27 @@
       ]
     },
     {
-      "id": "M-H271-q",
+      "id": "M-H271-p",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "第 N、M 条只核第一条",
-      "find": "section[2].split('、').map(s => Number(s.trim()))",
-      "replace": "section[2].split('、').slice(0, 1).map(s => Number(s.trim()))",
+      "why": "书名号后的第 N、M 条只核第一条",
+      "find": "for (const n of numbers(section[2]))",
+      "replace": "for (const n of numbers(section[2]).slice(0, 1))",
       "by": "test",
       "kills": [
         "评审须知指针：几条里只缺一条也报红，点名缺的那条"
+      ]
+    },
+    {
+      "id": "M-H271-q",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "文件名后的第 N、M 条只核第一条",
+      "find": "for (const n of numbers(item[1]))",
+      "replace": "for (const n of numbers(item[1]).slice(0, 1))",
+      "by": "test",
+      "kills": [
+        "评审须知指针：文件名后跟几条，只缺一条也报红"
       ]
     },
     {
@@ -44022,8 +44035,8 @@
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
       "why": "第几条不带点去比标题开头：第 1 条被「12.」开头的标题冒认",
-      "find": "oneHeading(path, `${item[1]}.`, `第 ${item[1]} 条`)",
-      "replace": "oneHeading(path, `${item[1]}`, `第 ${item[1]} 条`)",
+      "find": "new RegExp(`^${n}\\\\.(\\\\s|$)`)",
+      "replace": "new RegExp(`^${n}`)",
       "by": "test",
       "kills": [
         "评审须知指针：第 1 条要以「1.」开头，「12.」不算"
@@ -44033,91 +44046,212 @@
       "id": "M-H271-s",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "决策记录编号不再核",
-      "find": "        if (!tree.adrNums.has(Number(m[1]))) faults.push(",
-      "replace": "        if (false) faults.push(",
+      "why": "第几条带点但不看点后面：第 7 条被「7.1」开头的标题冒认",
+      "find": "new RegExp(`^${n}\\\\.(\\\\s|$)`)",
+      "replace": "new RegExp(`^${n}\\\\.`)",
       "by": "test",
       "kills": [
-        "评审须知指针：决策记录不在报红"
+        "评审须知指针：第 7 条不认「7.1」开头的标题"
       ]
     },
     {
       "id": "M-H271-t",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "列表项里套着行内记号的文字块也核一遍，同一处报两次、整项原文里的书名号被当成没紧跟",
-      "find": "      if ('tokens' in t && Array.isArray(t.tokens) && t.tokens.length > 0) continue\n",
-      "replace": "",
+      "why": "决策记录编号不再核",
+      "find": "      if (!tree.adrNums.has(Number(m[1]))) faults.push(",
+      "replace": "      if (false) faults.push(",
       "by": "test",
       "kills": [
-        "评审须知指针：列表项里指得到的不报，也不把整项原文再核一遍"
+        "评审须知指针：决策记录不在报红"
       ]
     },
     {
       "id": "M-H271-u",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "一段字里只要开头那个书名号紧跟了文件名，后面的书名号都不核",
-      "find": "        if (m.index === 0 && used.has(t)) continue",
-      "replace": "        if (used.has(t)) continue",
-      "by": "test",
-      "kills": [
-        "评审须知指针：紧跟文件名的只算第一个书名号，同一段里后面的照样核"
-      ]
-    },
-    {
-      "id": "M-H271-v",
-      "req": "harness",
-      "file": "scripts/check/review-pointers.ts",
-      "why": "引话表不查：不紧跟文件名的书名号全报红",
-      "find": "        if (!NOT_SECTIONS.includes(m[1])) {",
-      "replace": "        if (true) {",
+      "why": "书名号不看是不是已被指一节的写法用掉，紧跟文件名的也报没紧跟",
+      "find": "      if (free(m.index!) && !NOT_SECTIONS.includes(m[1])) {",
+      "replace": "      if (!NOT_SECTIONS.includes(m[1])) {",
       "by": "test",
       "kills": [
         "评审须知指针：每种写法都指得到的不报"
       ]
     },
     {
+      "id": "M-H271-v",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "引的话表不查：不紧跟文件名的书名号都放过",
+      "find": "      if (free(m.index!) && !NOT_SECTIONS.includes(m[1])) {",
+      "replace": "      if (free(m.index!) && false) {",
+      "by": "test",
+      "kills": [
+        "评审须知指针：不紧跟文件名的书名号不在引的话表里报红"
+      ]
+    },
+    {
       "id": "M-H271-w",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "不只核文字记号：套着别的记号的整段原文也核，同一处报两次",
-      "find": "      if (t.type !== 'text' && t.type !== 'escape') continue\n",
-      "replace": "",
+      "why": "没被认下的第几条不报",
+      "find": "      if (free(m.index!)) faults.push(`${REVIEW_FILE} 里的「${m[0]}」",
+      "replace": "      if (false) faults.push(`${REVIEW_FILE} 里的「${m[0]}」",
       "by": "test",
       "kills": [
-        "评审须知指针：表格、加粗、列表里的一样核"
+        "评审须知指针：没被认下的第几条报红（中间多个字）",
+        "评审须知指针：决策记录后面跟第几节报红（只核得了编号）"
       ]
     },
     {
       "id": "M-H271-x",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "表格各格不核",
-      "find": "    for (const cell of [...table.header, ...table.rows.flat()]) runs.push(cell.tokens)",
-      "replace": "    for (const cell of [] as Tokens.TableCell[]) runs.push(cell.tokens)",
+      "why": "第几条不看是不是已被认下，照写法写的也报",
+      "find": "      if (free(m.index!)) faults.push(`${REVIEW_FILE} 里的「${m[0]}」",
+      "replace": "      if (true) faults.push(`${REVIEW_FILE} 里的「${m[0]}」",
       "by": "test",
       "kills": [
-        "评审须知指针：表格、加粗、列表里的一样核"
+        "评审须知指针：每种写法都指得到的不报"
       ]
     },
     {
       "id": "M-H271-y",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "列表各项不核",
-      "find": "  if (t.type === 'list') for (const item of (t as Tokens.List).items) runs.push(item.tokens)",
-      "replace": "  if (t.type === 'list') for (const item of [] as Tokens.ListItem[]) runs.push(item.tokens)",
+      "why": "表头那一行不核",
+      "find": "[...table.header, ...table.rows.flat()]",
+      "replace": "table.rows.flat()",
       "by": "test",
       "kills": [
-        "评审须知指针：表格、加粗、列表里的一样核"
+        "评审须知指针：表格（表头与各格）、加粗、列表里的一样核"
       ]
     },
     {
       "id": "M-H271-z",
       "req": "harness",
       "file": "scripts/check/review-pointers.ts",
-      "why": "被指小节的文件读不到时不报，当成没有那一节也不说",
+      "why": "列表各项不核",
+      "find": "for (const item of (t as Tokens.List).items) out.push(",
+      "replace": "for (const item of [] as Tokens.ListItem[]) out.push(",
+      "by": "test",
+      "kills": [
+        "评审须知指针：表格（表头与各格）、加粗、列表里的一样核"
+      ]
+    },
+    {
+      "id": "M-H271-aa",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "加粗、斜体里的字不拼进来，当成核不了的写法",
+      "find": "    else if (t.type === 'strong' || t.type === 'em' || t.type === 'del') flatten(",
+      "replace": "    else if (false) flatten(",
+      "by": "test",
+      "kills": [
+        "评审须知指针：书名号里夹着加粗照样拼成一串核"
+      ]
+    },
+    {
+      "id": "M-H271-ab",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "转义的字拼丢了：转义拆开的决策记录编号不核",
+      "find": "    else if (t.type === 'escape') out.text += t.raw.slice(1)",
+      "replace": "    else if (t.type === 'escape') out.text += ''",
+      "by": "test",
+      "kills": [
+        "评审须知指针：转义拆开的字照样拼回去核"
+      ]
+    },
+    {
+      "id": "M-H271-ad",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "行内的 HTML 注释也当核不了的写法",
+      "find": "    else if (t.type === 'html' && isComment(t.raw)) continue\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "评审须知指针：HTML 注释里的不核"
+      ]
+    },
+    {
+      "id": "M-H271-ae",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "整块的 HTML 注释也当核不了的写法",
+      "find": "    if (t.type === 'html' && isComment(t.raw)) continue\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "评审须知指针：HTML 注释里的不核"
+      ]
+    },
+    {
+      "id": "M-H271-af",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "认不得的块不记：代码块、HTML 块里的路径悄悄不核",
+      "find": "    } else bad.push(",
+      "replace": "    } else void (",
+      "by": "test",
+      "kills": [
+        "评审须知指针：代码块核不了，写了就红"
+      ]
+    },
+    {
+      "id": "M-H271-ag",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "认不得的行内写法不记：链接、图片里的路径悄悄不核",
+      "find": "    else out.bad.push(",
+      "replace": "    else void (",
+      "by": "test",
+      "kills": [
+        "评审须知指针：链接核不了，写了就红"
+      ]
+    },
+    {
+      "id": "M-H271-ah",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "认不得的块记下了却不报",
+      "find": "  faults.push(...bad.map(unreadable))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "评审须知指针：代码块核不了，写了就红"
+      ]
+    },
+    {
+      "id": "M-H271-ai",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "认不得的行内写法记下了却不报",
+      "find": "    faults.push(...flat.bad.map(unreadable))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "评审须知指针：链接核不了，写了就红"
+      ]
+    },
+    {
+      "id": "M-H271-aj",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "标题里的反引号取原文：带反引号的标题对不上",
+      "find": "t.type === 'codespan' ? (t as Tokens.Codespan).text : t.raw).join('')",
+      "replace": "t.raw).join('')",
+      "by": "test",
+      "kills": [
+        "评审须知指针：每种写法都指得到的不报"
+      ]
+    },
+    {
+      "id": "M-H271-ak",
+      "req": "harness",
+      "file": "scripts/check/review-pointers.ts",
+      "why": "被指小节的文件读不到时不报",
       "find": "    if (top === undefined) { faults.push(`${REVIEW_FILE} 指 \\`${path}\\` 的${what}，那份文件读不到`); return undefined }",
       "replace": "    if (top === undefined) return undefined",
       "by": "test",
@@ -44126,19 +44260,7 @@
       ]
     },
     {
-      "id": "M-H271-aa",
-      "req": "harness",
-      "file": "scripts/check/review-pointers.ts",
-      "why": "文件不在时紧跟的书名号不先认下，另报一处「没紧跟」",
-      "find": "      const section = next?.type === 'text' ? SECTION_AFTER.exec(next.raw) : null\n      if (section) used.add(next)\n      if (path.startsWith('/')",
-      "replace": "      const section = next?.type === 'text' ? SECTION_AFTER.exec(next.raw) : null\n      if (path.startsWith('/')",
-      "by": "test",
-      "kills": [
-        "评审须知指针：文件不在时紧跟的书名号不另报一处"
-      ]
-    },
-    {
-      "id": "M-H271-ab",
+      "id": "M-H271-al",
       "req": "harness",
       "file": "scripts/check/adr-sync.ts",
       "why": "npm run adr 不再核 REVIEW.md",
@@ -44146,7 +44268,19 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "决策记录同步的入口：REVIEW.md 点名的文件不在，报到标准错误（ADR-271）"
+        "决策记录同步的入口：只有 REVIEW.md 点名的文件不在，报到标准错误、以 1 退出（ADR-271）"
+      ]
+    },
+    {
+      "id": "M-H271-am",
+      "req": "harness",
+      "file": "scripts/check/adr-sync.ts",
+      "why": "REVIEW.md 的问题只打印、不算进退出码",
+      "find": "  faults.push(...reviewPointerFaults(read(REVIEW_FILE), { kind: pathKind, read, adrNums }))\n",
+      "replace": "  for (const l of reviewPointerFaults(read(REVIEW_FILE), { kind: pathKind, read, adrNums })) console.error(l)\n",
+      "by": "test",
+      "kills": [
+        "决策记录同步的入口：只有 REVIEW.md 点名的文件不在，报到标准错误、以 1 退出（ADR-271）"
       ]
     }
   ],
