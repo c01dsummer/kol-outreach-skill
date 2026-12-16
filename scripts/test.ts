@@ -632,11 +632,19 @@ function xlsxPart(path: string, part: string): string {
   throw new Error(`xlsx 里找不到 ${part}`)
 }
 
-const mk = (p: 'tiktok' | 'instagram', h: string, over: Partial<Creator> = {}): Creator => ({
-  platform: p, handle: h, nickname: h, followers: 10000, post_count: 50,
-  bio: null, bio_links: [], verified: false, profile_url: '',
-  source_keyword: 'k', source_dimension: 'category', recent_posts: [], ...over,
-})
+/**
+ * 夹具构造器。简介默认 null（查过、对方没写）。简介只有三态，空串不是一态（需求所有者 2026-09-19 裁决，ADR-91）：
+ * 默认值或哪条测试传进来的是空串，这里当场抛错，那条测试就红 —— 不让测试围着一个契约里没有的态写断言（ADR-274）。
+ */
+const mk = (p: 'tiktok' | 'instagram', h: string, over: Partial<Creator> = {}): Creator => {
+  const c: Creator = {
+    platform: p, handle: h, nickname: h, followers: 10000, post_count: 50,
+    bio: null, bio_links: [], verified: false, profile_url: '',
+    source_keyword: 'k', source_dimension: 'category', recent_posts: [], ...over,
+  }
+  if (c.bio === '') throw new Error(`夹具 ${p}:${h} 的简介是空字符串：简介只有缺席（没查过）、null（查过、对方没写）、有内容三态，空串不是一态（ADR-91）`)
+  return c
+}
 
 const PUBLIC_SOURCE: MetricSource = {
   kind: 'public_api', provider: 'tikhub', endpoint: '/user-posts',
@@ -760,6 +768,9 @@ suite('P1', 'profile 查回来了、对方没写简介 —— 别再当成「还
   eq('查过、没写简介、有外链 → 不用再补', needsProfile(c({ bio: null, bio_links: ['https://x'] })), false)
   ok('没查过 → 还是要补', needsProfile(c({ bio: undefined, bio_links: ['https://x'] })))
   criterion('P1.c')
+  // ADR-274：夹具构造器自己拦空串简介（ADR-91 那张欠条「没有任何检查拦得住有人把夹具默认值改回空串」）
+  const mkRefuses = (() => { try { mk('tiktok', 'empty-bio', { bio: '' }); return false } catch { return true } })()
+  ok('夹具构造器遇到空字符串简介当场抛错（空串不是一态）', mkRefuses)
 }
 
 })
@@ -3041,7 +3052,6 @@ const MATCH: Array<[string, string, Record<string, unknown>, string, string]> = 
   ['要逐字连着出现：原文里隔开的两个词拼不成一段', 'bio', { bio: '3-ingredient recipes for busy mornings' }, 'busy recipes', 'quote_missing'],
   ['简介缺席（没查过）是对不了，不说成没有', 'bio', { posts: [POST], nickname: 'Mei Lin' }, 'busy mornings', 'not_queried'],
   ['简介是 null（查过、他没写）是原文对不上', 'bio', { bio: null }, 'busy mornings', 'quote_missing'],
-  ['简介是空串（查过、是空的）是原文对不上', 'bio', { bio: '' }, 'busy mornings', 'quote_missing'],
   ['作品文案：不在第一条、在第二条里也算对得上', 'post', { posts: ['Morning run vlog', POST] }, 'yes I show the cleanup every time', 'matched'],
   ['作品文案：两条文案各一半拼起来的不算', 'post', { posts: ['Day 12 of my smoothie', 'series and cleanup'] }, 'smoothie series', 'quote_missing'],
   ['作品文案查过而没有这段是原文对不上', 'post', { posts: ['Morning run vlog'] }, 'smoothie series', 'quote_missing'],
@@ -10835,6 +10845,24 @@ await main()
     profile_url: '', source_keyword: 'k', source_dimension: 'category' }
   eq('P1.l 盘上播放数写成 null 的作品打分时不算爆款，与没有作品同分',
     scoreCreator({ ...base, recent_posts: [{ desc: '', plays: null as unknown as number }] }) - scoreCreator({ ...base, recent_posts: [] }), 0)
+}
+// 作者写（ADR-274）：简介只有三态 —— 缺席是没查过、null 是查过对方没写、非空字符串是写了；空串不是一态
+// （需求所有者 2026-09-19 裁决，ADR-91）。读入名单时空串拒收，不猜它是哪一种，由人改成其中一种
+{
+  criterion('D21.z')
+  ok('D21.z creators.json 里简介写成空字符串时读入被拒绝', refused(record('z_a', { bio: '' })))
+  ok('D21.z creators.raw.json 里简介写成空字符串时读入被拒绝', refusal(dirWith([record('z_c')], [record('z_c', { bio: '' })])) !== undefined)
+  const zDir = dirWith([record('z_empty', { bio: '' }), record('z_fine', { bio: 'hi' })], [record('z_raw', { bio: '' })])
+  const zSaid = refusal(zDir) ?? ''
+  ok('D21.z 拒绝时逐条点名账号、bio 这一格与读到的值，两个文件的都报、合规的不报',
+    zSaid.includes('z_empty') && zSaid.includes('bio 是 ""') && zSaid.includes('z_raw') && !zSaid.includes('z_fine'))
+  ok('D21.z 拒绝时说清怎么改：查过对方没写写 null，没查过或拿不准删掉这个字段', zSaid.includes('写 null') && zSaid.includes('删掉这个字段'))
+  const bioOf = (extra: Record<string, unknown>): unknown => {
+    const r = loaded(record('z_ok', extra))
+    return typeof r === 'object' && r !== null ? ['bio' in r, (r as Record<string, unknown>).bio] : r
+  }
+  eq('D21.z 简介三态（缺席、null、有内容）照常读入、值不变', [bioOf({}), bioOf({ bio: null }), bioOf({ bio: 'hi' })],
+    [[false, undefined], [true, null], [true, 'hi']])
 }
 rmSync(kol80Root, { recursive: true, force: true })
 }
@@ -21062,6 +21090,21 @@ suite('P1', '适配器的缺失、查过为空与真实值保持可区分')
       .search({ keyword: 'k', dimension: 'category', platform: 'tiktok' }, 'US', 0)).creators[0]
   eq('搜索未返回粉丝数时仍是未查询', (await search({})).followers, undefined)
   eq('搜索占位作品数零不成为真实零', (await search({ aweme_count: 0 })).post_count, undefined)
+
+  // P1.r（ADR-274）：简介空串不是一态（需求所有者 2026-09-19 裁决，ADR-91）。供应商回空串时在适配器里就转成三态之一，
+  // 不往名单里存：profile 查回来了，空串只说明对方没写；搜索结果是精简版，空串不证明对方没写，只算没查过
+  criterion('P1.r')
+  const tkEmpty = await stub({ data: { userInfo: { user: { nickname: 'n', signature: '' }, stats: {} } } }).profileTikTok('x')
+  eq('P1.r TikTok 主页已查、简介是空字符串时记为查过没有（null），不存空字符串', tkEmpty.bio, null)
+  const igEmpty = await stub({ data: { user: { full_name: 'n', biography: '' } } }).profileInstagram('x')
+  eq('P1.r Instagram 主页已查、简介是空字符串时记为查过没有（null），不存空字符串', igEmpty.bio, null)
+  const searchEmpty = await search({ signature: '' })
+  ok('P1.r 搜索结果里简介是空字符串时记为未查询（缺席），不存空字符串', searchEmpty !== undefined && !('bio' in searchEmpty && searchEmpty.bio !== undefined))
+  // 阳性对照：有内容的照原样记下，不被上面几条顺手吞掉
+  eq('P1.r 主页与搜索结果里简介有内容时照原样记下',
+    [(await stub({ data: { userInfo: { user: { nickname: 'n', signature: 'hi' }, stats: {} } } }).profileTikTok('x')).bio,
+     (await stub({ data: { user: { full_name: 'n', biography: 'hi' } } }).profileInstagram('x')).bio,
+     (await search({ signature: 'hi' })).bio], ['hi', 'hi', 'hi'])
 }
 })
 // ═══════════ P1.p：搜索结果拆读那一步，没给的粉丝数、作品数记未查询 ═══════════
@@ -26684,14 +26727,14 @@ criterion('U12.e');
   eq('U12.e 数组插值各项齐全时照逗号连、逐项转义', arrayOutcome([1, '<b>']), '<i>1,&lt;b&gt;</i>')
   const platform = outcome(one({ platform: undefined as never }), fullMeta)
   ok('缺值不写成空：卡片平台缺了时报告不出、点名平台样式那一格', platform !== '报告照出了' && platform.includes('class="pf ▯"') && !platform.startsWith('别的错'))
-  // P1.o 的两条变异要点名字面写死的断言（隔离会话那一块的断言名是循环里拼的），这里各补一条
+  // P1.q 的两条变异要点名字面写死的断言（隔离会话那一块的断言名是循环里拼的），这里各补一条
   const page = (over: Partial<Creator>) => renderHtml(one(over), fullMeta as never)
-  ok('P1.o 卡片上邮箱没查过时写邮箱未查询、不写无邮箱', page({ email: undefined }).includes('邮箱未查询') && !page({ email: undefined }).includes('无邮箱'))
-  ok('P1.o 卡片上简介没查过时写简介未查询', page({ bio: undefined }).includes('简介未查询') && !page({ bio: null }).includes('简介未查询'))
+  ok('P1.q 卡片上邮箱没查过时写邮箱未查询、不写无邮箱', page({ email: undefined }).includes('邮箱未查询') && !page({ email: undefined }).includes('无邮箱'))
+  ok('P1.q 卡片上简介没查过时写简介未查询', page({ bio: undefined }).includes('简介未查询') && !page({ bio: null }).includes('简介未查询'))
   // CodeRabbit 第一轮：查过对方没写时，简介那一行整行不出（不是留一行空的）
   const bioRows = (html: string) => html.split('<div class="bio">').length - 1
-  ok('P1.o 卡片上简介查过为空（null、空串）时不出简介那一行（比有简介时整好少一行）',
-    [null, ''].every(bio => bioRows(page({ bio })) === bioRows(page({ bio: 'x' })) - 1) && page({ bio: 'x' }).includes('<div class="bio">x</div>'))
+  ok('P1.q 卡片上简介查过对方没写（null）时不出简介那一行（比有简介时整好少一行）',
+    bioRows(page({ bio: null })) === bioRows(page({ bio: 'x' })) - 1 && page({ bio: 'x' }).includes('<div class="bio">x</div>'))
 }
 {
   // 作者写（ADR-231）：U12.e 后半句「报告页面的代码里拼文字一律走这种写法」读 report.ts 的语法树核，不按字面搜。
@@ -26735,7 +26778,8 @@ criterion('U12.e');
 }
 {
   // 这一块由只读了 P1、U12 准入读物包的隔离会话写成（ADR-231 第七节），搬进来时一字未改
-// ===== P1.n / P1.o / U12.e（缺值那一半）：只按准入读物包（需求、签名、对外文档）写，不看实现 =====
+  // ADR-274 改过：删掉简介是空字符串的两条断言（空字符串不是一态），断言名里退役的 P1.o 改成接替它的 P1.q
+// ===== P1.n / P1.q / U12.e（缺值那一半）：只按准入读物包（需求、签名、对外文档）写，不看实现 =====
 
 // ---------- 工具 ----------
 const U = undefined as unknown as {};
@@ -26860,9 +26904,9 @@ for (const [vn, opt] of VIEWS) {
   ok(`P1.n 阳性对照（${vn}）：副标题写目标市场`, out.includes('目标市场 US'));
   ok(`P1.n 阳性对照（${vn}）：报告里有关键词`, out.includes('portable charger'));
   eq(`P1.n 阳性对照（${vn}）：报告里没有 undefined、NaN、可见的 null`, leaks(out), []);
-  ok(`P1.o 阳性对照（${vn}）：邮箱有值时显示邮箱、不出两种缺值说法`,
+  ok(`P1.q 阳性对照（${vn}）：邮箱有值时显示邮箱、不出两种缺值说法`,
     out.includes(EMAIL) && !out.includes('邮箱未查询') && !out.includes('无邮箱'));
-  ok(`P1.o 阳性对照（${vn}）：简介有值时显示简介、不出「简介未查询」`,
+  ok(`P1.q 阳性对照（${vn}）：简介有值时显示简介、不出「简介未查询」`,
     out.includes(BIO) && !out.includes('简介未查询'));
   ok(`P1.n 阳性对照（${vn}）：未提供人工审核统计时写明「人工审核统计未提供」`, out.includes('人工审核统计未提供'));
 }
@@ -26967,7 +27011,7 @@ for (const [vn, opt, isProd] of VIEWS) {
   }
 }
 
-// ---------- P1.o 卡片上邮箱、简介三态可分辨 ----------
+// ---------- P1.q 卡片上邮箱、简介三态可分辨 ----------
 for (const [vn, opt] of VIEWS) {
   const withEmail = (set: (c: any) => void): string => {
     const c = baseCreator();
@@ -26975,29 +27019,26 @@ for (const [vn, opt] of VIEWS) {
     return tryRender([c], baseMeta(), opt).out ?? '';
   };
   const eUndef = withEmail((c) => { delete c.email; });
-  ok(`P1.o 邮箱没查过（缺席）时（${vn}）显示「邮箱未查询」、不显示「无邮箱」`,
+  ok(`P1.q 邮箱没查过（缺席）时（${vn}）显示「邮箱未查询」、不显示「无邮箱」`,
     eUndef.includes('邮箱未查询') && !eUndef.includes('无邮箱'));
   const eNull = withEmail((c) => { c.email = null; });
-  ok(`P1.o 邮箱查过没有（null）时（${vn}）显示「无邮箱」、不显示「邮箱未查询」`,
+  ok(`P1.q 邮箱查过没有（null）时（${vn}）显示「无邮箱」、不显示「邮箱未查询」`,
     eNull.includes('无邮箱') && !eNull.includes('邮箱未查询'));
   const eEmpty = withEmail((c) => { c.email = ''; });
-  ok(`P1.o 邮箱查过没有（空串）时（${vn}）显示「无邮箱」、不显示「邮箱未查询」`,
+  ok(`P1.q 邮箱查过没有（空串）时（${vn}）显示「无邮箱」、不显示「邮箱未查询」`,
     eEmpty.includes('无邮箱') && !eEmpty.includes('邮箱未查询'));
   const eVal = withEmail((c) => { c.email = 'carol@example.org'; });
-  ok(`P1.o 邮箱有值时（${vn}）显示那个邮箱、两种缺值说法都不出`,
+  ok(`P1.q 邮箱有值时（${vn}）显示那个邮箱、两种缺值说法都不出`,
     eVal.includes('carol@example.org') && !eVal.includes('无邮箱') && !eVal.includes('邮箱未查询'));
 
   const bVal = withEmail((c) => { c.bio = 'Gadget nerd ZQX'; });
   const emptyLine = bVal.split('Gadget nerd ZQX').join('');
   const bUndef = withEmail((c) => { delete c.bio; });
-  ok(`P1.o 简介没查过（缺席）时（${vn}）显示「简介未查询」`, bUndef.includes('简介未查询'));
+  ok(`P1.q 简介没查过（缺席）时（${vn}）显示「简介未查询」`, bUndef.includes('简介未查询'));
   const bNull = withEmail((c) => { c.bio = null; });
-  ok(`P1.o 简介查过没写（null）时（${vn}）不显示「简介未查询」`, bNull !== '' && !bNull.includes('简介未查询'));
-  ok(`P1.o 简介查过没写（null）时（${vn}）不出简介那一行（不是留一行空简介）`, bNull !== '' && bNull !== emptyLine);
-  const bEmpty = withEmail((c) => { c.bio = ''; });
-  ok(`P1.o 简介查过没写（空串）时（${vn}）不显示「简介未查询」`, bEmpty !== '' && !bEmpty.includes('简介未查询'));
-  ok(`P1.o 简介查过没写（空串）时（${vn}）不出简介那一行（不是留一行空简介）`, bEmpty !== '' && bEmpty !== emptyLine);
-  ok(`P1.o 简介有值时（${vn}）显示简介、不显示「简介未查询」`,
+  ok(`P1.q 简介查过没写（null）时（${vn}）不显示「简介未查询」`, bNull !== '' && !bNull.includes('简介未查询'));
+  ok(`P1.q 简介查过没写（null）时（${vn}）不出简介那一行（不是留一行空简介）`, bNull !== '' && bNull !== emptyLine);
+  ok(`P1.q 简介有值时（${vn}）显示简介、不显示「简介未查询」`,
     bVal.includes('Gadget nerd ZQX') && !bVal.includes('简介未查询'));
 }
 
@@ -27049,7 +27090,7 @@ for (const [vn, opt] of VIEWS) {
   const obj = { a: 1 };
   ok('U12.e need 有值时交回同一个值、不另造', need(obj, '某个对象') === obj);
 }
-  criterion('P1.o')
+  criterion('P1.q')
 }
 })
 

@@ -100,6 +100,11 @@ export const CONDITIONS: readonly Condition[] = [
     pin: 'a50d6bd99d943a33',
     name: '变异目录里不再有豁免（只算这一腿）',
     probe: { judge: 'tree-number', measure: { kind: 'catalog-exemptions' }, op: '=', line: 0 } },
+  // 原文：「`docs/两句话追问记录.md` 攒满二十行（表头与分隔行之外），需求所有者看了数、判这两句不值得留时」：只算前一腿：那份文件只装一张表，表头与分隔行两行，满二十行是行数到 22
+  { binds: 'ADR-272 第 72 行', kind: '死亡条件',
+    pin: 'bad79c6b878f8423',
+    name: '两句话追问记录攒满二十行（文件行数到 22；只算前一腿）',
+    probe: { judge: 'tree-number', measure: { kind: 'lines', path: 'docs/两句话追问记录.md' }, op: '>=', line: 22 } },
 ]
 
 /* ───────────── 原料 ───────────── */

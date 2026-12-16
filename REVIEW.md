@@ -14,11 +14,11 @@
 | 模块边界与契约 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) —— **人维护；只有[顺序契约表](docs/ARCHITECTURE.md#顺序契约)点名的变异有机器核（[ADR-148](docs/adr/ADR-148-顺序契约表的字面绑定接进变异一步：点名的变异要在，file-要在.md)），别的当索引读别当证据读** |
 | 某个决定为什么长这样；PR 新增了决策记录时，要不要提同类候选、怎么提 | [`docs/adr/`](docs/adr/) 与它的 [`README.md`](docs/adr/README.md)（索引；[「同类」一节](docs/adr/README.md#同类)） |
 
-**六条这里特别在意的**：可算的数不许写进散文和注释，要么钉一棵不会再动的树、
+**这里特别在意的几条**：可算的数不许写进散文和注释，要么钉一棵不会再动的树、
 要么只写命令不写输出（[ADR-73](docs/adr/ADR-73-一条讲写数要核正本的提交，自己带了个没核过的数.md)、[ADR-82](docs/adr/ADR-82-可算的数不写输出：全仓扫出-47-处，36-处已经在说假话.md)）—— 但**时间数不是树的函数**，钉了树也复现
 不出来（[ADR-99 第一节](docs/adr/ADR-99-自检夹具成组选跑：省下四分之一，两条依赖边-tsc-看不见.md#一计时怎么报给-cpu给区间或者只写命令)：同一棵树的全链墙钟跑出过 603 s 和 788 s），计时要给抗抢占的
 量（CPU 时间）与多次的区间；一句承诺往往有多份副本，改一处要点名逐个过、
-不要 grep（[`docs/SYNC.md`](docs/SYNC.md)）；改 `process/` 的，逐句问「换个项目还成立吗」（同一份的[「一条判别规则」](docs/SYNC.md#一条判别规则)）；新写的文字，编号要紧跟白话、不写行号、新造的词进术语表（[`AGENTS.md`「汇报纪律」](AGENTS.md#汇报纪律)第 4、5 条、[`docs/GLOSSARY.md`](docs/GLOSSARY.md)）。每处要用到的事实问一句：**是不是自己从给人看的文字（名字、注释、排好版的输出）里推出来的，其实能直接问工具要确切答案**（[`process/3-BUILD.md` 第 8 条](process/3-BUILD.md#8-要用到的事实先写清楚找谁要能问权威的不从给人看的文字里推)，本仓库的权威见 [`docs/CONVENTIONS.md` 第 13 条](docs/CONVENTIONS.md#13-从给人看的文字里推事实--本仓库的权威各是谁)）；同一处连着两轮挑出毛病的，指出来，让作者改设计而不是再补（[`process/6-INTEGRATE.md`「同一处连着两轮」](process/6-INTEGRATE.md#同一处连着两轮被挑出毛病停手改设计)）。
+不要 grep（[`docs/SYNC.md`](docs/SYNC.md)）；改 `process/` 的，逐句问「换个项目还成立吗」（同一份的[「一条判别规则」](docs/SYNC.md#一条判别规则)）；新写的文字，编号要紧跟白话、不写行号、新造的词进术语表（[`AGENTS.md`「汇报纪律」](AGENTS.md#汇报纪律)第 4、5 条、[`docs/GLOSSARY.md`](docs/GLOSSARY.md)）。每处要用到的事实问一句：**是不是自己从给人看的文字（名字、注释、排好版的输出）里推出来的，其实能直接问工具要确切答案**（[`process/3-BUILD.md` 第 8 条](process/3-BUILD.md#8-要用到的事实先写清楚找谁要能问权威的不从给人看的文字里推)，本仓库的权威见 [`docs/CONVENTIONS.md` 第 13 条](docs/CONVENTIONS.md#13-从给人看的文字里推事实--本仓库的权威各是谁)）；同一处连着两轮挑出毛病的，指出来，让作者改设计而不是再补（[`process/6-INTEGRATE.md`「同一处连着两轮」](process/6-INTEGRATE.md#同一处连着两轮被挑出毛病停手改设计)）。另外，没参与写的 Claude 做独立复核时，照原文提[第三层那两句话](process/README.md#第三层--只能靠自觉的部分--会因工具而异要承认)（[`process/README.md`](process/README.md)）；怎么问、作者怎么答、怎么记见 [ADR-272](docs/adr/ADR-272-第三层那两句话由独立复核照问，每问一次记一行，满二十行交需求所有.md)。
 
 **四个坑**：中文文件名要 `-c core.quotePath=false`，否则 `git ls-files` 一个 ADR 都取不到；
 可能是浅克隆而 `git log` 不会说它被截断；换个说法就躲过检索（搜关键词别搜整句，
