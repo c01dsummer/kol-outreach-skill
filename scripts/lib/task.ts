@@ -93,8 +93,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /**
  * D21.t：名单被手改坏时，在读入处就指出是哪个文件、第几条、哪个字段 ——
  * 不然它要到后面的同人识别、打分里才以 `toLowerCase is not a function` 一类的话崩掉。
- * 只查会崩或会错的这几种（逐字段试探 render 得出，ADR-192），加上粉丝数、作品数与记怪值的那个字段（D21.u，ADR-227）；
- * 其余字段的类型不在此查。
+ * 只查会崩或会错的这几种（逐字段试探 render 得出，ADR-192），加上粉丝数、作品数与记怪值的那个字段（D21.u，ADR-227），
+ * 以及简介（D21.z，ADR-274）；其余字段的类型不在此查。
  */
 const COUNT_FIELDS = ['followers', 'post_count'] as const
 
@@ -123,6 +123,11 @@ function recordShapeProblems(file: string, index: number, creator: unknown): str
     if (value !== undefined && !(typeof value === 'number' && Number.isInteger(value) && value >= 0))
       problems.push(wrong(field, '非负整数（未查询时删掉这个字段；旧版本可能把供应商给的怪值原样存了进来，不知道真值就删掉这个字段，再在 invalid_from_provider 里写上它的名字，报告就显示未知）'))
   }
+  // D21.z：简介只有三态（需求所有者 2026-09-19 裁决，ADR-91）：缺席是没查过、null 是查过对方没写、非空字符串是写了。
+  // 空串不是一态，不猜它是哪一种：拒收，由人改成其中一种。不是字符串的简介照旧放过：算哪一态需求所有者没定，
+  // 而采集时供应商回的怪值会原样存下，拦了就让自己写的名单过不了自己的读入（ADR-274 第六节那张欠条）
+  if (creator.bio === '')
+    problems.push(wrong('bio', '非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段；旧版本可能把供应商回的空字符串原样存了进来）'))
   const invalid = creator.invalid_from_provider
   if (invalid !== undefined) {
     if (!Array.isArray(invalid) || !invalid.every(name => (COUNT_FIELDS as readonly unknown[]).includes(name))

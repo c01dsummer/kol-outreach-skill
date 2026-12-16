@@ -20,7 +20,7 @@ interface Creator {
   // 供应商对 followers / post_count 给了值、却不是有限非负整数（字符串、负数、小数、无穷）：
   // 那一项留缺席，把字段名记进这里（已查询但未取得有效值，交付里显示「未知」）；给 null 或不给仍算未查询（P1.m）
   invalid_from_provider?: Array<'followers' | 'post_count'>
-  bio?:          string
+  bio?:          string | null  // 缺席=没查过，null=查过对方没写；空字符串不是一态，供应商回空串时适配器转成前两种之一（P1.r）
   bio_links:     string[]      // ★ 跨平台同人识别用，两边都归一化成数组
   verified:      boolean
   is_private?:   boolean
