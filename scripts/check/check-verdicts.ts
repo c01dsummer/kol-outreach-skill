@@ -9,15 +9,18 @@
  * `VERDICTS_RUN_ATTEMPT`（第几次尝试）；不给就是定时扫：最近 `VERDICTS_SWEEP_DAYS` 天（默认 7）里 PR 上的全部运行，留档里还没有的补上。
  * 设了 `VERDICTS_DRY_RUN=1` 就只打出要追加的行，不写评论（本地拿真实的几跑试读用）。
  *
- * 每次都只补留档里还没有的键（运行 + 第几次尝试 + 哪道检查），所以重复跑、几种触发叠在一起都不会记重；只追加，不改旧行。
- * 取不到、对不上的一律写「无从确认」，不写成没红；认不出是哪条 PR、写评论出错就打一条 warning 或 error，
- * 以 1 退出（Actions 页上看得见），漏下的由下一次触发或每天那一扫补上。
+ * 一跑是哪条 PR 的，从那一跑的日志里 runner 自己写的那一行读（`prFromLog`）；运行记录里挂的 PR 与「头提交在哪几条 PR 上」只拿来先找留档评论、
+ * 省得每跑都取日志 —— 找到的那条留档里这一跑的键都已有确定结论，就不再取；否则取日志、按日志里的号记。
+ * 每次只追加留档里还没有确定结论的键（运行 + 第几次尝试 + 哪道检查），记过「无从确认」的读到了别的结论再追加一行；不改旧行。
+ * 取不到、对不上的一律写「无从确认」，不写成没红；一个 job 都没起过、或还没写到 PR 号那一行就被取消的运行认不出是哪条 PR，不留档，打一条 warning。
+ * 写评论出错就打一条 error、以 1 退出（Actions 页上看得见），漏下的由下一次触发或每天那一扫补上。
  */
 import fs from 'node:fs'
 
 import {
-  CHAIN_JOB, CHAIN_STEP_NAME, CHECKS, COMMENT_HEAD, COMMENT_LIMIT, MARKER, type CheckVerdict, type JobRecord, type RunInfo,
-  SAME_SPOT_STEP, chainVerdict, keysIn, rowKey, rowOf, sameSpotVerdict, stripStamp,
+  CHECKS, type CheckVerdict, type JobRecord, MARKER, type RunInfo,
+  chainVerdict, commentWrites, isChainJob, isChainStep, isSameSpotJob, isSameSpotStep, keysIn, needsLook, prFromLog, rowKey, rowOf,
+  sameSpotVerdict, shouldAppend, stripStamp,
 } from './check-verdicts-rule.js'
 
 function need(name: string): string {
@@ -31,6 +34,7 @@ const dryRun = process.env.VERDICTS_DRY_RUN === '1'
 const pkg = (JSON.parse(fs.readFileSync('package.json', 'utf8')) as { name: string }).name
 const BOT = 'github-actions[bot]'
 const PR_EVENTS = new Set(['pull_request', 'pull_request_review'])
+const WORKFLOWS = ['check.yml', 'same-spot.yml']
 
 const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }
 
@@ -52,145 +56,165 @@ async function pages<T>(path: string, pick: (page: unknown) => T[]): Promise<T[]
   }
 }
 
-/** job 日志原文按行（已去时间戳）。取不到交回 undefined —— 判定那边记「无从确认」，不当成没红 */
+/** job 日志原文按行（已去时间戳），按 job 记下来不重取。取不到交回 undefined —— 判定那边记「无从确认」，下一次还会再读 */
+const logs = new Map<number, string[] | undefined>()
 async function logOf(jobId: number): Promise<string[] | undefined> {
-  const res = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${jobId}/logs`, { headers })
-  if (!res.ok) return undefined
-  return (await res.text()).split(/\r?\n/).map(stripStamp)
+  if (!logs.has(jobId)) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${jobId}/logs`, { headers })
+    logs.set(jobId, res.ok ? (await res.text()).split(/\r?\n/).map(stripStamp) : undefined)
+  }
+  return logs.get(jobId)
 }
 
 interface Run {
   id: number; run_attempt: number; event: string; status: string; path: string; head_branch: string; head_sha: string
-  html_url: string; updated_at: string; pull_requests: Array<{ number: number }>
+  html_url: string; updated_at: string; run_started_at: string; pull_requests: Array<{ number: number }>
 }
+type Todo = { run: Run; attempt: number }
 
-/** 一跑的一次尝试：哪份工作流就判哪几道 */
-async function verdictsOf(run: Run, attempt: number): Promise<{ info: RunInfo; rows: Array<{ v: CheckVerdict; at: string | null }> }> {
-  const a = await api<Run>(`actions/runs/${run.id}/attempts/${attempt}`)
-  const jobs = await pages<JobRecord>(`actions/runs/${run.id}/attempts/${attempt}/jobs`, p => (p as { jobs: JobRecord[] }).jobs)
-  const info: RunInfo = { id: run.id, attempt, url: `${run.html_url}/attempts/${attempt}`, event: a.event, headSha: a.head_sha, completedAt: a.updated_at }
-  // 日志只在那一步真起过、又不是 success 就够判的时候才取（检查链那一步 success 也要取：得看这一跑的检查链里有没有这两步）
-  const startedJob = (isJob: (j: JobRecord) => boolean, isStep: (name: string) => boolean, needOnSuccess: boolean) => {
-    const js = jobs.filter(isJob)
-    if (js.length !== 1) return undefined
-    const st = (js[0].steps ?? []).filter(x => isStep(x.name))
-    if (st.length !== 1 || st[0].conclusion === null || st[0].conclusion === 'skipped') return undefined
-    return st[0].conclusion === 'success' && !needOnSuccess ? undefined : js[0]
-  }
-  const at = (isJob: (j: JobRecord) => boolean) => { const js = jobs.filter(isJob); return js.length === 1 ? js[0].completed_at : null }
-  if (run.path.endsWith('/same-spot.yml')) {
-    const isJob = (j: JobRecord) => j.name === CHECKS.sameSpot
-    const job = startedJob(isJob, n => n === SAME_SPOT_STEP, false)
-    return { info, rows: [{ v: sameSpotVerdict(jobs, job === undefined ? undefined : await logOf(job.id)), at: at(isJob) }] }
-  }
-  const isJob = (j: JobRecord) => j.name.startsWith(CHAIN_JOB)
-  const job = startedJob(isJob, n => n.startsWith(CHAIN_STEP_NAME), true)
-  const log = job === undefined ? undefined : await logOf(job.id)
-  return { info, rows: ([[CHECKS.adr, 'adr'], [CHECKS.audit, 'audit']] as const).map(([c, step]) => ({ v: chainVerdict(c, step, jobs, log, pkg), at: at(isJob) })) }
-}
+const isSameSpotRun = (r: Run) => r.path.endsWith('/same-spot.yml')
+const checksOf = (r: Run) => (isSameSpotRun(r) ? [CHECKS.sameSpot] : [CHECKS.adr, CHECKS.audit])
 
-/** 这一跑是哪条 PR 的：运行记录里挂着恰好一条就是它；没挂（PR 合了或关了以后，运行记录里这一栏会空）就问这个头提交在哪几条 PR 上，分支名也对得上的恰好一条才认 */
-async function prOf(run: Run): Promise<number | undefined> {
+/** 先去哪条 PR 的留档里看：运行记录里挂着的恰好一条，没挂就问头提交在哪几条 PR 上、分支名对得上的恰好一条。只用来找评论，不用来记 */
+const guesses = new Map<string, number | undefined>()
+async function lookupPr(run: Run): Promise<number | undefined> {
   const nums = [...new Set(run.pull_requests.map(p => p.number))]
   if (nums.length === 1) return nums[0]
-  if (nums.length > 1) { console.log(`::warning title=检查结论留档::运行 ${run.id} 记在不止一条 PR 名下（${nums.join('、')}），没留档`); return undefined }
-  const prs = await api<Array<{ number: number; head: { ref: string } }>>(`commits/${run.head_sha}/pulls`)
-  const hit = prs.filter(p => p.head.ref === run.head_branch)
-  if (hit.length === 1) return hit[0].number
-  console.log(`::warning title=检查结论留档::认不出运行 ${run.id} 是哪条 PR 的（头提交 ${run.head_sha.slice(0, 7)}、分支 ${run.head_branch} 对上 ${hit.length} 条），没留档`)
+  const k = `${run.head_sha}/${run.head_branch}`
+  if (!guesses.has(k)) {
+    const prs = await api<Array<{ number: number; head: { ref: string } }>>(`commits/${run.head_sha}/pulls`)
+    const hit = prs.filter(p => p.head.ref === run.head_branch)
+    guesses.set(k, hit.length === 1 ? hit[0].number : undefined)
+  }
+  return guesses.get(k)
+}
+
+/** 每条 PR 的留档评论与已记的键，读一次 */
+type Ledger = { last?: { id: number; body: string }; have: Map<string, string>; fresh: Array<{ when: string; row: string }> }
+const ledgers = new Map<number, Ledger>()
+async function ledgerOf(pr: number): Promise<Ledger> {
+  if (!ledgers.has(pr)) {
+    const comments = (await pages<{ id: number; body: string; user: { login: string } }>(`issues/${pr}/comments`, p => p as never))
+      .filter(c => c.user.login === BOT && c.body.startsWith(MARKER))
+    ledgers.set(pr, { last: comments.at(-1), have: keysIn(comments.map(c => c.body)), fresh: [] })
+  }
+  return ledgers.get(pr)!
+}
+
+/** 一跑是哪条 PR 的：从这一次尝试里真起过的 job 的日志里读，读到恰好一个号为止；同一跑各次尝试是同一条 PR，按运行记下来 */
+const prOfRun = new Map<number, number>()
+async function prFromJobs(run: Run, jobs: readonly JobRecord[]): Promise<number | undefined> {
+  const known = prOfRun.get(run.id)
+  if (known !== undefined) return known
+  const started = (j: JobRecord) => (j.steps ?? []).some(s => s.name !== 'Set up job' && s.conclusion !== null && s.conclusion !== 'skipped')
+  // 检查链与「同一处」那个 job 排前面：判定反正要它的日志
+  const order = [...jobs.filter(j => isChainJob(j) || isSameSpotJob(j)), ...jobs.filter(j => !isChainJob(j) && !isSameSpotJob(j))]
+  for (const j of order.filter(started)) {
+    const pr = prFromLog((await logOf(j.id)) ?? [])
+    if (pr !== undefined) { prOfRun.set(run.id, pr); return pr }
+  }
   return undefined
 }
 
-const WORKFLOWS = ['check.yml', 'same-spot.yml']
-type Todo = { run: Run; attempt: number }
+/** 一跑的一次尝试：认出是哪条 PR 的、判出几道检查，该记的行挂到那条 PR 的待写里 */
+async function look({ run, attempt }: Todo): Promise<void> {
+  const keys = checksOf(run).map(c => rowKey(run.id, attempt, c))
+  const guess = await lookupPr(run)
+  if (guess !== undefined) {
+    const g = await ledgerOf(guess)
+    if (!keys.some(k => needsLook(g.have, k))) return
+  }
 
-/** 一次尝试的每一次（重跑过的，第 1 次到最后一次都算，各是一行） */
-function attemptsOf(r: Run): Todo[] { return Array.from({ length: r.run_attempt }, (_u, i) => ({ run: r, attempt: i + 1 })) }
+  const a = await api<Run>(`actions/runs/${run.id}/attempts/${attempt}`)
+  const jobs = await pages<JobRecord>(`actions/runs/${run.id}/attempts/${attempt}/jobs`, p => (p as { jobs: JobRecord[] }).jobs)
+  const pr = await prFromJobs(run, jobs)
+  if (pr === undefined) {
+    console.log(`::warning title=检查结论留档::运行 ${run.id} 第 ${attempt} 次：日志里读不出是哪条 PR 的（一个 job 都没起过、还没写到那一行就被取消，或日志取不到），这次没留档`)
+    return
+  }
+  const ledger = await ledgerOf(pr)
+  if (!keys.some(k => needsLook(ledger.have, k))) return
+  const info: RunInfo = { id: run.id, attempt, url: `${run.html_url}/attempts/${attempt}`, event: a.event, headSha: a.head_sha, completedAt: a.updated_at }
+  const one = (isJob: (j: JobRecord) => boolean) => { const js = jobs.filter(isJob); return js.length === 1 ? js[0] : undefined }
+  // 那一步真起过才取日志；「同一处」成功了不用看日志
+  const stepStarted = (j: JobRecord | undefined, isStep: typeof isChainStep, needOnSuccess: boolean): j is JobRecord =>
+    j !== undefined && (j.steps ?? []).some(s => isStep(s) && s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess || s.conclusion !== 'success'))
+  let verdicts: Array<{ v: CheckVerdict; at: string | null }>
+  if (isSameSpotRun(run)) {
+    const job = one(isSameSpotJob)
+    const log = stepStarted(job, isSameSpotStep, false) ? await logOf(job.id) : undefined
+    verdicts = [{ v: sameSpotVerdict(jobs, a.run_started_at, log), at: job?.completed_at ?? null }]
+  } else {
+    const job = one(isChainJob)
+    const log = stepStarted(job, isChainStep, true) ? await logOf(job.id) : undefined
+    verdicts = ([[CHECKS.adr, 'adr'], [CHECKS.audit, 'audit']] as const)
+      .map(([c, step]) => ({ v: chainVerdict(c, step, jobs, a.run_started_at, log, pkg), at: job?.completed_at ?? null }))
+  }
+  for (const { v, at } of verdicts) {
+    const key = rowKey(run.id, attempt, v.check)
+    if (!shouldAppend(ledger.have, key, v.verdict)) continue
+    ledger.have.set(key, v.verdict)
+    ledger.fresh.push({ when: at ?? info.completedAt, row: rowOf(info, v, at) })
+  }
+}
+
+/** 一跑的每一次尝试（重跑过的，第 1 次到最后一次各算一次） */
+const attemptsOf = (r: Run): Todo[] => Array.from({ length: r.run_attempt }, (_u, i) => ({ run: r, attempt: i + 1 }))
 
 /**
- * 要看的几跑，按 PR 分好。
- * - 有 `VERDICTS_RUN_ID`（刚跑完一跑触发的）：那一跑，加上同一分支上同一条 PR 名下已跑完的最近 100 跑（两份工作流各 100）。
- * - 没有（每天定时那一跑）：两份工作流最近 `VERDICTS_SWEEP_DAYS` 天（默认 7）里建的、PR 上触发、已跑完的全部运行。
+ * 要看的几跑。
+ * - 有 `VERDICTS_RUN_ID`（刚跑完一跑触发的）：那一跑那一次，加上同一分支上两份工作流已跑完的最近各 100 跑。
+ * - 没有（每天定时那一跑）：两份工作流最近 `VERDICTS_SWEEP_DAYS` 天（默认 7）里建的、已跑完的全部运行。
  *   刚跑完触发的那一跑排不上队被顶掉、写评论出错、或分支后来再没跑过 CI，都由它在日志还在的时候补上。
+ * 只看 PR 上触发的（推送、评审）。推到主干的不留档：主干上的提交事后重跑就是当时的结论。
  */
-async function todoByPr(): Promise<Map<number, Todo[]>> {
-  const byPr = new Map<number, Todo[]>()
-  const add = (pr: number, items: Todo[]) => byPr.set(pr, [...(byPr.get(pr) ?? []), ...items])
+async function todos(): Promise<Todo[]> {
   const idText = process.env.VERDICTS_RUN_ID ?? ''
+  const prOnly = (rs: readonly Run[]) => rs.filter(r => PR_EVENTS.has(r.event))
   if (idText !== '') {
     const run = await api<Run>(`actions/runs/${Number(idText)}`)
-    if (!PR_EVENTS.has(run.event)) { console.log(`这一跑是 ${run.event} 触发的，不是 PR 上的，不留档（主干上的提交事后重跑就是当时的结论，ADR-276）`); return byPr }
-    const pr = await prOf(run)
-    if (pr === undefined) process.exit(1)
-    add(pr, [{ run, attempt: Number(need('VERDICTS_RUN_ATTEMPT')) }])
+    if (!PR_EVENTS.has(run.event)) { console.log(`这一跑是 ${run.event} 触发的，不是 PR 上的，不留档（ADR-276）`); return [] }
+    const list: Todo[] = [{ run, attempt: Number(need('VERDICTS_RUN_ATTEMPT')) }]
     for (const wf of WORKFLOWS) {
-      const list = await api<{ workflow_runs: Run[] }>(`actions/workflows/${wf}/runs?branch=${encodeURIComponent(run.head_branch)}&status=completed&per_page=100`)
-      add(pr, list.workflow_runs.filter(r => PR_EVENTS.has(r.event) && r.pull_requests.some(p => p.number === pr)).flatMap(attemptsOf))
+      const got = await api<{ workflow_runs: Run[] }>(`actions/workflows/${wf}/runs?branch=${encodeURIComponent(run.head_branch)}&status=completed&per_page=100`)
+      list.push(...prOnly(got.workflow_runs).flatMap(attemptsOf))
     }
-    return byPr
+    return list
   }
   const days = Number(process.env.VERDICTS_SWEEP_DAYS ?? '7')
   const since = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10)
+  const list: Todo[] = []
   for (const wf of WORKFLOWS) {
-    const runs = await pages<Run>(`actions/workflows/${wf}/runs?status=completed&created=%3E%3D${since}`, p => (p as { workflow_runs: Run[] }).workflow_runs)
-    for (const r of runs.filter(x => PR_EVENTS.has(x.event))) {
-      const pr = await prOf(r)
-      if (pr !== undefined) add(pr, attemptsOf(r))
-    }
+    list.push(...prOnly(await pages<Run>(`actions/workflows/${wf}/runs?status=completed&created=%3E%3D${since}`, p => (p as { workflow_runs: Run[] }).workflow_runs)).flatMap(attemptsOf))
   }
-  return byPr
-}
-
-/** 一条 PR：读出留档里已有的键，把还没有的那几行按完成时间排好追加上 */
-async function recordPr(pr: number, todo: readonly Todo[]): Promise<number> {
-  const comments = (await pages<{ id: number; body: string; user: { login: string } }>(`issues/${pr}/comments`, p => p as never))
-    .filter(c => c.user.login === BOT && c.body.startsWith(MARKER))
-  const have = new Set(comments.flatMap(c => [...keysIn(c.body)]))
-  const fresh: Array<{ when: string; row: string }> = []
-  const seen = new Set<string>()
-  for (const { run: r, attempt } of todo) {
-    if (seen.has(`${r.id}/${attempt}`)) continue
-    seen.add(`${r.id}/${attempt}`)
-    const expected = r.path.endsWith('/same-spot.yml') ? [CHECKS.sameSpot] : [CHECKS.adr, CHECKS.audit]
-    if (expected.every(c => have.has(rowKey(r.id, attempt, c)))) continue
-    const got = await verdictsOf(r, attempt)
-    for (const { v, at } of got.rows) {
-      if (have.has(rowKey(r.id, attempt, v.check))) continue
-      fresh.push({ when: at ?? got.info.completedAt, row: rowOf(got.info, v, at) })
-    }
-  }
-  fresh.sort((x, y) => (x.when < y.when ? -1 : x.when > y.when ? 1 : 0))
-  const rows = fresh.map(f => f.row)
-  console.log(`检查结论留档：PR #${pr}，新记 ${rows.length} 行（已有 ${have.size} 行）`)
-  for (const row of rows) console.log(row)
-  if (process.env.GITHUB_STEP_SUMMARY && rows.length > 0) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `PR #${pr}：新记 ${rows.length} 行\n\n${COMMENT_HEAD.slice(-2).join('\n')}\n${rows.join('\n')}\n\n`)
-  if (rows.length === 0 || dryRun) return rows.length
-
-  // 追加到最后一条留档评论；装不下就另起一条（同样的开头）
-  let last = comments.at(-1)
-  let body = last?.body ?? COMMENT_HEAD.join('\n')
-  for (const row of rows) {
-    if (`${body}\n${row}`.length > COMMENT_LIMIT) {
-      await write(pr, last?.id, body)
-      last = undefined; body = COMMENT_HEAD.join('\n')
-    }
-    body = `${body}\n${row}`
-  }
-  await write(pr, last?.id, body)
-  return rows.length
+  return list
 }
 
 async function main(): Promise<void> {
+  const seen = new Set<string>()
+  for (const t of await todos()) {
+    const k = `${t.run.id}/${t.attempt}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    await look(t)
+  }
   let failed = 0
-  for (const [pr, todo] of await todoByPr()) {
-    try { await recordPr(pr, todo) } catch (e) { failed++; console.log(`::error title=检查结论留档::PR #${pr}：${(e as Error).message}`) }
+  for (const [pr, ledger] of ledgers) {
+    if (ledger.fresh.length === 0) continue
+    // 按完成时间排；同一时刻的（沿用前一次结果的 job 完成时间相同）按行本身排，第 1 次在第 2 次前面
+    const rows = ledger.fresh.sort((x, y) => (x.when < y.when ? -1 : x.when > y.when ? 1 : x.row < y.row ? -1 : x.row > y.row ? 1 : 0)).map(f => f.row)
+    console.log(`检查结论留档：PR #${pr}，新记 ${rows.length} 行`)
+    for (const row of rows) console.log(row)
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `PR #${pr}：新记 ${rows.length} 行\n\n${rows.join('\n')}\n\n`)
+    if (dryRun) continue
+    try {
+      for (const w of commentWrites(ledger.last, rows)) {
+        if (w.id === undefined) await api(`issues/${pr}/comments`, { method: 'POST', body: { body: w.body } })
+        else await api(`issues/comments/${w.id}`, { method: 'PATCH', body: { body: w.body } })
+      }
+    } catch (e) { failed++; console.log(`::error title=检查结论留档::PR #${pr}：${(e as Error).message}`) }
   }
   if (failed > 0) process.exit(1)
-}
-
-async function write(pr: number, id: number | undefined, body: string): Promise<void> {
-  if (id === undefined) await api(`issues/${pr}/comments`, { method: 'POST', body: { body } })
-  else await api(`issues/comments/${id}`, { method: 'PATCH', body: { body } })
 }
 
 await main()
