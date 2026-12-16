@@ -189,7 +189,9 @@ async function todos(): Promise<Todo[]> {
   }
   // 一天一天地列：GitHub 按日期筛的列表一次最多交回 1000 条，整段一起列会悄悄少掉最老的
   const list: Todo[] = []
-  const dayOf = (d: number) => new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10)
+  // 「今天」开跑时取一次：列到一半跨过 UTC 零点时每次现取，会一下跳两天、漏掉一天
+  const now = Date.now()
+  const dayOf = (d: number) => new Date(now - d * 86400_000).toISOString().slice(0, 10)
   sweepStart = dayOf(from)
   for (let d = from; d >= until; d--) {
     const day = dayOf(d)
