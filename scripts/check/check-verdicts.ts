@@ -6,10 +6,11 @@
  * 那份工作流跑的是主干上的这份脚本、读的是那几跑的记录与日志，不检出、不执行 PR 的代码；令牌能写 PR 评论。
  *
  * 要的环境变量：`GITHUB_REPOSITORY`（主人/仓库）、`GITHUB_TOKEN`。刚跑完一跑触发时再给 `VERDICTS_RUN_ID`（那一跑）与
- * `VERDICTS_RUN_ATTEMPT`（第几次尝试）；不给就是定时扫：最近 `VERDICTS_SWEEP_DAYS` 天（默认 7）里 PR 上的全部运行，留档里还没有的补上。
+ * `VERDICTS_RUN_ATTEMPT`（第几次尝试）；不给就是定时扫：从 `VERDICTS_SWEEP_DAYS` 天前（默认 7）到 `VERDICTS_SWEEP_UNTIL_DAYS` 天前（默认 0，即今天）建的 PR 上的全部运行，留档里还没有的补上。
  * 设了 `VERDICTS_DRY_RUN=1` 就只打出要追加的行，不写评论（本地拿真实的几跑试读用）。
  *
- * 一跑是哪条 PR 的，只认 GitHub 的 PR 记录（`prOfRun`）：头分支、头仓库对得上、这一跑建起来时开着的恰好一条。不读日志里写的号。
+ * 一跑是哪条 PR 的，只认 GitHub 的 PR 记录（`prOfRun`）：头分支、头仓库对得上、这一跑建起来时开着的恰好一条；评审触发的，
+ * 头提交又是一条先关掉的 PR 的头提交，认不出。不读日志里写的号。
  * 每次只追加留档里还没有确定结论的键（运行 + 第几次尝试 + 哪道检查），记过「无从确认」的读到了别的结论再追加一行；不改旧行。
  * 取不到、对不上的一律写「无从确认」，不写成没红。认不出是哪条 PR 的：检查链或判拦那一步一步都没起（排着队、检出时就被取消）的只打 warning，
  * 那几道检查本来就没跑到；那一步起过却认不出的打 error —— 留档漏了它，又分不清漏了还是没跑过，要当天就看得见。
@@ -149,7 +150,7 @@ const attemptsOf = (r: Run): Todo[] => Array.from({ length: r.run_attempt }, (_u
 /**
  * 要看的几跑。
  * - 有 `VERDICTS_RUN_ID`（刚跑完一跑触发的）：那一跑那一次，加上同一分支上两份工作流已跑完的最近各 100 跑。
- * - 没有（每天定时那一跑）：两份工作流最近 `VERDICTS_SWEEP_DAYS` 天（默认 7）里建的、已跑完的全部运行。
+ * - 没有（每天定时、手动那一跑）：两份工作流从几天前到几天前（默认最近 7 天）每一天建的、已跑完的全部运行。
  *   刚跑完触发的那一跑排不上队被顶掉、写评论出错、或分支后来再没跑过 CI，都由它在日志还在的时候补上。
  * 只看 PR 上触发的（推送、评审）。推到主干的不留档：主干上的提交事后重跑就是当时的结论。
  */
@@ -166,15 +167,51 @@ async function todos(): Promise<Todo[]> {
     }
     return list
   }
-  const days = Number(process.env.VERDICTS_SWEEP_DAYS ?? '7')
-  if (!Number.isInteger(days) || days < 1 || days > 90) { console.error(`✗ 检查结论留档：扫几天要写 1 到 90 的整数，读到的是「${process.env.VERDICTS_SWEEP_DAYS}」（ADR-276）`); process.exit(1) }
-  const since = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10)
+  const from = Number(process.env.VERDICTS_SWEEP_DAYS || '7'), until = Number(process.env.VERDICTS_SWEEP_UNTIL_DAYS || '0')
+  if (![from, until].every(n => Number.isInteger(n) && n >= 0 && n <= 90) || until >= from) {
+    console.error(`✗ 检查结论留档：扫的是「几天前」到「几天前」，要写 0 到 90 的整数、前一个大于后一个，读到的是「${process.env.VERDICTS_SWEEP_DAYS}」「${process.env.VERDICTS_SWEEP_UNTIL_DAYS}」（ADR-276）`)
+    process.exit(1)
+  }
+  // 一天一天地列：GitHub 按日期筛的列表一次最多交回 1000 条，整段一起列会悄悄少掉最老的
   const list: Todo[] = []
-  for (const wf of WORKFLOWS) {
-    list.push(...prOnly(await pages<Run>(`actions/workflows/${wf}/runs?status=completed&created=%3E%3D${since}`, p => (p as { workflow_runs: Run[] }).workflow_runs)).flatMap(attemptsOf))
+  for (let d = from; d >= until; d--) {
+    const day = new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10)
+    for (const wf of WORKFLOWS) {
+      const got = await pages<Run>(`actions/workflows/${wf}/runs?status=completed&created=${day}`, p => (p as { workflow_runs: Run[] }).workflow_runs)
+      if (got.length >= 1000) throw new Error(`${wf} 在 ${day} 一天就有 1000 跑以上，列不全`)
+      list.push(...prOnly(got).flatMap(attemptsOf))
+    }
   }
   return list
 }
+
+/** 把攒下的行写进各条 PR 的留档评论，写完清空；扫很多跑时每看完一批就写一次，中途被杀也留得下已写的 */
+async function flush(): Promise<void> {
+  for (const [pr, ledger] of ledgers) {
+    if (ledger.fresh.length === 0) continue
+    // 按完成时间排；同一时刻的（沿用前一次结果的 job 完成时间相同）按行本身排，第 1 次在第 2 次前面
+    const rows = ledger.fresh.sort((x, y) => (x.when < y.when ? -1 : x.when > y.when ? 1 : x.row < y.row ? -1 : x.row > y.row ? 1 : 0)).map(f => f.row)
+    ledger.fresh = []
+    console.log(`检查结论留档：PR #${pr}，新记 ${rows.length} 行`)
+    for (const row of rows) console.log(row)
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `PR #${pr}：新记 ${rows.length} 行\n\n${rows.join('\n')}\n\n`)
+    if (dryRun) continue
+    try {
+      for (const w of commentWrites(ledger.last, rows)) {
+        const got = w.id === undefined
+          ? await api<{ id: number }>(`issues/${pr}/comments`, { method: 'POST', body: { body: w.body } })
+          : await api<{ id: number }>(`issues/comments/${w.id}`, { method: 'PATCH', body: { body: w.body } })
+        ledger.last = { id: got.id, body: w.body }
+      }
+    } catch (e) {
+      failed++
+      console.log(`::error title=检查结论留档::PR #${pr}：${(e as Error).message}`)
+      ledgers.delete(pr) // 下次用到时重读评论，没写进去的键由下一次触发或那一扫补上
+    }
+  }
+}
+
+const FLUSH_EVERY = 50
 
 async function main(): Promise<void> {
   const seen = new Set<string>()
@@ -184,22 +221,9 @@ async function main(): Promise<void> {
     seen.add(k)
     // 一跑出错不拖累别的：记下来，别的照常算、照常写，最后以 1 退出
     try { await look(t) } catch (e) { failed++; console.log(`::error title=检查结论留档::运行 ${t.run.id} 第 ${t.attempt} 次：${(e as Error).message}`) } finally { logs.clear() }
+    if (seen.size % FLUSH_EVERY === 0) await flush()
   }
-  for (const [pr, ledger] of ledgers) {
-    if (ledger.fresh.length === 0) continue
-    // 按完成时间排；同一时刻的（沿用前一次结果的 job 完成时间相同）按行本身排，第 1 次在第 2 次前面
-    const rows = ledger.fresh.sort((x, y) => (x.when < y.when ? -1 : x.when > y.when ? 1 : x.row < y.row ? -1 : x.row > y.row ? 1 : 0)).map(f => f.row)
-    console.log(`检查结论留档：PR #${pr}，新记 ${rows.length} 行`)
-    for (const row of rows) console.log(row)
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `PR #${pr}：新记 ${rows.length} 行\n\n${rows.join('\n')}\n\n`)
-    if (dryRun) continue
-    try {
-      for (const w of commentWrites(ledger.last, rows)) {
-        if (w.id === undefined) await api(`issues/${pr}/comments`, { method: 'POST', body: { body: w.body } })
-        else await api(`issues/comments/${w.id}`, { method: 'PATCH', body: { body: w.body } })
-      }
-    } catch (e) { failed++; console.log(`::error title=检查结论留档::PR #${pr}：${(e as Error).message}`) }
-  }
+  await flush()
   if (failed > 0) process.exit(1)
 }
 

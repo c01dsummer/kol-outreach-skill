@@ -31939,6 +31939,12 @@ await group('h-check-verdicts', () => {
   const noExit = (l: string[]) => l.filter(x => !x.startsWith('##[error]Process completed'))
   eq('留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认',
     [v('adr', jobs('failure'), noExit(chainLog('adr', { adr: ['✗ 配不上'] })))[0], v('audit', jobs('failure'), noExit(chainLog('adr')))[0]], ['无从确认', '无从确认'])
+  const exitAs = (l: string[], line: string) => l.map(x => (x.startsWith('##[error]Process completed') ? line : x))
+  eq('留档：退出码那一行要在行首、退出码不是 0 才算',
+    [v('adr', jobs('failure'), exitAs(chainLog('adr', { adr: ['✗ 配不上'] }), 'x ##[error]Process completed with exit code 1.'))[0],
+      v('audit', jobs('failure'), exitAs(chainLog('adr'), '##[error]Process completed with exit code 0.'))[0]], ['无从确认', '无从确认'])
+  eq('留档：横幅没到这一步、那一步结论是别的（超时一类），无从确认，不记成没跑到', v('audit', jobs('timed_out'), chainLog('adr'))[0], '无从确认')
+  eq('留档：横幅里版本是空的不认', bannerOf(`> ${PKG}@ adr`, PKG), undefined)
   eq('留档：跑到最后一步 audit 时被取消，是无从确认，不当成没红', v('audit', jobs('cancelled'), chainLog('audit'))[0], '无从确认')
   eq('留档：跑到 test 时被取消，audit 没跑到', v('audit', jobs('cancelled'), chainLog('test')), ['没跑到', '跑到 test 时被取消', []])
   eq('留档：一行很长的「> 」开头的字不当成横幅，几万字也立刻答完', bannerOf(`> ${'@'.repeat(80000)} x y`, PKG), undefined)
@@ -31958,6 +31964,8 @@ await group('h-check-verdicts', () => {
     [v('adr', [], undefined), v('adr', jobs('skipped'), undefined)[0], v('adr', jobs('skipped').map(j => ({ ...j, conclusion: 'skipped' })), undefined)[0]], [['没跑到', '这一跑一个 job 都没起', []], '没跑到', '没跑到'])
   const onlySetUp: JobRecord[] = [{ id: 9, name: '检查链（变异以外各步）', status: 'completed', conclusion: 'cancelled', started_at: START, completed_at: null, steps: [{ name: 'Set up job', conclusion: 'cancelled' }] }]
   eq('留档：job 只起了 GitHub 自己那一步就被取消，是没跑到', v('adr', onlySetUp, undefined)[0], '没跑到')
+  const allSkipped: JobRecord[] = [{ ...onlySetUp[0], conclusion: 'failure', steps: [{ name: 'Set up job', conclusion: 'success' }, { name: header.slice(0, 120), conclusion: 'skipped' }, { name: 'x', conclusion: null }] }]
+  eq('留档：除头尾两步外的步骤全被跳过或没有结论，是没跑到', v('adr', allSkipped, undefined)[0], '没跑到')
   eq('留档：只重跑了别的 job 时，沿用前一次结果的检查链（起跑早于这一次）是没跑到，不当成这一次没红',
     v('adr', jobs('success', { startedAt: '2026-12-16T14:00:00Z' }), chainLog('audit')), ['没跑到', '这一次没重跑这个 job，沿用的是前一次的结果', []])
   eq('留档：认不出检查链那个 job 或那一步（改过名字），无从确认，不当成没跑',
@@ -31983,8 +31991,10 @@ await group('h-check-verdicts', () => {
     [ss('failure', ssLog(`说明：${SAME_SPOT_BLOCK}a.ts#f`))[0], ss('timed_out', ssLog('x'))[0]], ['无从确认', '无从确认'])
   eq('留档：同一处那一步被跳过是没跑到，被取消是无从确认', [ss('skipped')[0], ss('cancelled', ssLog('同一处连着两轮（ADR-225）'))[0]], ['没跑到', '无从确认'])
 
-  const pull = (number: number, created: string, closed: string | null, ref = 'claude/b', repo = 'o/r') => ({ number, created_at: created, closed_at: closed, head: { ref, repo: { full_name: repo } } })
-  const runAt = (created: string, branch = 'claude/b', repo: string | null = 'o/r') => ({ head_branch: branch, head_repository: repo === null ? null : { full_name: repo }, created_at: created })
+  const pull = (number: number, created: string, closed: string | null, ref = 'claude/b', repo: string | null = 'o/r', sha = `sha${number}`) =>
+    ({ number, created_at: created, closed_at: closed, head: { ref, sha, repo: repo === null ? null : { full_name: repo } } })
+  const runAt = (created: string, branch = 'claude/b', repo: string | null = 'o/r', o: { sha?: string; event?: string } = {}) =>
+    ({ head_branch: branch, head_sha: o.sha ?? 'shaX', event: o.event ?? 'pull_request', head_repository: repo === null ? null : { full_name: repo }, created_at: created })
   // 同一条分支先后开过两条 PR（#598 07:18 关、#603 之后才开），照真事拼的
   const seq = [pull(598, '2026-12-16T06:03:53Z', '2026-12-16T07:18:10Z'), pull(603, '2026-12-16T08:00:00Z', null)]
   eq('留档：是哪条 PR 的，按 PR 记录认：头分支、头仓库对得上、这一跑建起来时开着的恰好一条',
@@ -31999,6 +32009,15 @@ await group('h-check-verdicts', () => {
     [prOfRun(runAt('2026-12-16T09:00:00Z'), [pull(1, '2026-12-16T08:00:00Z', null, 'claude/c'), pull(2, '2026-12-16T08:00:00Z', null, 'claude/b', 'x/r'), seq[1]]),
       prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', null), seq)],
     [{ pr: 603 }, { why: '这一跑的头仓库已经没了，对不上 PR' }])
+  eq('留档：运行与 PR 建于同一刻算开着；PR 自己的头仓库没了的不算候选',
+    [prOfRun(runAt('2026-12-16T08:00:00Z'), seq), prOfRun(runAt('2026-12-16T09:00:00Z'), [...seq, pull(611, '2026-12-16T08:30:00Z', null, 'claude/b', null)])],
+    [{ pr: 603 }, { pr: 603 }])
+  eq('留档：评审触发、头提交是先关掉那条 PR 的头提交，可能是在关掉的 PR 上交的评审，认不出；推送触发的、或头提交对不上的照常认',
+    [prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', 'o/r', { sha: 'sha598', event: 'pull_request_review' }), seq),
+      prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', 'o/r', { sha: 'sha598', event: 'pull_request' }), seq),
+      prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', 'o/r', { sha: 'sha603', event: 'pull_request_review' }), seq),
+      prOfRun(runAt('2026-12-16T07:00:00Z', 'claude/b', 'o/r', { sha: 'sha598', event: 'pull_request_review' }), seq)],
+    [{ why: '这一跑是评审触发的，头提交是已关的 #598 的头提交，可能是在关掉的 PR 上交的评审，分不出是哪条的' }, { pr: 603 }, { pr: 603 }, { pr: 598 }])
 
   eq('留档：抄的行最多 8 行加一行说明，每行截到 300 字加省略号', [verdictExcerpt(Array.from({ length: 20 }, (_u, i) => `✗ ${i}`)).length, verdictExcerpt([`✗ ${'长'.repeat(400)}`])[0].length], [9, 301])
   eq('留档：说明文字放进单元格，换行、竖线、尖括号原样显示', verdictCell('a|b\n<c>&d'), 'a\\|b &lt;c&gt;&amp;d')
@@ -32013,6 +32032,7 @@ await group('h-check-verdicts', () => {
   const have = keysIn([[...VERDICT_HEAD, row, unsure].join('\n'), later])
   eq('留档：写出的行读得回键与结论，后写的盖先写的；表头与别的行不算',
     [...have], [[rowKey(49816069378, 2, 'npm run adr'), '红'], [rowKey(49816069378, 2, '同一处连着两轮'), '没红']])
+  eq('留档：读回键只认行首的表格行，日志原文里夹着的不算', [...keysIn([`x ${row}`, `| ${row}`])], [])
   const half = keysIn([unsure])
   const k = rowKey(49816069378, 2, '同一处连着两轮')
   eq('留档：没记过的、记过「无从确认」的还要再看；记过确定结论的不再看',

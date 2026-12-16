@@ -54,15 +54,16 @@ export function stripStamp(line: string): string {
 }
 
 /** GitHub 的一条 PR 记录里要用到的几格（`GET …/pulls?state=all&head=主人:分支`） */
-export interface PullRecord { number: number; created_at: string; closed_at: string | null; head: { ref: string; repo: { full_name: string } | null } }
+export interface PullRecord { number: number; created_at: string; closed_at: string | null; head: { ref: string; sha: string; repo: { full_name: string } | null } }
 /** 一跑的运行记录里要用到的几格 */
-export interface RunHead { head_branch: string; head_repository: { full_name: string } | null; created_at: string }
+export interface RunHead { head_branch: string; head_sha: string; event: string; head_repository: { full_name: string } | null; created_at: string }
 
 /**
- * 这一跑是哪条 PR 的。只认 GitHub 自己的记录，不读日志：PR 上的运行（推送、评审触发的）只为开着的 PR 起，
+ * 这一跑是哪条 PR 的。只认 GitHub 自己的记录，不读日志：推送触发的运行只为开着的 PR 起（GitHub 文档：`pull_request` 的开、推、重开），
  * 起它的那条 PR 的头分支、头仓库就是这一跑的，这一跑建起来的那一刻它开着。所以候选是：头分支与头仓库都对得上、
- * 那一刻开着（建于它之前、没关或关于它之后）的那几条 PR —— 恰好一条就是它；一条都没有、或同时开着不止一条，
- * 交回认不出的原因，不挑一条。运行记录里挂的 `pull_requests` 不用：那一格是 GitHub 现按分支配的，PR 关了就空，不带时间。
+ * 那一刻开着（建于它之前或同一刻、没关或关于它之后）的那几条 PR —— 恰好一条就是它；一条都没有、或同时开着不止一条，
+ * 交回认不出的原因，不挑一条。评审触发的运行，GitHub 没写关掉的 PR 上交评审起不起，当它会起：同一条分支上有一条
+ * 在这一跑之前就关了的 PR，头提交正是这一跑的头提交，就分不出是它还是开着的那条，也交回认不出。运行记录里挂的 `pull_requests` 不用：那一格是 GitHub 现按分支配的，PR 关了就空，不带时间。
  * 日志里写的号（检出那一行、`SAME_SPOT_PR`）也不用：日志是 PR 的代码能写的。
  */
 export function prOfRun(run: RunHead, pulls: readonly PullRecord[]): { pr: number } | { why: string } {
@@ -70,6 +71,11 @@ export function prOfRun(run: RunHead, pulls: readonly PullRecord[]): { pr: numbe
   const at = Date.parse(run.created_at)
   const open = pulls.filter(p => p.head.ref === run.head_branch && p.head.repo?.full_name === run.head_repository?.full_name &&
     Date.parse(p.created_at) <= at && (p.closed_at === null || Date.parse(p.closed_at) >= at))
+  const closedSame = run.event === 'pull_request_review'
+    ? pulls.filter(p => p.head.ref === run.head_branch && p.head.repo?.full_name === run.head_repository?.full_name &&
+      p.closed_at !== null && Date.parse(p.closed_at) < at && p.head.sha === run.head_sha)
+    : []
+  if (closedSame.length > 0) return { why: `这一跑是评审触发的，头提交是已关的 ${closedSame.map(p => `#${p.number}`).join('、')} 的头提交，可能是在关掉的 PR 上交的评审，分不出是哪条的` }
   if (open.length === 1) return { pr: open[0].number }
   if (open.length === 0) return { why: '这一跑建起来时，这条分支上没有开着的 PR' }
   return { why: `这一跑建起来时，这条分支上同时开着 ${open.length} 条 PR（${open.map(p => `#${p.number}`).join('、')}），分不出是哪条的` }

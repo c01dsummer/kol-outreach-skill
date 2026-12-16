@@ -3338,8 +3338,8 @@
       "req": "harness",
       "why": "认 PR 时不看头仓库 —— 外来仓库里同名分支的 PR 也算进候选",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "p.head.repo?.full_name === run.head_repository?.full_name &&\n    ",
-      "replace": "",
+      "find": "p.head.repo?.full_name === run.head_repository?.full_name &&\n    Date.parse(p.created_at)",
+      "replace": "Date.parse(p.created_at)",
       "by": "test",
       "kills": [
         "留档：别的分支、别的仓库（同名分支的外来 PR）上的 PR 不算；头仓库没了认不出"
@@ -3367,6 +3367,30 @@
       "by": "test",
       "kills": [
         "留档：那一刻这条分支上没有开着的 PR、或同时开着两条，认不出，不挑一条"
+      ]
+    },
+    {
+      "id": "M-H276-y",
+      "req": "harness",
+      "why": "评审触发的运行不核先关掉的那条 PR —— 在关掉的 PR 上交的评审，结论记到同一分支上后开的那条 PR 名下",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (closedSame.length > 0) return",
+      "replace": "  if (closedSame.length > 99) return",
+      "by": "test",
+      "kills": [
+        "留档：评审触发、头提交是先关掉那条 PR 的头提交，可能是在关掉的 PR 上交的评审，认不出；推送触发的、或头提交对不上的照常认"
+      ]
+    },
+    {
+      "id": "M-H276-z",
+      "req": "harness",
+      "why": "运行与 PR 建于同一刻不算开着 —— 开 PR 那一下起的头一跑认不出",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "Date.parse(p.created_at) <= at && ",
+      "replace": "Date.parse(p.created_at) < at && ",
+      "by": "test",
+      "kills": [
+        "留档：运行与 PR 建于同一刻算开着；PR 自己的头仓库没了的不算候选"
       ]
     },
     {
