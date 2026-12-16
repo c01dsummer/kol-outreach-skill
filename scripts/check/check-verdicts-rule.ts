@@ -59,7 +59,7 @@ export interface PullRecord { number: number; created_at: string; closed_at: str
 export interface RunHead { head_branch: string; head_sha: string; event: string; head_repository: { full_name: string } | null; created_at: string }
 
 /**
- * 这一跑是哪条 PR 的。只认 GitHub 自己的记录，不读日志：推送触发的运行只为开着的 PR 起（GitHub 文档：`pull_request` 的开、推、重开），
+ * 这一跑是哪条 PR 的。只认 GitHub 自己的记录，不读日志：推送触发的运行只为开着的 PR 起（GitHub 文档：`pull_request` 的开、推、重开与草稿转正式），
  * 起它的那条 PR 的头分支、头仓库就是这一跑的，这一跑建起来的那一刻它开着。所以候选是：头分支与头仓库都对得上、
  * 那一刻开着（建于它之前或同一刻、没关或关于它之后）的那几条 PR —— 恰好一条就是它；一条都没有、或同时开着不止一条，
  * 交回认不出的原因，不挑一条。评审触发的运行，GitHub 没写关掉的 PR 上交评审起不起，当它会起；运行记录建起来的时刻也可能比

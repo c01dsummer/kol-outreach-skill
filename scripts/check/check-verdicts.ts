@@ -9,7 +9,7 @@
  * `VERDICTS_RUN_ATTEMPT`（第几次尝试）；不给就是定时扫：从 `VERDICTS_SWEEP_DAYS` 天前（默认 7）到 `VERDICTS_SWEEP_UNTIL_DAYS` 天前（默认 0，即今天）建的 PR 上的全部运行，留档里还没有的补上。
  * 设了 `VERDICTS_DRY_RUN=1` 就只打出要追加的行，不写评论（本地拿真实的几跑试读用）。
  *
- * 一跑是哪条 PR 的，只认 GitHub 的 PR 记录（`prOfRun`）：头分支、头仓库对得上、这一跑建起来时开着的恰好一条；评审触发的，
+ * 一跑是哪条 PR 的，只认 GitHub 的 PR 记录（`prOfRun`）：头分支、头仓库对得上、这一跑建起来时开着的恰好一条；不论哪种触发，
  * 头提交又是一条先关掉的 PR 的头提交，认不出。不读日志里写的号。
  * 每次只追加留档里还没有确定结论的键（运行 + 第几次尝试 + 哪道检查），记过「无从确认」的读到了别的结论再追加一行；不改旧行。
  * 取不到、对不上的一律写「无从确认」，不写成没红。认不出是哪条 PR 的：检查链或判拦那一步一步都没起（排着队、检出时就被取消）的只打 warning，
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     if (seen.has(k)) continue
     if (remaining < RESERVE) {
       await flush()
-      console.log(`::error title=检查结论留档::请求额度只剩 ${remaining} 次，留给 check 与 same-spot，停在 ${t.run.created_at.slice(0, 10)} 建的运行；一小时后从那天扫起（ADR-276）`)
+      console.log(`::error title=检查结论留档::请求额度只剩 ${remaining} 次，留给 check 与 same-spot，停在 ${t.run.created_at.slice(0, 10)}（UTC）建的运行；手动补扫的，一小时后从那天扫起，填「从几天前扫起」时按 UTC 日期换算；跑完一跑触发的，漏下的由下一次触发或每天那一扫补上（ADR-276）`)
       process.exit(1)
     }
     seen.add(k)

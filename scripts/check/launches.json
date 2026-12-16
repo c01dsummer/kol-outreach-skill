@@ -173,6 +173,7 @@
     {"config":"[\"test\",[\"h-check-rules-revisit\"]]","launches":0,"maxPaid":null,"running":11,"stopping":0},
     {"config":"[\"test\",[\"h-check-rules-size\"]]","launches":0,"maxPaid":null,"running":17,"stopping":0},
     {"config":"[\"test\",[\"h-check-rules-size-base\"]]","launches":0,"maxPaid":null,"running":28,"stopping":0},
+    {"config":"[\"test\",[\"h-check-verdicts\"]]","launches":0,"maxPaid":null,"running":26,"stopping":0},
     {"config":"[\"test\",[\"h-child-process-entry\",\"h-child-process-judge\"]]","launches":12,"maxPaid":null,"running":3,"stopping":0},
     {"config":"[\"test\",[\"h-child-process-entry\"]]","launches":12,"maxPaid":null,"running":7,"stopping":0},
     {"config":"[\"test\",[\"h-child-process-entry-edges\"]]","launches":1,"maxPaid":null,"running":1,"stopping":0},
