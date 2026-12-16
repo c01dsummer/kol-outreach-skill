@@ -48,9 +48,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # 检出的是主干（workflow_run 的默认），不是 PR 的提交
+      # 检出的是默认分支（主干），不是 PR 的提交；手动从别的分支起时也检出主干上的脚本
+      # （定时触发的事件里没有仓库这一格，交空，checkout 照旧检出默认分支）
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

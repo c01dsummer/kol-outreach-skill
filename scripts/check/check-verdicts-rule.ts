@@ -44,6 +44,12 @@ const FRAME_STEPS = new Set(['Set up job', 'Complete job'])
 /** 抄进留档的行数与每行长度上限：够看出红在哪，又不把评论撑过 GitHub 的 65 536 字 */
 export const MAX_LINES = 8
 export const MAX_LINE_CHARS = 300
+/**
+ * 检查链里 `npm run adr`、`npm run audit` 红了时整段照抄的字数上限。那两步一红，同一步里还混着别的检查（比指纹表、核条件登记表、审计别的几节），
+ * 配对错、短名字错的细节写在 `✗` 那一行下面几行，只抄 `✗` 那几行分不出是不是这两类；所以红的那一段整段抄，日志过期后还读得出红在哪一类。
+ * 一跑的审计平常两百行上下，两万字够装下；装不下的照样写一行说还有几行没抄。
+ */
+export const RED_CHARS = 20000
 
 /**
  * job 日志一行去掉 GitHub 加在行首的时间戳（`2026-12-16T14:10:51.3354070Z `）。没有时间戳的行原样交回。
@@ -139,6 +145,23 @@ export function excerpt(body: readonly string[]): string[] {
   return out
 }
 
+/**
+ * 检查链 `npm run adr`、`npm run audit` 红了时抄的行：那一段整段照抄（空行与 `##[` 开头的 GitHub 自己的行不抄），每行截到 `MAX_LINE_CHARS`，
+ * 合起来到 `RED_CHARS` 字为止，再多就加一行说还有几行没抄。
+ */
+export function redExcerpt(body: readonly string[]): string[] {
+  const pool = body.filter(l => l.trim() !== '' && !l.startsWith('##['))
+  const out: string[] = []
+  let used = 0
+  for (const l of pool) {
+    const t = l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l
+    if (used + t.length > RED_CHARS) break
+    out.push(t); used += t.length
+  }
+  if (pool.length > out.length) out.push(`（另有 ${pool.length - out.length} 行没抄）`)
+  return out
+}
+
 function unknown(check: CheckName, why: string, lines: string[] = []): CheckVerdict { return { check, verdict: '无从确认', why, lines } }
 function notRun(check: CheckName, why: string): CheckVerdict { return { check, verdict: '没跑到', why, lines: [] } }
 
@@ -175,6 +198,27 @@ export const isChainJob = (j: JobRecord): boolean => j.name.startsWith(CHAIN_JOB
 export const isChainStep = (s: JobStep): boolean => s.name.startsWith(CHAIN_STEP_NAME)
 export const isSameSpotJob = (j: JobRecord): boolean => j.name === CHECKS.sameSpot
 export const isSameSpotStep = (s: JobStep): boolean => s.name === SAME_SPOT_STEP
+
+// ---------------------------------------------------------------- 看哪几跑、哪几道
+
+/** 一跑的运行记录里认是哪份工作流、什么触发、重跑过几次要用的几格 */
+export interface RunKind { path: string; event: string; run_attempt: number }
+/** 留档只看 PR 上触发的（推送、评审）；推到主干的不留档：主干上的提交事后重跑就是当时的结论 */
+export const PR_EVENTS: ReadonlySet<string> = new Set(['pull_request', 'pull_request_review'])
+export const isPrRun = (r: Pick<RunKind, 'event'>): boolean => PR_EVENTS.has(r.event)
+export const isSameSpotRun = (r: Pick<RunKind, 'path'>): boolean => r.path.endsWith('/same-spot.yml')
+/** 一跑要记哪几道：「同一处」那份工作流记一道，检查链那份记配对与短名字两道 */
+export const checksOf = (r: Pick<RunKind, 'path'>): CheckName[] => (isSameSpotRun(r) ? [CHECKS.sameSpot] : [CHECKS.adr, CHECKS.audit])
+/** 一跑的每一次尝试（重跑过的，第 1 次到最后一次各算一次） */
+export const attemptsOf = (r: Pick<RunKind, 'run_attempt'>): number[] => Array.from({ length: r.run_attempt }, (_u, i) => i + 1)
+
+/**
+ * 那个 job 里那一步真起过没有（有结论、不是被跳过）。`needOnSuccess` 为 false 时成功了也当没起 ——「同一处」成功了不用看日志。
+ * 取数入口拿它决定取不取日志，也拿它决定认不出 PR 时报 error（起过）还是 warning（一步都没起）。
+ */
+export function stepStarted(j: JobRecord | undefined, isStep: (s: JobStep) => boolean, needOnSuccess: boolean): j is JobRecord {
+  return j !== undefined && (j.steps ?? []).some(s => isStep(s) && s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess || s.conclusion !== 'success'))
+}
 
 /**
  * 检查链里 `step`（`adr` 或 `audit`）这一跑的结论。
@@ -218,7 +262,7 @@ export function chainVerdict(check: CheckName, step: string, jobs: readonly JobR
   if (idx < banners.length - 1) return { check, verdict: '没红', why: '', lines: [] }
   if (conclusion === 'failure') {
     if (!exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全', excerpt(body))
-    return { check, verdict: '红', why: '', lines: excerpt(body) }
+    return { check, verdict: '红', why: '', lines: redExcerpt(body) }
   }
   if (conclusion === 'success' && idx === steps.length - 1) return { check, verdict: '没红', why: '', lines: [] }
   if (conclusion === 'cancelled') return unknown(check, '跑到这一步时被取消', excerpt(body))

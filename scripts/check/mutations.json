@@ -3394,6 +3394,54 @@
       ]
     },
     {
+      "id": "M-H276-aa",
+      "req": "harness",
+      "why": "检查链红了只抄 ✗ 那几行 —— 配对错、短名字错的细节在下面几行，日志过期后分不出红在哪一类",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "return { check, verdict: '红', why: '', lines: redExcerpt(body) }",
+      "replace": "return { check, verdict: '红', why: '', lines: excerpt(body) }",
+      "by": "test",
+      "kills": [
+        "留档：检查链红在 adr —— adr 红、整段照抄它自己那一段（✗ 下面的细节行也抄，后一步的不抄）；audit 没跑到"
+      ]
+    },
+    {
+      "id": "M-H276-ab",
+      "req": "harness",
+      "why": "红的那一段不设字数上限 —— 一行留档能把评论撑过 GitHub 的上限，写不进去",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "if (used + t.length > RED_CHARS) break",
+      "replace": "if (used + t.length > RED_CHARS * 100) break",
+      "by": "test",
+      "kills": [
+        "留档：红的那一段抄到两万字为止、每行截到 300 字，末尾说还有几行没抄"
+      ]
+    },
+    {
+      "id": "M-H276-ac",
+      "req": "harness",
+      "why": "被跳过的那一步也当起过 —— 一步都没起的认不出 PR 时报 error、白红一天",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess",
+      "replace": "s.conclusion !== null && (needOnSuccess",
+      "by": "test",
+      "kills": [
+        "留档：那一步有结论、没被跳过才算起过；成功了要不要算由调用方说（同一处成功了不取日志）"
+      ]
+    },
+    {
+      "id": "M-H276-ad",
+      "req": "harness",
+      "why": "推到主干的运行也当 PR 上的看 —— 每一跑都认不出 PR，天天红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "export const isPrRun = (r: Pick<RunKind, 'event'>): boolean => PR_EVENTS.has(r.event)",
+      "replace": "export const isPrRun = (r: Pick<RunKind, 'event'>): boolean => r.event !== 'workflow_dispatch'",
+      "by": "test",
+      "kills": [
+        "留档：只看 PR 上触发的（推送、评审），推到主干与手动起的不看"
+      ]
+    },
+    {
       "id": "M-D8-c",
       "req": "D8",
       "why": "旧缓存的样本记录不再收进窗口 —— 交付物上声称记着 16 条，而指标是按窗口内的 11 条算的，同一行数据自己打自己",

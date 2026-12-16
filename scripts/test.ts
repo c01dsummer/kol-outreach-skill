@@ -123,6 +123,7 @@ import {
   CHAIN_JOB, CHAIN_STEP_PREFIX, CHECKS as VERDICT_CHECKS, COMMENT_HEAD as VERDICT_HEAD, type JobRecord,
   SAME_SPOT_BLOCK, SAME_SPOT_STEP, bannerOf, cell as verdictCell, chainSteps, chainVerdict, codeCell as verdictCodeCell, commentWrites,
   excerpt as verdictExcerpt, keysIn, needsLook, prOfRun, rowKey, rowOf, sameSpotVerdict, shouldAppend, stepSection, stripStamp,
+  RED_CHARS, attemptsOf as verdictAttempts, checksOf as verdictChecksOf, isPrRun, isSameSpotRun, redExcerpt, stepStarted,
 } from './check/check-verdicts-rule.js'
 import { endsOpen, quotedMask } from './check/quoted.js'
 import { compileCacheDir, tsxCommand } from './check/tsx-cmd.js'
@@ -31926,15 +31927,19 @@ await group('h-check-verdicts', () => {
       stepSection(['##[group]Run b'], 'Run a'), stepSection(['##[group]Run a', '##[group]Run a'], 'Run a')], [['x'], ['x'], undefined, undefined])
 
   eq('留档：检查链跑完全绿，两道都没红', [v('adr', jobs('success'), chainLog('audit')), v('audit', jobs('success'), chainLog('audit'))], [['没红', '', []], ['没红', '', []]])
-  eq('留档：检查链红在 adr —— adr 红、抄它自己的 ✗ 行（后一步的不抄）；audit 没跑到',
-    [v('adr', jobs('failure'), chainLog('adr', { adr: ['✗ 历史文件配不上：ADR-1.md', '还有一行', '  ✗ 第二处'] })), v('audit', jobs('failure'), chainLog('adr'))],
-    [['红', '', ['✗ 历史文件配不上：ADR-1.md', '✗ 第二处']], ['没跑到', '检查链停在 adr', []]])
-  eq('留档：红了却没有 ✗ 行，抄最后几行（npm 回显的命令不抄）', v('adr', jobs('failure'), chainLog('adr', { adr: ['TypeError: boom', '    at x'] }))[2], ['TypeError: boom', 'at x'])
-  eq('留档：✗ 行多过 8 行只抄 8 行，末尾说还有几行没抄',
-    v('adr', jobs('failure'), chainLog('adr', { adr: Array.from({ length: 11 }, (_u, i) => `✗ 第 ${i + 1} 处`) }))[2],
-    ['✗ 第 1 处', '✗ 第 2 处', '✗ 第 3 处', '✗ 第 4 处', '✗ 第 5 处', '✗ 第 6 处', '✗ 第 7 处', '✗ 第 8 处', '（另有 3 行没抄）'])
+  eq('留档：检查链红在 adr —— adr 红、整段照抄它自己那一段（✗ 下面的细节行也抄，后一步的不抄）；audit 没跑到',
+    [v('adr', jobs('failure'), chainLog('adr', { adr: ['✗ 决策记录：1 处', '  历史文件配不上：ADR-1.md', '', '  ✗ 第二处'] })), v('audit', jobs('failure'), chainLog('adr'))],
+    [['红', '', ['✗ 决策记录：1 处', '  历史文件配不上：ADR-1.md', '  ✗ 第二处']], ['没跑到', '检查链停在 adr', []]])
+  eq('留档：红了没有 ✗ 行也整段抄（npm 回显的命令不抄）', v('adr', jobs('failure'), chainLog('adr', { adr: ['TypeError: boom', '    at x'] }))[2], ['TypeError: boom', '    at x'])
+  const many = Array.from({ length: 200 }, (_u, i) => `  ADR-${i}.md:1  [短名字有错]  ${'x'.repeat(40)}`)
+  eq('留档：红的那一段审计两百行照样整段抄下，最后一行在', v('audit', jobs('failure'), chainLog('audit', { audit: ['✗ 链路审计：200 处', ...many] }))[2].at(-1), many.at(-1))
+  const huge = Array.from({ length: 100 }, (_u, i) => `${i} ${'长'.repeat(400)}`)
+  const cut = redExcerpt(huge)
+  eq('留档：红的那一段抄到两万字为止、每行截到 300 字，末尾说还有几行没抄',
+    [cut.slice(0, -1).reduce((n, l) => n + l.length, 0) <= RED_CHARS, cut[0].length, cut.at(-1), cut.length > 60],
+    [true, 301, `（另有 ${100 - (cut.length - 1)} 行没抄）`, true])
   eq('留档：检查链红在 test —— adr 没红（后面还有横幅），audit 没跑到', [v('adr', jobs('failure'), chainLog('test'))[0], v('audit', jobs('failure'), chainLog('test'))], ['没红', ['没跑到', '检查链停在 test', []]])
-  eq('留档：检查链红在最后一步 audit —— audit 红', v('audit', jobs('failure'), chainLog('audit', { audit: ['  ✗ 短名字重了'] })), ['红', '', ['✗ 短名字重了']])
+  eq('留档：检查链红在最后一步 audit —— audit 红', v('audit', jobs('failure'), chainLog('audit', { audit: ['  ✗ 短名字重了'] })), ['红', '', ['  ✗ 短名字重了']])
   eq('留档：跑到 adr 时被取消是无从确认，到 test 时被取消 adr 照样没红', [v('adr', jobs('cancelled'), chainLog('adr'))[0], v('adr', jobs('cancelled'), chainLog('test'))[0], v('audit', jobs('cancelled'), chainLog('test'))[0]], ['无从确认', '没红', '没跑到'])
   const noExit = (l: string[]) => l.filter(x => !x.startsWith('##[error]Process completed'))
   eq('留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认',
@@ -31948,9 +31953,27 @@ await group('h-check-verdicts', () => {
   eq('留档：跑到最后一步 audit 时被取消，是无从确认，不当成没红', v('audit', jobs('cancelled'), chainLog('audit'))[0], '无从确认')
   eq('留档：跑到 test 时被取消，audit 没跑到', v('audit', jobs('cancelled'), chainLog('test')), ['没跑到', '跑到 test 时被取消', []])
   eq('留档：一行很长的「> 」开头的字不当成横幅，几万字也立刻答完', bannerOf(`> ${'@'.repeat(80000)} x y`, PKG), undefined)
-  eq('留档：红了没有 ✗ 行时抄的是末尾几行，不是开头几行',
-    v('adr', jobs('failure'), chainLog('adr', { adr: Array.from({ length: 10 }, (_u, i) => `第 ${i + 1} 行`) }))[2],
+  eq('留档：无从确认时没有 ✗ 行，抄的是末尾几行，不是开头几行',
+    verdictExcerpt(Array.from({ length: 10 }, (_u, i) => `第 ${i + 1} 行`)),
     ['第 3 行', '第 4 行', '第 5 行', '第 6 行', '第 7 行', '第 8 行', '第 9 行', '第 10 行', '（另有 2 行没抄）'])
+  eq('留档：无从确认时 ✗ 行多过 8 行只抄 8 行，末尾说还有几行没抄',
+    verdictExcerpt(Array.from({ length: 11 }, (_u, i) => `✗ 第 ${i + 1} 处`)),
+    ['✗ 第 1 处', '✗ 第 2 处', '✗ 第 3 处', '✗ 第 4 处', '✗ 第 5 处', '✗ 第 6 处', '✗ 第 7 处', '✗ 第 8 处', '（另有 3 行没抄）'])
+
+  // 看哪几跑、哪几道：入口按这几样挑，挪进判定模块好测
+  eq('留档：只看 PR 上触发的（推送、评审），推到主干与手动起的不看',
+    ['pull_request', 'pull_request_review', 'push', 'workflow_dispatch'].map(event => isPrRun({ event })), [true, true, false, false])
+  eq('留档：same-spot.yml 那份记「同一处」一道，check.yml 那份记配对与短名字两道',
+    [verdictChecksOf({ path: '.github/workflows/same-spot.yml' }), verdictChecksOf({ path: '.github/workflows/check.yml' }), isSameSpotRun({ path: '.github/workflows/not-same-spot.yml.bak' })],
+    [[VERDICT_CHECKS.sameSpot], [VERDICT_CHECKS.adr, VERDICT_CHECKS.audit], false])
+  eq('留档：重跑过三次的一跑，第 1 到第 3 次各看一次', [verdictAttempts({ run_attempt: 3 }), verdictAttempts({ run_attempt: 1 })], [[1, 2, 3], [1]])
+  const sj = (conclusion: string | null): JobRecord => ({ id: 9, name: VERDICT_CHECKS.sameSpot, status: 'completed', conclusion, started_at: null, completed_at: null,
+    steps: [{ name: 'Set up job', conclusion: 'success' }, { name: SAME_SPOT_STEP, conclusion }] })
+  const isSS = (st: { name: string }) => st.name === SAME_SPOT_STEP
+  eq('留档：那一步有结论、没被跳过才算起过；成功了要不要算由调用方说（同一处成功了不取日志）',
+    [stepStarted(sj('failure'), isSS, false), stepStarted(sj('success'), isSS, false), stepStarted(sj('success'), isSS, true), stepStarted(sj('skipped'), isSS, true),
+      stepStarted(sj(null), isSS, true), stepStarted(undefined, isSS, true)],
+    [true, false, true, false, false, false])
   eq('留档：那一步成功日志却没跑到这一步，是自相矛盾，无从确认', v('audit', jobs('success'), chainLog('test'))[0], '无从确认')
   eq('留档：那一步成功、这一步是最后一个横幅却不是检查链最后一步，也是自相矛盾，无从确认', v('adr', jobs('success'), chainLog('adr'))[0], '无从确认')
   eq('留档：取不到日志是无从确认，不当成没红', v('adr', jobs('success'), undefined), ['无从确认', '取不到这个 job 的日志', []])
@@ -32052,15 +32075,17 @@ await group('h-check-verdicts', () => {
 
   // 判定里写死的几样名字要与工作流、入口里真实的那几处一字不差：改了那边、这边没跟上就红在这里，而不是留档悄悄全变成「无从确认」
   const check = rf('.github/workflows/check.yml', 'utf8'), same = rf('.github/workflows/same-spot.yml', 'utf8')
-  eq('留档：检查链那一行、那个 job 的名字、同一处那一步与「✗ 拦」那一句，都与工作流和入口里的一致',
-    [check.includes(`- run: ${CHAIN_STEP_PREFIX.slice('Run '.length)}`), check.includes(`    name: ${CHAIN_JOB}`), same.includes(`- run: ${SAME_SPOT_STEP.slice('Run '.length)}\n`),
-      same.includes(`name: ${VERDICT_CHECKS.sameSpot}`),
-      rf('scripts/check/same-spot.ts', 'utf8').includes(`'${SAME_SPOT_BLOCK.trimEnd()}' : '· 只列出'}  \${spotText`)], [true, true, true, true, true])
+  ok('留档：检查链那一行与 check.yml 里那一步的 run 一致', check.includes(`- run: ${CHAIN_STEP_PREFIX.slice('Run '.length)}`))
+  ok('留档：检查链那个 job 的名字与 check.yml 里的一致', check.includes(`    name: ${CHAIN_JOB}`))
+  ok('留档：同一处那一步与 same-spot.yml 里那一步的 run 一致', same.includes(`- run: ${SAME_SPOT_STEP.slice('Run '.length)}\n`))
+  ok('留档：同一处那个 job 的名字与 same-spot.yml 里的一致', same.includes(`name: ${VERDICT_CHECKS.sameSpot}`))
+  ok('留档：「✗ 拦」那一句与 same-spot.ts 判拦时打的一致', rf('scripts/check/same-spot.ts', 'utf8').includes(`'${SAME_SPOT_BLOCK.trimEnd()}' : '· 只列出'}  \${spotText`))
   const wf = rf('.github/workflows/check-verdicts.yml', 'utf8')
   eq('留档：工作流在 check 与 same-spot 跑完后触发，只给写 PR 评论的权限，检出主干、不碰 PR 的代码',
     [wf.includes('workflow_run:'), wf.includes('workflows: [check, same-spot]'), wf.includes('pull-requests: write'), /contents:\s*write|actions:\s*write/.test(wf),
-      /head_sha|ref:\s/m.test(wf.split('steps:')[1] ?? ''), wf.includes('npm run -s check-verdicts'), wf.includes('cancel-in-progress: false')],
-    [true, true, true, false, false, true, true])
+      /head_sha|head_branch/m.test(wf.split('steps:')[1] ?? ''), (wf.split('steps:')[1] ?? '').match(/^\s*ref:.*$/gm)?.map(l => l.trim()),
+      wf.includes('npm run -s check-verdicts'), wf.includes('cancel-in-progress: false')],
+    [true, true, true, false, false, ['ref: ${{ github.event.repository.default_branch }}'], true, true])
 })
 
 await group('h-never-red', () => {

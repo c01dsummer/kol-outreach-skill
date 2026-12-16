@@ -21,8 +21,8 @@ import fs from 'node:fs'
 
 import {
   CHECKS, type CheckVerdict, type JobRecord, MARKER, type PullRecord, type RunInfo,
-  chainVerdict, commentWrites, isChainJob, isChainStep, isSameSpotJob, isSameSpotStep, keysIn, needsLook, prOfRun, rowKey, rowOf,
-  sameSpotVerdict, shouldAppend, stripStamp,
+  attemptsOf, chainVerdict, checksOf, commentWrites, isChainJob, isChainStep, isPrRun, isSameSpotJob, isSameSpotRun, isSameSpotStep, keysIn,
+  needsLook, prOfRun, rowKey, rowOf, sameSpotVerdict, shouldAppend, stepStarted, stripStamp,
 } from './check-verdicts-rule.js'
 
 function need(name: string): string {
@@ -35,24 +35,30 @@ const repo = need('GITHUB_REPOSITORY'), token = need('GITHUB_TOKEN')
 const dryRun = process.env.VERDICTS_DRY_RUN === '1'
 const pkg = (JSON.parse(fs.readFileSync('package.json', 'utf8')) as { name: string }).name
 const BOT = 'github-actions[bot]'
-const PR_EVENTS = new Set(['pull_request', 'pull_request_review'])
 const WORKFLOWS = ['check.yml', 'same-spot.yml']
 
 const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }
 
 /**
  * 工作流令牌按仓库每小时只有 1000 次请求（GitHub 文档「Rate limits for the REST API」），`check`、`same-spot` 也用同一份。
- * 每次回应都带剩余次数（`x-ratelimit-remaining`）；剩到 `RESERVE` 以下就不再往下看新的运行，留给那两份工作流，
- * 攒下的照写，打一条 error 说下一次从哪天起（`main`）。
+ * 每次回应都带剩余次数（`x-ratelimit-remaining`）；每发一次读请求之前看一眼，剩到 `RESERVE` 以下就不再读（`QuotaStop`），留给那两份工作流，
+ * 攒下的照写（最多 `FLUSH_EVERY` 跑的行，写之前各重读一次那条评论），打一条 error 说下一次从哪天起（`main`）。
  */
 const RESERVE = 300
 let remaining = Number.POSITIVE_INFINITY
+/** 写攒下的行时不拦：那几次读写是把已经判出来的行落下来，拦了就白判了 */
+let writing = false
+class QuotaStop extends Error {}
+function guard(): void {
+  if (!writing && remaining < RESERVE) throw new QuotaStop(`请求额度只剩 ${remaining} 次`)
+}
 function note(res: Response): void {
   const left = Number(res.headers.get('x-ratelimit-remaining'))
   if (res.headers.get('x-ratelimit-remaining') !== null && Number.isFinite(left)) remaining = left
 }
 
 async function api<T>(path: string, init?: { method: string; body: unknown }): Promise<T> {
+  guard()
   const res = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
     method: init?.method ?? 'GET', headers, body: init === undefined ? undefined : JSON.stringify(init.body),
   })
@@ -75,6 +81,7 @@ async function pages<T>(path: string, pick: (page: unknown) => T[]): Promise<T[]
 const logs = new Map<number, string[] | undefined>()
 async function logOf(jobId: number): Promise<string[] | undefined> {
   if (!logs.has(jobId)) {
+    guard()
     const res = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${jobId}/logs`, { headers })
     note(res)
     logs.set(jobId, res.ok ? (await res.text()).split(/\r?\n/).map(stripStamp) : undefined)
@@ -88,9 +95,6 @@ interface Run {
   head_repository: { full_name: string; owner: { login: string } } | null
 }
 type Todo = { run: Run; attempt: number }
-
-const isSameSpotRun = (r: Run) => r.path.endsWith('/same-spot.yml')
-const checksOf = (r: Run) => (isSameSpotRun(r) ? [CHECKS.sameSpot] : [CHECKS.adr, CHECKS.audit])
 
 /** 一条分支上开过的全部 PR（开着的、关了的），按头仓库主人与分支名取一次 */
 const pullsByHead = new Map<string, PullRecord[]>()
@@ -124,9 +128,6 @@ async function look({ run, attempt }: Todo): Promise<void> {
   const a = await api<Run>(`actions/runs/${run.id}/attempts/${attempt}`)
   const jobs = await pages<JobRecord>(`actions/runs/${run.id}/attempts/${attempt}/jobs`, p => (p as { jobs: JobRecord[] }).jobs)
   const one = (isJob: (j: JobRecord) => boolean) => { const js = jobs.filter(isJob); return js.length === 1 ? js[0] : undefined }
-  // 那一步真起过才取日志；「同一处」成功了不用看日志
-  const stepStarted = (j: JobRecord | undefined, isStep: typeof isChainStep, needOnSuccess: boolean): j is JobRecord =>
-    j !== undefined && (j.steps ?? []).some(s => isStep(s) && s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess || s.conclusion !== 'success'))
   if (ledger === undefined) {
     const why = 'why' in got ? got.why : ''
     const ran = isSameSpotRun(run) ? stepStarted(one(isSameSpotJob), isSameSpotStep, true) : stepStarted(one(isChainJob), isChainStep, true)
@@ -158,8 +159,7 @@ async function look({ run, attempt }: Todo): Promise<void> {
   }
 }
 
-/** 一跑的每一次尝试（重跑过的，第 1 次到最后一次各算一次） */
-const attemptsOf = (r: Run): Todo[] => Array.from({ length: r.run_attempt }, (_u, i) => ({ run: r, attempt: i + 1 }))
+const todosOf = (r: Run): Todo[] => attemptsOf(r).map(attempt => ({ run: r, attempt }))
 
 /**
  * 要看的几跑。
@@ -170,14 +170,15 @@ const attemptsOf = (r: Run): Todo[] => Array.from({ length: r.run_attempt }, (_u
  */
 async function todos(): Promise<Todo[]> {
   const idText = process.env.VERDICTS_RUN_ID ?? ''
-  const prOnly = (rs: readonly Run[]) => rs.filter(r => PR_EVENTS.has(r.event))
+  const prOnly = (rs: readonly Run[]) => rs.filter(isPrRun)
   if (idText !== '') {
     const run = await api<Run>(`actions/runs/${Number(idText)}`)
-    if (!PR_EVENTS.has(run.event)) { console.log(`这一跑是 ${run.event} 触发的，不是 PR 上的，不留档（ADR-276）`); return [] }
+    sweepStart = run.created_at.slice(0, 10)
+    if (!isPrRun(run)) { console.log(`这一跑是 ${run.event} 触发的，不是 PR 上的，不留档（ADR-276）`); return [] }
     const list: Todo[] = [{ run, attempt: Number(need('VERDICTS_RUN_ATTEMPT')) }]
     for (const wf of WORKFLOWS) {
       const got = await api<{ workflow_runs: Run[] }>(`actions/workflows/${wf}/runs?branch=${encodeURIComponent(run.head_branch)}&status=completed&per_page=100`)
-      list.push(...prOnly(got.workflow_runs).flatMap(attemptsOf))
+      list.push(...prOnly(got.workflow_runs).flatMap(todosOf))
     }
     return list
   }
@@ -188,16 +189,21 @@ async function todos(): Promise<Todo[]> {
   }
   // 一天一天地列：GitHub 按日期筛的列表一次最多交回 1000 条，整段一起列会悄悄少掉最老的
   const list: Todo[] = []
+  const dayOf = (d: number) => new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10)
+  sweepStart = dayOf(from)
   for (let d = from; d >= until; d--) {
-    const day = new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10)
+    const day = dayOf(d)
     for (const wf of WORKFLOWS) {
       const got = await pages<Run>(`actions/workflows/${wf}/runs?status=completed&created=${day}`, p => (p as { workflow_runs: Run[] }).workflow_runs)
       if (got.length >= 1000) throw new Error(`${wf} 在 ${day} 一天就有 1000 跑以上，列不全`)
-      list.push(...prOnly(got).flatMap(attemptsOf))
+      list.push(...prOnly(got).flatMap(todosOf))
     }
   }
   return list
 }
+
+/** 那一扫从哪天扫起：列运行时额度就不够了，一跑都还没看，下一次仍从这一天起 */
+let sweepStart: string | undefined
 
 /** 把攒下的行写进各条 PR 的留档评论，写完清空；扫很多跑时每看完一批就写一次，中途被杀也留得下已写的 */
 async function flush(): Promise<void> {
@@ -210,8 +216,13 @@ async function flush(): Promise<void> {
     for (const row of rows) console.log(row)
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `PR #${pr}：新记 ${rows.length} 行\n\n${rows.join('\n')}\n\n`)
     if (dryRun) continue
+    writing = true
     try {
-      for (const w of commentWrites(ledger.last, rows)) {
+      // 写之前重读那条评论再接上去：另一份同时在跑的（跑完一跑触发的与那一扫各在各的并发组）可能刚往里写过，拿开头读的那份去盖会把它写的冲掉。
+      // 读与写之间那一下仍可能被插进来，见 ADR-276 第五节
+      const last = ledger.last === undefined ? undefined : await api<{ id: number; body: string }>(`issues/comments/${ledger.last.id}`)
+      const there = new Set(last?.body.split('\n') ?? [])
+      for (const w of commentWrites(last === undefined ? undefined : { id: last.id, body: last.body }, rows.filter(r => !there.has(r)))) {
         const got = w.id === undefined
           ? await api<{ id: number }>(`issues/${pr}/comments`, { method: 'POST', body: { body: w.body } })
           : await api<{ id: number }>(`issues/comments/${w.id}`, { method: 'PATCH', body: { body: w.body } })
@@ -221,25 +232,33 @@ async function flush(): Promise<void> {
       failed++
       console.log(`::error title=检查结论留档::PR #${pr}：${(e as Error).message}`)
       ledgers.delete(pr) // 下次用到时重读评论，没写进去的键由下一次触发或那一扫补上
-    }
+    } finally { writing = false }
   }
+}
+
+/** 额度不够了：写完攒下的，说下一次从哪天起，以 1 退出 */
+async function stopAt(day: string | undefined): Promise<never> {
+  await flush()
+  console.log(`::error title=检查结论留档::请求额度只剩 ${remaining} 次，留给 check 与 same-spot，停在 ${day ?? '还没列出的'}（UTC）建的运行；手动补扫的，一小时后从那天扫起，填「从几天前扫起」时按 UTC 日期换算；跑完一跑触发的，漏下的由下一次触发或每天那一扫补上（ADR-276）`)
+  process.exit(1)
 }
 
 const FLUSH_EVERY = 50
 
 async function main(): Promise<void> {
   const seen = new Set<string>()
-  for (const t of await todos()) {
+  let list: Todo[]
+  try { list = await todos() } catch (e) { if (e instanceof QuotaStop) return await stopAt(sweepStart); throw e }
+  for (const t of list) {
     const k = `${t.run.id}/${t.attempt}`
     if (seen.has(k)) continue
-    if (remaining < RESERVE) {
-      await flush()
-      console.log(`::error title=检查结论留档::请求额度只剩 ${remaining} 次，留给 check 与 same-spot，停在 ${t.run.created_at.slice(0, 10)}（UTC）建的运行；手动补扫的，一小时后从那天扫起，填「从几天前扫起」时按 UTC 日期换算；跑完一跑触发的，漏下的由下一次触发或每天那一扫补上（ADR-276）`)
-      process.exit(1)
-    }
+    if (remaining < RESERVE) await stopAt(t.run.created_at.slice(0, 10))
     seen.add(k)
-    // 一跑出错不拖累别的：记下来，别的照常算、照常写，最后以 1 退出
-    try { await look(t) } catch (e) { failed++; console.log(`::error title=检查结论留档::运行 ${t.run.id} 第 ${t.attempt} 次：${(e as Error).message}`) } finally { logs.clear() }
+    // 一跑出错不拖累别的：记下来，别的照常算、照常写，最后以 1 退出；额度不够是停下，不算这一跑出错
+    try { await look(t) } catch (e) {
+      if (e instanceof QuotaStop) await stopAt(t.run.created_at.slice(0, 10))
+      failed++; console.log(`::error title=检查结论留档::运行 ${t.run.id} 第 ${t.attempt} 次：${(e as Error).message}`)
+    } finally { logs.clear() }
     if (seen.size % FLUSH_EVERY === 0) await flush()
   }
   await flush()

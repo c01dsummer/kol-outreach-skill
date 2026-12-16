@@ -77,7 +77,7 @@ const EXEMPT: Record<string, string> = {
   // 入口自己那几样（缺环境变量、翻页、退出码）没有东西起它，写在 ADR-225 第四节
   'scripts/check/same-spot.ts': '同一处连着两轮的取数入口：只在 GitHub 工作流 same-spot.yml 里跑（要评审意见与令牌）；判定由需求测试组 h-same-spot 守',
   // 要 GitHub 上的运行记录、job 日志与能写 PR 评论的令牌，只在 check-verdicts.yml 里跑；判定都在 check-verdicts-rule.ts，由需求测试组守（ADR-276）
-  'scripts/check/check-verdicts.ts': '检查结论留档的取数与写评论入口：只在 GitHub 工作流 check-verdicts.yml 里跑（要运行日志与写评论的令牌）；判定由需求测试组 h-check-verdicts 守；入口自己挑哪几跑、翻页、写评论、退出码没有东西起它（ADR-276 第五节）',
+  'scripts/check/check-verdicts.ts': '检查结论留档的取数与写评论入口：只在 GitHub 工作流 check-verdicts.yml 里跑（要运行日志与写评论的令牌）；判定由需求测试组 h-check-verdicts 守；入口自己列运行、翻页、写评论、额度到线就停、退出码没有东西起它（ADR-276 第五节）',
   // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）；真起由需求测试组做
   'scripts/check/selfcheck-compare.ts': '拆进程跑与单进程跑的自检结果对照入口：只在 CI 上跑（要两种跑法各一份输出）；需求测试组 h-selfcheck-compare-entry 拿两份写好的输出真起',
 }
