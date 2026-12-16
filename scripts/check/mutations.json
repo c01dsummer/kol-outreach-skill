@@ -3458,11 +3458,60 @@
       "req": "harness",
       "why": "红的那一段只按原文字数算 —— 几万行短行包成行内代码后一格撑过评论上限，写不进去",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "const shown = codeCell(t).length + '<br>'.length",
-      "replace": "const shown = t.length",
+      "find": "const shown = codeCell(pool[i]).length + '<br>'.length",
+      "replace": "const shown = pool[i].length",
       "by": "test",
       "kills": [
         "留档：几万行很短的输出，按写进评论后的长度（行内代码外壳、行间 <br>）算，整格不过两万字"
+      ]
+    },
+    {
+      "id": "M-H276-ag",
+      "req": "harness",
+      "why": "审计红了只按先后抄 —— 两百行表格把字数占满，打在后面的短名字有错那几行被挤掉，日志删了以后分不出红在不在这一类",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "for (const first of [true, false]) {",
+      "replace": "for (const first of [false]) {",
+      "by": "test",
+      "kills": [
+        "留档：审计那一段装不下时，短名字有错那几行（打在表格之后）照样抄下，另记的那句数的是整段"
+      ]
+    },
+    {
+      "id": "M-H276-ah",
+      "req": "harness",
+      "why": "先占字数的那几行挪到最前面抄 —— 抄出来的先后与日志对不上",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "const out = pool.filter((_, i) => take.has(i))",
+      "replace": "const out = [...take].map(i => pool[i])",
+      "by": "test",
+      "kills": [
+        "留档：先占字数的那几行，抄出来仍照日志里的先后排"
+      ]
+    },
+    {
+      "id": "M-H276-ai",
+      "req": "harness",
+      "why": "审计红了不另记短名字有错几行 —— 抄的那段装不下时，读的人分不出红是不是红在这一类",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "why: shortNameNote(body), lines",
+      "replace": "why: '', lines",
+      "by": "test",
+      "kills": [
+        "留档：检查链红在最后一步 audit —— audit 红，另记整段里短名字有错几行（这里 0 行）",
+        "留档：审计那一段装不下时，短名字有错那几行（打在表格之后）照样抄下，另记的那句数的是整段"
+      ]
+    },
+    {
+      "id": "M-H276-aj",
+      "req": "harness",
+      "why": "adr 红了也另记短名字那一句 —— 那一步里没有台账短名字检查，记了是错话",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "if (step !== 'audit') return { check, verdict: '红', why: '', lines: redExcerpt(body) }",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：adr 红了不另记短名字那一句"
       ]
     },
     {
@@ -31596,8 +31645,8 @@
       "req": "harness",
       "file": "scripts/check/debt-rule.ts",
       "why": "审计不把短名字有错计进硬失败 —— 重名的欠条按名字一关就关掉两张，取不出名字的永远关不上，检查链照样绿",
-      "find": "    ...badNames.map(d => `${d.file}:${d.line} 欠条的短名字有错（${d.text}） —— `",
-      "replace": "    ...[].map(d => `${d.file}:${d.line} 欠条的短名字有错（${d.text}） —— `",
+      "find": "    ...badNames.map(d => `${d.file}:${d.line} ${SHORT_NAME_FAULT}（${d.text}） —— `",
+      "replace": "    ...[].map(d => `${d.file}:${d.line} ${SHORT_NAME_FAULT}（${d.text}） —— `",
       "by": "test",
       "kills": ["审计硬失败：孤儿与短名字有错各一行，短名字那行点出文件与行号、说短名字有错"]
     },

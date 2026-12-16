@@ -11,6 +11,8 @@
  * - **无从确认**：日志取不到、日志与 job 记录对不上、跑到一半被取消、「同一处」只是入口出错（缺环境变量、取不到评审意见）。
  */
 
+import { SHORT_NAME_FAULT } from './debt-rule.js'
+
 export const VERDICTS = ['红', '没红', '没跑到', '无从确认'] as const
 export type Verdict = typeof VERDICTS[number]
 
@@ -148,20 +150,33 @@ export function excerpt(body: readonly string[]): string[] {
 /**
  * 检查链 `npm run adr`、`npm run audit` 红了时抄的行：那一段整段照抄（空行与 `##[` 开头的 GitHub 自己的行不抄），每行截到 `MAX_LINE_CHARS`，
  * 按写进评论后的长度（包成行内代码、加上行间的 `<br>`）合起来到 `RED_CHARS` 字为止，再多就加一行说还有几行没抄。
+ * `pinned` 认出的行先占字数（审计里短名字有错那几行打在两百行表格之后，先抄别的会把它们挤掉），其余的再按先后填；抄出来的仍照日志里的先后排。
  */
-export function redExcerpt(body: readonly string[]): string[] {
-  const pool = body.filter(l => l.trim() !== '' && !l.startsWith('##['))
-  const out: string[] = []
+export function redExcerpt(body: readonly string[], pinned: (line: string) => boolean = () => false): string[] {
+  const pool = body.filter(l => l.trim() !== '' && !l.startsWith('##[')).map(l => l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l)
+  const take = new Set<number>()
   let used = 0
-  for (const l of pool) {
-    const t = l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l
-    // 按写进评论后的长度算：每行包成行内代码（`codeCell`），行与行之间隔一个 `<br>`
-    const shown = codeCell(t).length + '<br>'.length
-    if (used + shown > RED_CHARS) break
-    out.push(t); used += shown
+  // 先占 `pinned` 的，再按先后填其余的；装不下的这一轮就停，不跳过它去装后面短的（抄的是开头连着的一截）
+  for (const first of [true, false]) {
+    for (let i = 0; i < pool.length; i++) {
+      if (take.has(i) || pinned(pool[i]) !== first) continue
+      // 按写进评论后的长度算：每行包成行内代码（`codeCell`），行与行之间隔一个 `<br>`
+      const shown = codeCell(pool[i]).length + '<br>'.length
+      if (used + shown > RED_CHARS) break
+      take.add(i); used += shown
+    }
   }
+  const out = pool.filter((_, i) => take.has(i))
   if (pool.length > out.length) out.push(`（另有 ${pool.length - out.length} 行没抄）`)
   return out
+}
+
+/**
+ * `npm run audit` 红了时另记的一句：整段里有几行是短名字有错（按 `SHORT_NAME_FAULT` 那个说法认，数的是整段，不受抄多少的限）。
+ * ADR-211 短名字那道的半年条件要分出红是不是红在这一类；抄的那一段装不下时，这一句仍说得准。
+ */
+export function shortNameNote(body: readonly string[]): string {
+  return `其中「${SHORT_NAME_FAULT}」${body.filter(l => l.includes(SHORT_NAME_FAULT)).length} 行`
 }
 
 function unknown(check: CheckName, why: string, lines: string[] = []): CheckVerdict { return { check, verdict: '无从确认', why, lines } }
@@ -264,7 +279,8 @@ export function chainVerdict(check: CheckName, step: string, jobs: readonly JobR
   if (idx < banners.length - 1) return { check, verdict: '没红', why: '', lines: [] }
   if (conclusion === 'failure') {
     if (!exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全', excerpt(body))
-    return { check, verdict: '红', why: '', lines: redExcerpt(body) }
+    if (step !== 'audit') return { check, verdict: '红', why: '', lines: redExcerpt(body) }
+    return { check, verdict: '红', why: shortNameNote(body), lines: redExcerpt(body, l => l.includes(SHORT_NAME_FAULT)) }
   }
   if (conclusion === 'success' && idx === steps.length - 1) return { check, verdict: '没红', why: '', lines: [] }
   if (conclusion === 'cancelled') return unknown(check, '跑到这一步时被取消', excerpt(body))

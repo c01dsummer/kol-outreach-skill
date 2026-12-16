@@ -42,7 +42,7 @@ import {
 import { LAUNCH_APIS, LAUNCH_COUNT_ENV, countingEnv, isGitProgram, launchDrift, parseLaunchLog } from './check/launch-count.js'
 import { extractEmail, PR_SIGNALS } from './lib/email.js'
 import { type CiteRow, citeReport, citeSummary, citeTable, refs } from './check/cite-rule.js'
-import { type StatusLine, adrDocs, entries, iouName, iouNameFaults, ledgerGaps, ledgerReport, ledgerStatus, ledgerSummary, orphanIous, recordNum, splitRecords, statusLines } from './check/debt-rule.js'
+import { SHORT_NAME_FAULT, type StatusLine, adrDocs, entries, iouName, iouNameFaults, ledgerGaps, ledgerReport, ledgerStatus, ledgerSummary, orphanIous, recordNum, splitRecords, statusLines } from './check/debt-rule.js'
 import { CHECK_RUNS, catalogCount, cliRawGit, gatherRaw, ledgerDiff as rawLedgerDiff, NEVER_RED_RUNS, neverRedLines, neverRedStop, optValue, parseJobs, parseRuns, pickNeverRed, type RawGit, rawLine, readNeverRed, slowRuns, topTen } from './check/revisit-raw-rule.js'
 import { addDays, beijingDate, bornReport, carriedUntil, cliGit, conditionLineOf, currentOf, deathRota, dueItems, dueList, dueRow, iouNameAt, listings, movesUnread, rehungLines, rowCompare, weekIndex, type Listing } from './check/revisit-rule.js'
 import { CONDITIONS, RawShapeError, cliConditionGit, conditionFaults, conditionRaw, conditionReport, evaluate as evaluateConditions, firedSet, judge as judgeCondition, ledgerIndex, mergedBy, parseSubjects, pinOf as conditionPin, readTreeFile, registryArg, type Condition, type ConditionRaw, type Measure, type Op, type Outcome as ConditionOutcome, type Probe, type TreeFile, type Verdict } from './check/condition-rule.js'
@@ -31942,7 +31942,16 @@ await group('h-check-verdicts', () => {
     [cut.slice(0, -1).reduce((n, l) => n + l.length, 0) <= RED_CHARS, cut[0].length, cut.at(-1), cut.length > 60],
     [true, 301, `（另有 ${100 - (cut.length - 1)} 行没抄）`, true])
   eq('留档：检查链红在 test —— adr 没红（后面还有横幅），audit 没跑到', [v('adr', jobs('failure'), chainLog('test'))[0], v('audit', jobs('failure'), chainLog('test'))], ['没红', ['没跑到', '检查链停在 test', []]])
-  eq('留档：检查链红在最后一步 audit —— audit 红', v('audit', jobs('failure'), chainLog('audit', { audit: ['  ✗ 短名字重了'] })), ['红', '', ['  ✗ 短名字重了']])
+  eq('留档：检查链红在最后一步 audit —— audit 红，另记整段里短名字有错几行（这里 0 行）', v('audit', jobs('failure'), chainLog('audit', { audit: ['  ✗ 短名字重了'] })),
+    ['红', `其中「${SHORT_NAME_FAULT}」0 行`, ['  ✗ 短名字重了']])
+  const table = Array.from({ length: 600 }, (_u, i) => `  ✓ 第 ${i} 条  ${'x'.repeat(40)}`)
+  const faults = ['    · docs/adr/ADR-9.md:3 欠条的短名字有错（甲） —— 按名字写的状态行会关不上它', '    · docs/adr/ADR-9.md:7 欠条的短名字有错（乙） —— 同上']
+  const bigAudit = v('audit', jobs('failure'), chainLog('audit', { audit: ['✗ 链路审计', ...table, '  待办 2 项：', ...faults] }))
+  eq('留档：审计那一段装不下时，短名字有错那几行（打在表格之后）照样抄下，另记的那句数的是整段',
+    [faults.every(f => bigAudit[2].includes(f)), bigAudit[1], bigAudit[2].at(-1)?.startsWith('（另有 '), bigAudit[2].indexOf(faults[0]) > bigAudit[2].indexOf('✗ 链路审计')],
+    [true, `其中「${SHORT_NAME_FAULT}」2 行`, true, true])
+  eq('留档：先占字数的那几行，抄出来仍照日志里的先后排', redExcerpt(['a', 'B', 'c', 'D'], l => l === l.toUpperCase()), ['a', 'B', 'c', 'D'])
+  eq('留档：adr 红了不另记短名字那一句', v('adr', jobs('failure'), chainLog('adr', { adr: ['✗ 决策记录：1 处', `  ${SHORT_NAME_FAULT}`] }))[1], '')
   eq('留档：跑到 adr 时被取消是无从确认，到 test 时被取消 adr 照样没红', [v('adr', jobs('cancelled'), chainLog('adr'))[0], v('adr', jobs('cancelled'), chainLog('test'))[0], v('audit', jobs('cancelled'), chainLog('test'))[0]], ['无从确认', '没红', '没跑到'])
   const noExit = (l: string[]) => l.filter(x => !x.startsWith('##[error]Process completed'))
   eq('留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认',
