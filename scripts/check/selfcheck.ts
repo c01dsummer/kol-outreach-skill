@@ -2969,7 +2969,7 @@ group('render', ['collect', 'enrich'], () => {
       // **下一条**才是冲着并桶去的 —— 并桶时这一条仍然全绿，只有下一条会红。
       //
       // ⚠️ 下一条不是「三个桶都得有人」。那个写法试过，**并桶之后照样全绿** ——
-      // 六个能力里有两个的计数在入口里另算、不走被并掉的那个函数，它们把全局的和撑住了
+      // 六个能力里有两个（邮箱验证、受众地域）的计数另算、不走被并掉的那个函数（今天都在 scripts/lib/capability-counts.ts），它们把全局的和撑住了
       // （ADR-90 第三节）。所以下一条钉的是场景，不是求和。
       const caps: Array<[string, Record<string, number>]> = Object.entries(meta.capabilities ?? {})
       const offBooks = caps.filter(([, v]) => v.measured + v.unavailable + v.unqueried !== v.total)
