@@ -187,4 +187,4 @@ Astra Extra分别对固定2c源码及实际原件独立审读。源审595件，m
 
 > ⚠️ 已还：ADR-90 第 137 行 · 还在 #388（cc571c95）：D2 那条改成经真实公开 profile 取被断值，见本条第九节；同上
 
-> ⚠️ 已还：ADR-90 第 97 行 · 还在 ADR-273（#PR号待填）：能力计数挪进 `scripts/lib/capability-counts.ts`，需求测试新组 `u7-capability-counts` 按输入组合验三桶，配变异 M-U7-d 到 M-U7-n
+> ⚠️ 已还：ADR-90 第 97 行 · 还在 ADR-273（#600）：能力计数挪进 `scripts/lib/capability-counts.ts`，需求测试新组 `u7-capability-counts` 按输入组合验三桶，配变异 M-U7-d 到 M-U7-n
