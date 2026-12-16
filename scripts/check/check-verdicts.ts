@@ -9,11 +9,12 @@
  * `VERDICTS_RUN_ATTEMPT`（第几次尝试）；不给就是定时扫：最近 `VERDICTS_SWEEP_DAYS` 天（默认 7）里 PR 上的全部运行，留档里还没有的补上。
  * 设了 `VERDICTS_DRY_RUN=1` 就只打出要追加的行，不写评论（本地拿真实的几跑试读用）。
  *
- * 一跑是哪条 PR 的，从那一跑的日志里 runner 自己写的那一行读（`prFromLog`）；运行记录里挂的 PR 与「头提交在哪几条 PR 上」只拿来先找留档评论、
+ * 一跑是哪条 PR 的，只从日志里 PR 的代码起跑之前那一处读 runner 与检出那一步自己写的那一行（`prFromLog`）；运行记录里挂的 PR 与「头提交在哪几条 PR 上」只拿来先找留档评论、
  * 省得每跑都取日志 —— 找到的那条留档里这一跑的键都已有确定结论，就不再取；否则取日志、按日志里的号记。
  * 每次只追加留档里还没有确定结论的键（运行 + 第几次尝试 + 哪道检查），记过「无从确认」的读到了别的结论再追加一行；不改旧行。
- * 取不到、对不上的一律写「无从确认」，不写成没红；一个 job 都没起过、或还没写到 PR 号那一行就被取消的运行认不出是哪条 PR，不留档，打一条 warning。
- * 写评论出错就打一条 error、以 1 退出（Actions 页上看得见），漏下的由下一次触发或每天那一扫补上。
+ * 取不到、对不上的一律写「无从确认」，不写成没红。认不出是哪条 PR 的：检查链或判拦那一步一步都没起（排着队、检出时就被取消）的只打 warning，
+ * 那几道检查本来就没跑到；那一步起过却认不出的打 error —— 留档漏了它，又分不清漏了还是没跑过，要当天就看得见。
+ * 一跑取数出错、写评论出错都打一条 error，别的照常做完，最后以 1 退出（Actions 页上红）；漏下的由下一次触发或每天那一扫补上。
  */
 import fs from 'node:fs'
 
@@ -101,7 +102,7 @@ async function ledgerOf(pr: number): Promise<Ledger> {
   return ledgers.get(pr)!
 }
 
-/** 一跑是哪条 PR 的：从这一次尝试里真起过的 job 的日志里读，读到恰好一个号为止；同一跑各次尝试是同一条 PR，按运行记下来 */
+/** 一跑是哪条 PR 的：从这一次尝试里真起过的 job 的日志里读，读到为止；同一跑各次尝试是同一条 PR，按运行记下来 */
 const prOfRun = new Map<number, number>()
 async function prFromJobs(run: Run, jobs: readonly JobRecord[]): Promise<number | undefined> {
   const known = prOfRun.get(run.id)
@@ -110,11 +111,13 @@ async function prFromJobs(run: Run, jobs: readonly JobRecord[]): Promise<number 
   // 检查链与「同一处」那个 job 排前面：判定反正要它的日志
   const order = [...jobs.filter(j => isChainJob(j) || isSameSpotJob(j)), ...jobs.filter(j => !isChainJob(j) && !isSameSpotJob(j))]
   for (const j of order.filter(started)) {
-    const pr = prFromLog((await logOf(j.id)) ?? [])
+    const pr = prFromLog((await logOf(j.id)) ?? [], isSameSpotRun(run) ? 'sameSpot' : 'check')
     if (pr !== undefined) { prOfRun.set(run.id, pr); return pr }
   }
   return undefined
 }
+
+let failed = 0
 
 /** 一跑的一次尝试：认出是哪条 PR 的、判出几道检查，该记的行挂到那条 PR 的待写里 */
 async function look({ run, attempt }: Todo): Promise<void> {
@@ -128,17 +131,23 @@ async function look({ run, attempt }: Todo): Promise<void> {
   const a = await api<Run>(`actions/runs/${run.id}/attempts/${attempt}`)
   const jobs = await pages<JobRecord>(`actions/runs/${run.id}/attempts/${attempt}/jobs`, p => (p as { jobs: JobRecord[] }).jobs)
   const pr = await prFromJobs(run, jobs)
+  const one = (isJob: (j: JobRecord) => boolean) => { const js = jobs.filter(isJob); return js.length === 1 ? js[0] : undefined }
+  // 那一步真起过才取日志；「同一处」成功了不用看日志
+  const stepStarted = (j: JobRecord | undefined, isStep: typeof isChainStep, needOnSuccess: boolean): j is JobRecord =>
+    j !== undefined && (j.steps ?? []).some(s => isStep(s) && s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess || s.conclusion !== 'success'))
   if (pr === undefined) {
-    console.log(`::warning title=检查结论留档::运行 ${run.id} 第 ${attempt} 次：日志里读不出是哪条 PR 的（一个 job 都没起过、还没写到那一行就被取消，或日志取不到），这次没留档`)
+    const ran = isSameSpotRun(run) ? stepStarted(one(isSameSpotJob), isSameSpotStep, true) : stepStarted(one(isChainJob), isChainStep, true)
+    if (ran) {
+      failed++
+      console.log(`::error title=检查结论留档::运行 ${run.id} 第 ${attempt} 次：检查跑过，日志里却认不出是哪条 PR 的（检出那一行或 SAME_SPOT_PR 那一行的写法变了、日志取不到，或日志里多出了假的一段），这次没留档（ADR-276）`)
+    } else {
+      console.log(`::warning title=检查结论留档::运行 ${run.id} 第 ${attempt} 次：检查一步都没起，认不出是哪条 PR 的，不留档`)
+    }
     return
   }
   const ledger = await ledgerOf(pr)
   if (!keys.some(k => needsLook(ledger.have, k))) return
   const info: RunInfo = { id: run.id, attempt, url: `${run.html_url}/attempts/${attempt}`, event: a.event, headSha: a.head_sha, completedAt: a.updated_at }
-  const one = (isJob: (j: JobRecord) => boolean) => { const js = jobs.filter(isJob); return js.length === 1 ? js[0] : undefined }
-  // 那一步真起过才取日志；「同一处」成功了不用看日志
-  const stepStarted = (j: JobRecord | undefined, isStep: typeof isChainStep, needOnSuccess: boolean): j is JobRecord =>
-    j !== undefined && (j.steps ?? []).some(s => isStep(s) && s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess || s.conclusion !== 'success'))
   let verdicts: Array<{ v: CheckVerdict; at: string | null }>
   if (isSameSpotRun(run)) {
     const job = one(isSameSpotJob)
@@ -196,9 +205,9 @@ async function main(): Promise<void> {
     const k = `${t.run.id}/${t.attempt}`
     if (seen.has(k)) continue
     seen.add(k)
-    await look(t)
+    // 一跑出错不拖累别的：记下来，别的照常算、照常写，最后以 1 退出
+    try { await look(t) } catch (e) { failed++; console.log(`::error title=检查结论留档::运行 ${t.run.id} 第 ${t.attempt} 次：${(e as Error).message}`) }
   }
-  let failed = 0
   for (const [pr, ledger] of ledgers) {
     if (ledger.fresh.length === 0) continue
     // 按完成时间排；同一时刻的（沿用前一次结果的 job 完成时间相同）按行本身排，第 1 次在第 2 次前面

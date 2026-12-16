@@ -53,18 +53,25 @@ export function stripStamp(line: string): string {
   return line.replace(/^\uFEFF/, '').replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z /, '')
 }
 
+/** 检出那一步：`check.yml` 每个 job 的第一步，PR 的代码还一行没跑 */
+export const CHECKOUT_STEP = 'Run actions/checkout@'
+
 /**
- * 这一跑是哪条 PR 的，从日志里 runner 自己写下的那一行读（不按分支名、头提交去配 —— 同一条分支先后开过两条 PR 时会配错）：
- * `check.yml` 检出的是 PR 的合并结果，检出那一步打 `[command]/usr/bin/git checkout --progress --force refs/remotes/pull/<号>/merge`；
- * `same-spot.yml` 那一步的环境变量块里打 `  SAME_SPOT_PR: <号>`。一份日志里读出恰好一个号才交回，没有或不止一个都交回 undefined。
+ * 这一跑是哪条 PR 的。GitHub 不在任何接口里交出「为哪条 PR 跑的」（运行记录里挂的 PR 是按分支名与头提交现配的），
+ * 所以只在一处读 runner 与 `actions/checkout` 自己写下的那一行，那一处在 PR 的代码起跑之前：
+ * - `check.yml`（`kind` 为 `check`）：检出那一步自己那一段里的 `[command]/usr/bin/git checkout --progress --force refs/remotes/pull/<号>/merge`；
+ * - `same-spot.yml`（`kind` 为 `sameSpot`）：判拦不拦那一步开头、runner 列环境变量的那一小块（到第一个 `##[endgroup]`）里的 `  SAME_SPOT_PR: <号>`。
+ * 那一段找不到或不止一段、段里这样的行不是恰好一行，都交回 undefined —— PR 的代码打出假的整段只会让这一跑认不出，认不到别的 PR 名下。
+ * 认不出时入口怎么办（那一步起过就让这一跑红）在 `check-verdicts.ts`。
  */
-export function prFromLog(lines: readonly string[]): number | undefined {
-  const nums = new Set<number>()
-  for (const l of lines) {
-    const m = /^\[command\]\/usr\/bin\/git checkout --progress --force refs\/remotes\/pull\/(\d+)\/merge$/.exec(l) ?? /^ {2}SAME_SPOT_PR: (\d+)$/.exec(l)
-    if (m !== null) nums.add(Number(m[1]))
-  }
-  return nums.size === 1 ? [...nums][0] : undefined
+export function prFromLog(lines: readonly string[], kind: 'check' | 'sameSpot'): number | undefined {
+  const section = stepSection(lines, kind === 'check' ? CHECKOUT_STEP : SAME_SPOT_STEP)
+  if (section === undefined) return undefined
+  const end = section.body.indexOf('##[endgroup]')
+  const scope = kind === 'check' ? section.body : end === -1 ? [] : section.body.slice(0, end)
+  const pattern = kind === 'check' ? /^\[command\]\/usr\/bin\/git checkout --progress --force refs\/remotes\/pull\/(\d+)\/merge$/ : /^ {2}SAME_SPOT_PR: (\d+)$/
+  const hits = scope.flatMap(l => { const m = pattern.exec(l); return m === null ? [] : [Number(m[1])] })
+  return hits.length === 1 ? hits[0] : undefined
 }
 
 /**
@@ -99,8 +106,17 @@ export function chainSteps(header: string): string[] | undefined {
 
 /** npm 每跑一步打的横幅 `> 包名@版本 步名`：只认这个包自己的，别的包（玩具仓库里起的 npm）不算 */
 export function bannerOf(line: string, pkg: string): string | undefined {
-  const m = /^> (\S+)@\S+ (\S+)$/.exec(line)
-  return m !== null && m[1] === pkg ? m[2] : undefined
+  // 不用正则：日志是 PR 的代码写的，一行可以很长，按空格切开比，用时只随行长线性涨
+  if (!line.startsWith('> ')) return undefined
+  const parts = line.slice(2).split(' ')
+  if (parts.length !== 2) return undefined
+  const at = parts[0].lastIndexOf('@')
+  return at > 0 && at < parts[0].length - 1 && parts[0].slice(0, at) === pkg && parts[1] !== '' ? parts[1] : undefined
+}
+
+/** 一步失败时 runner 在那一步那一段末尾写的那一行：见到它才认这一步以非零退出码结束、日志取到了那一步的末尾 */
+export function exitedNonZero(body: readonly string[]): boolean {
+  return body.some(l => /^##\[error\]Process completed with exit code [1-9]\d*\.$/.test(l))
 }
 
 /**
@@ -161,7 +177,9 @@ export const isSameSpotStep = (s: JobStep): boolean => s.name === SAME_SPOT_STEP
  * （一步一次、不多不乱），对不上就「无从确认」。对得上时：
  * - 这一步不在检查链里，或横幅没到它 —— 没跑到（那一步的 conclusion 是 success 却没跑到它，是自相矛盾，无从确认）；
  * - 它后面还有横幅 —— 它退出码是 0，没红；
- * - 它是最后一个横幅：那一步 failure 就是它红（`cpu-time.sh` 以那一串的退出码退出）；
+ * - 横幅没到它：那一步 failure 且那一段末尾有 runner 写的退出码那一行，是前面某一步红了停下，没跑到；跑到前面某一步时被取消，也是没跑到；
+ *   failure 却没有退出码那一行（日志可能没取全），无从确认 —— 不凭「没见到横幅」就下结论；
+ * - 它是最后一个横幅：那一步 failure、有退出码那一行，就是它红（`cpu-time.sh` 以那一串的退出码退出）；
  *   success 且它是检查链最后一步也没红；cancelled 是跑到一半被取消，无从确认；success 却不是最后一步，自相矛盾，无从确认。
  */
 export function chainVerdict(check: CheckName, step: string, jobs: readonly JobRecord[], attemptStartedAt: string,
@@ -183,13 +201,19 @@ export function chainVerdict(check: CheckName, step: string, jobs: readonly JobR
   if (idx === -1) return notRun(check, '这一跑的检查链里没有这一步')
   if (idx >= banners.length) {
     if (conclusion === 'success') return unknown(check, '检查链那一步是成功的，日志里却没跑到这一步')
+    if (conclusion === 'failure' && !exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全')
+    if (conclusion === 'cancelled') return notRun(check, `跑到 ${banners.at(-1)?.name ?? '第一步之前'} 时被取消`)
+    if (conclusion !== 'failure') return unknown(check, `检查链那一步的结论是 ${conclusion}，与日志对不上`)
     return notRun(check, `检查链停在 ${banners.at(-1)?.name ?? '第一步之前'}`)
   }
   // 横幅下面紧跟的那一行是 npm 回显的命令（`> tsx scripts/check/…`），不抄
   const from = banners[idx].at + (section.body[banners[idx].at + 1]?.startsWith('> ') === true ? 2 : 1)
   const body = section.body.slice(from, idx + 1 < banners.length ? banners[idx + 1].at : undefined)
   if (idx < banners.length - 1) return { check, verdict: '没红', why: '', lines: [] }
-  if (conclusion === 'failure') return { check, verdict: '红', why: '', lines: excerpt(body) }
+  if (conclusion === 'failure') {
+    if (!exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全', excerpt(body))
+    return { check, verdict: '红', why: '', lines: excerpt(body) }
+  }
   if (conclusion === 'success' && idx === steps.length - 1) return { check, verdict: '没红', why: '', lines: [] }
   if (conclusion === 'cancelled') return unknown(check, '跑到这一步时被取消', excerpt(body))
   return unknown(check, `检查链那一步的结论是 ${conclusion}，与日志对不上`)

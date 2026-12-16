@@ -3178,7 +3178,7 @@
       "why": "检查链那一步成功、日志却没跑到这一步时记成没跑到 —— 自相矛盾的记录被当成确切的",
       "file": "scripts/check/check-verdicts-rule.ts",
       "find": "    if (conclusion === 'success') return unknown(check, '检查链那一步是成功的，日志里却没跑到这一步')\n",
-      "replace": "",
+      "replace": "    if (conclusion === 'success') return notRun(check, '检查链那一步是成功的，日志里却没跑到这一步')\n",
       "by": "test",
       "kills": ["留档：那一步成功日志却没跑到这一步，是自相矛盾，无从确认"]
     },
@@ -3197,10 +3197,13 @@
       "req": "harness",
       "why": "别的包起的 npm 横幅也算进检查链 —— 玩具仓库里起的 npm 让每一跑都记成无从确认",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "  return m !== null && m[1] === pkg ? m[2] : undefined",
-      "replace": "  return m !== null ? m[2] : undefined",
+      "find": "return at > 0 && at < parts[0].length - 1 && parts[0].slice(0, at) === pkg && parts[1] !== '' ? parts[1] : undefined",
+      "replace": "return at > 0 && parts[1] !== '' ? parts[1] : undefined",
       "by": "test",
-      "kills": ["留档：横幅只认这个包自己的", "留档：别的包起的 npm 横幅不打乱"]
+      "kills": [
+        "留档：横幅只认这个包自己的",
+        "留档：别的包起的 npm 横幅不打乱"
+      ]
     },
     {
       "id": "M-H276-j",
@@ -3225,12 +3228,14 @@
     {
       "id": "M-H276-l",
       "req": "harness",
-      "why": "日志里读出两个 PR 号时取第一个 —— 不知道这一跑到底是哪条 PR 的，红可能记到别的 PR 名下",
+      "why": "是哪条 PR 的不再只在检出那一步里读，整份日志里找 —— PR 的代码在后面打一行假的，这一跑就记不上",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "  return nums.size === 1 ? [...nums][0] : undefined",
-      "replace": "  return nums.size >= 1 ? [...nums][0] : undefined",
+      "find": "  const section = stepSection(lines, kind === 'check' ? CHECKOUT_STEP : SAME_SPOT_STEP)\n  if (section === undefined) return undefined",
+      "replace": "  const section = { body: [...lines] }",
       "by": "test",
-      "kills": ["留档：是哪条 PR 的，从日志里检出合并结果那一行或「同一处」的环境变量读；没有或不止一个号都不认"]
+      "kills": [
+        "留档：PR 的代码在检出那一步之后打的假行不认；多打一整段检出，认不出，不会认到别的 PR 名下"
+      ]
     },
     {
       "id": "M-H276-m",
@@ -3291,6 +3296,66 @@
       "replace": "  const section = stepSection(log ?? [], SAME_SPOT_STEP)",
       "by": "test",
       "kills": ["留档：同一处失败、日志取不到，无从确认，不当成没红"]
+    },
+    {
+      "id": "M-H276-s",
+      "req": "harness",
+      "why": "检查链停下却不核退出码那一行 —— 日志没取全时，实际红在 adr 的一跑被记成确定的没跑到，以后不再重读",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (conclusion === 'failure' && !exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全')\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认"
+      ]
+    },
+    {
+      "id": "M-H276-t",
+      "req": "harness",
+      "why": "认它红时不核退出码那一行 —— 日志没取全也下「红」的确定结论",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (!exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全', excerpt(body))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认"
+      ]
+    },
+    {
+      "id": "M-H276-u",
+      "req": "harness",
+      "why": "跑到检查链最后一步时被取消记成没红 —— 没跑完的那一跑被数成不红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (conclusion === 'success' && idx === steps.length - 1) return",
+      "replace": "  if ((conclusion === 'success' || conclusion === 'cancelled') && idx === steps.length - 1) return",
+      "by": "test",
+      "kills": [
+        "留档：跑到最后一步 audit 时被取消，是无从确认，不当成没红"
+      ]
+    },
+    {
+      "id": "M-H276-v",
+      "req": "harness",
+      "why": "「同一处」的 PR 号不限在环境变量那一小块里读 —— PR 的代码打出来的号也算数",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  const scope = kind === 'check' ? section.body : end === -1 ? [] : section.body.slice(0, end)",
+      "replace": "  const scope = section.body",
+      "by": "test",
+      "kills": [
+        "留档：「同一处」那一跑是哪条 PR 的，只从判拦那一步开头列环境变量那一小块里读"
+      ]
+    },
+    {
+      "id": "M-H276-w",
+      "req": "harness",
+      "why": "检出那一段里有两个号时也认第一个 —— 认到哪条 PR 名下要靠运气",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  return hits.length === 1 ? hits[0] : undefined",
+      "replace": "  return hits.length >= 1 ? hits[0] : undefined",
+      "by": "test",
+      "kills": [
+        "留档：check 那一跑是哪条 PR 的，只从检出那一步自己那一段里读；没有、不止一行、不是整行都不认"
+      ]
     },
     {
       "id": "M-D8-c",
