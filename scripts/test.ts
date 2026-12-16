@@ -120,9 +120,9 @@ import {
   chainFrom, changedRecords, freshWaivers, codeSpots, docSpots, hitsOf, positionIn, roundsOf, sameSpot, spotText, spotsOf, waiversOf,
 } from './check/same-spot-rule.js'
 import {
-  CHAIN_JOB, CHAIN_STEP_PREFIX, CHECKOUT_STEP, CHECKS as VERDICT_CHECKS, COMMENT_HEAD as VERDICT_HEAD, type JobRecord,
+  CHAIN_JOB, CHAIN_STEP_PREFIX, CHECKS as VERDICT_CHECKS, COMMENT_HEAD as VERDICT_HEAD, type JobRecord,
   SAME_SPOT_BLOCK, SAME_SPOT_STEP, bannerOf, cell as verdictCell, chainSteps, chainVerdict, codeCell as verdictCodeCell, commentWrites,
-  excerpt as verdictExcerpt, keysIn, needsLook, prFromLog, rowKey, rowOf, sameSpotVerdict, shouldAppend, stepSection, stripStamp,
+  excerpt as verdictExcerpt, keysIn, needsLook, prOfRun, rowKey, rowOf, sameSpotVerdict, shouldAppend, stepSection, stripStamp,
 } from './check/check-verdicts-rule.js'
 import { endsOpen, quotedMask } from './check/quoted.js'
 import { compileCacheDir, tsxCommand } from './check/tsx-cmd.js'
@@ -31983,20 +31983,22 @@ await group('h-check-verdicts', () => {
     [ss('failure', ssLog(`说明：${SAME_SPOT_BLOCK}a.ts#f`))[0], ss('timed_out', ssLog('x'))[0]], ['无从确认', '无从确认'])
   eq('留档：同一处那一步被跳过是没跑到，被取消是无从确认', [ss('skipped')[0], ss('cancelled', ssLog('同一处连着两轮（ADR-225）'))[0]], ['没跑到', '无从确认'])
 
-  const co = (...body: string[]) => ['##[group]Run actions/checkout@v4', ...body, '##[group]Run actions/setup-node@v4', 'x']
-  const coLine = (n: number) => `[command]/usr/bin/git checkout --progress --force refs/remotes/pull/${n}/merge`
-  const ssHead = (...env: string[]) => [`##[group]${SAME_SPOT_STEP}`, 'env:', ...env, '##[endgroup]', '同一处连着两轮（ADR-225）']
-  eq('留档：check 那一跑是哪条 PR 的，只从检出那一步自己那一段里读；没有、不止一行、不是整行都不认',
-    [prFromLog(co('  * [new ref] 821c988 -> pull/598/merge', coLine(598)), 'check'), prFromLog(co('  * [new ref] 821c988 -> pull/605/merge'), 'check'),
-      prFromLog(co(coLine(1), coLine(2)), 'check'), prFromLog(co(`${coLine(3)} x`), 'check'), prFromLog(co(`  ${coLine(3)}`), 'check')],
-    [598, undefined, undefined, undefined, undefined])
-  eq('留档：PR 的代码在检出那一步之后打的假行不认；多打一整段检出，认不出，不会认到别的 PR 名下',
-    [prFromLog([...co(coLine(598)), coLine(7)], 'check'), prFromLog([...co(coLine(598)), ...co(coLine(7))], 'check'), prFromLog([coLine(598)], 'check')],
-    [598, undefined, undefined])
-  eq('留档：「同一处」那一跑是哪条 PR 的，只从判拦那一步开头列环境变量那一小块里读',
-    [prFromLog(ssHead('  SAME_SPOT_PR: 603', '  SAME_SPOT_MAIN: origin/main'), 'sameSpot'), prFromLog([...ssHead('  SAME_SPOT_MAIN: origin/main'), '  SAME_SPOT_PR: 9'], 'sameSpot'),
-      prFromLog([`##[group]${SAME_SPOT_STEP}`, '  SAME_SPOT_PR: 9'], 'sameSpot'), prFromLog(ssHead('  SAME_SPOT_PR: 603'), 'check'), prFromLog(co(coLine(598)), 'sameSpot')],
-    [603, undefined, undefined, undefined, undefined])
+  const pull = (number: number, created: string, closed: string | null, ref = 'claude/b', repo = 'o/r') => ({ number, created_at: created, closed_at: closed, head: { ref, repo: { full_name: repo } } })
+  const runAt = (created: string, branch = 'claude/b', repo: string | null = 'o/r') => ({ head_branch: branch, head_repository: repo === null ? null : { full_name: repo }, created_at: created })
+  // 同一条分支先后开过两条 PR（#598 07:18 关、#603 之后才开），照真事拼的
+  const seq = [pull(598, '2026-12-16T06:03:53Z', '2026-12-16T07:18:10Z'), pull(603, '2026-12-16T08:00:00Z', null)]
+  eq('留档：是哪条 PR 的，按 PR 记录认：头分支、头仓库对得上、这一跑建起来时开着的恰好一条',
+    [prOfRun(runAt('2026-12-16T07:00:00Z'), seq), prOfRun(runAt('2026-12-16T09:00:00Z'), seq), prOfRun(runAt('2026-12-16T07:18:10Z'), seq)],
+    [{ pr: 598 }, { pr: 603 }, { pr: 598 }])
+  eq('留档：那一刻这条分支上没有开着的 PR、或同时开着两条，认不出，不挑一条',
+    [prOfRun(runAt('2026-12-16T07:30:00Z'), seq), prOfRun(runAt('2026-12-16T05:00:00Z'), seq),
+      prOfRun(runAt('2026-12-16T09:00:00Z'), [...seq, pull(610, '2026-12-16T08:30:00Z', null)])],
+    [{ why: '这一跑建起来时，这条分支上没有开着的 PR' }, { why: '这一跑建起来时，这条分支上没有开着的 PR' },
+      { why: '这一跑建起来时，这条分支上同时开着 2 条 PR（#603、#610），分不出是哪条的' }])
+  eq('留档：别的分支、别的仓库（同名分支的外来 PR）上的 PR 不算；头仓库没了认不出',
+    [prOfRun(runAt('2026-12-16T09:00:00Z'), [pull(1, '2026-12-16T08:00:00Z', null, 'claude/c'), pull(2, '2026-12-16T08:00:00Z', null, 'claude/b', 'x/r'), seq[1]]),
+      prOfRun(runAt('2026-12-16T09:00:00Z', 'claude/b', null), seq)],
+    [{ pr: 603 }, { why: '这一跑的头仓库已经没了，对不上 PR' }])
 
   eq('留档：抄的行最多 8 行加一行说明，每行截到 300 字加省略号', [verdictExcerpt(Array.from({ length: 20 }, (_u, i) => `✗ ${i}`)).length, verdictExcerpt([`✗ ${'长'.repeat(400)}`])[0].length], [9, 301])
   eq('留档：说明文字放进单元格，换行、竖线、尖括号原样显示', verdictCell('a|b\n<c>&d'), 'a\\|b &lt;c&gt;&amp;d')
@@ -32030,11 +32032,10 @@ await group('h-check-verdicts', () => {
 
   // 判定里写死的几样名字要与工作流、入口里真实的那几处一字不差：改了那边、这边没跟上就红在这里，而不是留档悄悄全变成「无从确认」
   const check = rf('.github/workflows/check.yml', 'utf8'), same = rf('.github/workflows/same-spot.yml', 'utf8')
-  eq('留档：检查链那一行、那个 job 的名字、同一处那一步、PR 号那一行与「✗ 拦」那一句，都与工作流和入口里的一致',
+  eq('留档：检查链那一行、那个 job 的名字、同一处那一步与「✗ 拦」那一句，都与工作流和入口里的一致',
     [check.includes(`- run: ${CHAIN_STEP_PREFIX.slice('Run '.length)}`), check.includes(`    name: ${CHAIN_JOB}`), same.includes(`- run: ${SAME_SPOT_STEP.slice('Run '.length)}\n`),
-      same.includes(`name: ${VERDICT_CHECKS.sameSpot}`), same.includes('SAME_SPOT_PR: ${{ github.event.pull_request.number }}'),
-      check.includes(`    steps:\n      - uses: ${CHECKOUT_STEP.slice('Run '.length)}v4\n`),
-      rf('scripts/check/same-spot.ts', 'utf8').includes(`'${SAME_SPOT_BLOCK.trimEnd()}' : '· 只列出'}  \${spotText`)], [true, true, true, true, true, true, true])
+      same.includes(`name: ${VERDICT_CHECKS.sameSpot}`),
+      rf('scripts/check/same-spot.ts', 'utf8').includes(`'${SAME_SPOT_BLOCK.trimEnd()}' : '· 只列出'}  \${spotText`)], [true, true, true, true, true])
   const wf = rf('.github/workflows/check-verdicts.yml', 'utf8')
   eq('留档：工作流在 check 与 same-spot 跑完后触发，只给写 PR 评论的权限，检出主干、不碰 PR 的代码',
     [wf.includes('workflow_run:'), wf.includes('workflows: [check, same-spot]'), wf.includes('pull-requests: write'), /contents:\s*write|actions:\s*write/.test(wf),

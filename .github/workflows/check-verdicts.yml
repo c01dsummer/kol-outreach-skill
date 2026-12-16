@@ -9,8 +9,9 @@ name: 检查结论留档
 # 这是 GitHub 安全团队推荐的「给 PR 跑出来的结果写评论」的做法（securitylab.github.com「Preventing pwn requests」）。代价：改这份文件或它的脚本，要合进主干以后才起作用，PR 上看不到它跑。
 #
 # 排队：跑完一跑触发的那些整个仓库一组、一次只跑一个，不取消正在跑的 —— 两个同时改同一条评论，后写的会盖掉先写的那几行。
-# GitHub 一组只留最新一个排队的，被顶掉的那一跑不丢：脚本每次都把同一条 PR 名下留档还没有的近几跑一起补上，
-# 每天定时（或手动）那一跑再把最近 7 天里 PR 上的全部运行扫一遍（日志留 90 天，扫的时候都还在）。
+# GitHub 一组只留最新一个排队的，被顶掉的那一跑不丢：脚本每次都把同一分支上两份工作流各最近 100 跑里留档还没有确定结论的一起补上，
+# 每天定时那一跑再把最近 7 天里 PR 上的全部运行扫一遍（日志留 90 天，扫的时候都还在）；手动那一跑可以填扫几天，
+# 合进主干后手动扫一次 90 天，把此刻日志还在的全部补进来（ADR-276 第三节）。
 # 定时那一跑另成一组，免得被跑完一跑触发的排队者顶掉；它与别的同时写同一条评论时，被盖掉的行下一次触发或第二天再补上。
 # 每次都先读回留档里已有的键，只追加还没有确定结论的；两边同时给一条 PR 发第一条留档评论会多出一条，读的时候一起读，不影响数（ADR-276 第三节）。
 # 推到主干的 check 不留档：主干上的提交事后重跑就是当时的结论（ADR-275 第二节数法 2），脚本见到就退出。
@@ -21,6 +22,11 @@ on:
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
+    inputs:
+      days:
+        description: 扫最近几天（1 到 90）
+        required: false
+        default: '7'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && 'run' || 'sweep' }}
@@ -50,6 +56,7 @@ jobs:
       - run: npm run -s check-verdicts
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # 定时与手动那两种触发没有 workflow_run，这两个是空串，脚本就去扫最近 7 天
+          # 定时与手动那两种触发没有 workflow_run，这两个是空串，脚本就去扫最近几天（定时没有 inputs，是 7）
           VERDICTS_RUN_ID: ${{ github.event.workflow_run.id }}
           VERDICTS_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          VERDICTS_SWEEP_DAYS: ${{ inputs.days || '7' }}

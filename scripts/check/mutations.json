@@ -3228,13 +3228,13 @@
     {
       "id": "M-H276-l",
       "req": "harness",
-      "why": "是哪条 PR 的不再只在检出那一步里读，整份日志里找 —— PR 的代码在后面打一行假的，这一跑就记不上",
+      "why": "认 PR 时不看那条 PR 关了没有 —— 同一条分支先后开过两条 PR，后一条的运行认不出来或认到前一条名下",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "  const section = stepSection(lines, kind === 'check' ? CHECKOUT_STEP : SAME_SPOT_STEP)\n  if (section === undefined) return undefined",
-      "replace": "  const section = { body: [...lines] }",
+      "find": "(p.closed_at === null || Date.parse(p.closed_at) >= at)",
+      "replace": "true",
       "by": "test",
       "kills": [
-        "留档：PR 的代码在检出那一步之后打的假行不认；多打一整段检出，认不出，不会认到别的 PR 名下"
+        "留档：是哪条 PR 的，按 PR 记录认：头分支、头仓库对得上、这一跑建起来时开着的恰好一条"
       ]
     },
     {
@@ -3336,25 +3336,37 @@
     {
       "id": "M-H276-v",
       "req": "harness",
-      "why": "「同一处」的 PR 号不限在环境变量那一小块里读 —— PR 的代码打出来的号也算数",
+      "why": "认 PR 时不看头仓库 —— 外来仓库里同名分支的 PR 也算进候选",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "  const scope = kind === 'check' ? section.body : end === -1 ? [] : section.body.slice(0, end)",
-      "replace": "  const scope = section.body",
+      "find": "p.head.repo?.full_name === run.head_repository?.full_name &&\n    ",
+      "replace": "",
       "by": "test",
       "kills": [
-        "留档：「同一处」那一跑是哪条 PR 的，只从判拦那一步开头列环境变量那一小块里读"
+        "留档：别的分支、别的仓库（同名分支的外来 PR）上的 PR 不算；头仓库没了认不出"
       ]
     },
     {
       "id": "M-H276-w",
       "req": "harness",
-      "why": "检出那一段里有两个号时也认第一个 —— 认到哪条 PR 名下要靠运气",
+      "why": "同一条分支同时开着几条 PR 时挑第一条 —— 记到哪条 PR 名下要靠运气",
       "file": "scripts/check/check-verdicts-rule.ts",
-      "find": "  return hits.length === 1 ? hits[0] : undefined",
-      "replace": "  return hits.length >= 1 ? hits[0] : undefined",
+      "find": "  if (open.length === 1) return { pr: open[0].number }",
+      "replace": "  if (open.length >= 1) return { pr: open[0].number }",
       "by": "test",
       "kills": [
-        "留档：check 那一跑是哪条 PR 的，只从检出那一步自己那一段里读；没有、不止一行、不是整行都不认"
+        "留档：那一刻这条分支上没有开着的 PR、或同时开着两条，认不出，不挑一条"
+      ]
+    },
+    {
+      "id": "M-H276-x",
+      "req": "harness",
+      "why": "认 PR 时不看那条 PR 是不是在这一跑之后才开的 —— 一跑被记到后来才开的 PR 名下",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "Date.parse(p.created_at) <= at && ",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：那一刻这条分支上没有开着的 PR、或同时开着两条，认不出，不挑一条"
       ]
     },
     {

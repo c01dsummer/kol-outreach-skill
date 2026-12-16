@@ -53,25 +53,26 @@ export function stripStamp(line: string): string {
   return line.replace(/^\uFEFF/, '').replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z /, '')
 }
 
-/** 检出那一步：`check.yml` 每个 job 的第一步，PR 的代码还一行没跑 */
-export const CHECKOUT_STEP = 'Run actions/checkout@'
+/** GitHub 的一条 PR 记录里要用到的几格（`GET …/pulls?state=all&head=主人:分支`） */
+export interface PullRecord { number: number; created_at: string; closed_at: string | null; head: { ref: string; repo: { full_name: string } | null } }
+/** 一跑的运行记录里要用到的几格 */
+export interface RunHead { head_branch: string; head_repository: { full_name: string } | null; created_at: string }
 
 /**
- * 这一跑是哪条 PR 的。GitHub 不在任何接口里交出「为哪条 PR 跑的」（运行记录里挂的 PR 是按分支名与头提交现配的），
- * 所以只在一处读 runner 与 `actions/checkout` 自己写下的那一行，那一处在 PR 的代码起跑之前：
- * - `check.yml`（`kind` 为 `check`）：检出那一步自己那一段里的 `[command]/usr/bin/git checkout --progress --force refs/remotes/pull/<号>/merge`；
- * - `same-spot.yml`（`kind` 为 `sameSpot`）：判拦不拦那一步开头、runner 列环境变量的那一小块（到第一个 `##[endgroup]`）里的 `  SAME_SPOT_PR: <号>`。
- * 那一段找不到或不止一段、段里这样的行不是恰好一行，都交回 undefined —— PR 的代码打出假的整段只会让这一跑认不出，认不到别的 PR 名下。
- * 认不出时入口怎么办（那一步起过就让这一跑红）在 `check-verdicts.ts`。
+ * 这一跑是哪条 PR 的。只认 GitHub 自己的记录，不读日志：PR 上的运行（推送、评审触发的）只为开着的 PR 起，
+ * 起它的那条 PR 的头分支、头仓库就是这一跑的，这一跑建起来的那一刻它开着。所以候选是：头分支与头仓库都对得上、
+ * 那一刻开着（建于它之前、没关或关于它之后）的那几条 PR —— 恰好一条就是它；一条都没有、或同时开着不止一条，
+ * 交回认不出的原因，不挑一条。运行记录里挂的 `pull_requests` 不用：那一格是 GitHub 现按分支配的，PR 关了就空，不带时间。
+ * 日志里写的号（检出那一行、`SAME_SPOT_PR`）也不用：日志是 PR 的代码能写的。
  */
-export function prFromLog(lines: readonly string[], kind: 'check' | 'sameSpot'): number | undefined {
-  const section = stepSection(lines, kind === 'check' ? CHECKOUT_STEP : SAME_SPOT_STEP)
-  if (section === undefined) return undefined
-  const end = section.body.indexOf('##[endgroup]')
-  const scope = kind === 'check' ? section.body : end === -1 ? [] : section.body.slice(0, end)
-  const pattern = kind === 'check' ? /^\[command\]\/usr\/bin\/git checkout --progress --force refs\/remotes\/pull\/(\d+)\/merge$/ : /^ {2}SAME_SPOT_PR: (\d+)$/
-  const hits = scope.flatMap(l => { const m = pattern.exec(l); return m === null ? [] : [Number(m[1])] })
-  return hits.length === 1 ? hits[0] : undefined
+export function prOfRun(run: RunHead, pulls: readonly PullRecord[]): { pr: number } | { why: string } {
+  if (run.head_repository === null) return { why: '这一跑的头仓库已经没了，对不上 PR' }
+  const at = Date.parse(run.created_at)
+  const open = pulls.filter(p => p.head.ref === run.head_branch && p.head.repo?.full_name === run.head_repository?.full_name &&
+    Date.parse(p.created_at) <= at && (p.closed_at === null || Date.parse(p.closed_at) >= at))
+  if (open.length === 1) return { pr: open[0].number }
+  if (open.length === 0) return { why: '这一跑建起来时，这条分支上没有开着的 PR' }
+  return { why: `这一跑建起来时，这条分支上同时开着 ${open.length} 条 PR（${open.map(p => `#${p.number}`).join('、')}），分不出是哪条的` }
 }
 
 /**
