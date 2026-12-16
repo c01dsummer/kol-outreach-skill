@@ -27,7 +27,7 @@ export const REVIEW_FILE = 'REVIEW.md'
 /** 反引号里不是路径的几段：命令与参数。加一段命令就在这里加一行 */
 export const NOT_PATHS: readonly string[] = ['-c core.quotePath=false', 'git ls-files', 'git log', 'npm run adr', 'npm run check', 'test', 'mutate']
 
-/** 不紧跟文件名的书名号：引的话，不指哪一节。加一句引话就在这里加一行 */
+/** 不紧跟文件名的书名号：引的话，不指哪一节。加一句引的话就在这里加一行 */
 export const NOT_SECTIONS: readonly string[] = ['通用最佳实践', '换个项目还成立吗', '我不知道']
 
 /** 核的时候要问树的三样：路径是文件、目录还是不在；读一份文件（读不到交 `undefined`）；有哪些决策记录编号 */
@@ -163,7 +163,7 @@ export function reviewPointerFaults(text: string | undefined, tree: ReviewTree):
         if (!tree.adrNums.has(Number(m[1]))) faults.push(`${REVIEW_FILE} 点名的 ADR-${m[1]} 在 docs/adr/ 下没有这份决策记录`)
       }
       for (const m of t.raw.matchAll(QUOTE)) {
-        // 紧跟反引号、当作指一节核过的那个书名号（这段字的开头）不再算引话
+        // 紧跟反引号、当作指一节核过的那个书名号（这段字的开头）不再算引的话
         if (m.index === 0 && used.has(t)) continue
         if (!NOT_SECTIONS.includes(m[1])) {
           faults.push(`${REVIEW_FILE} 里的「${m[1]}」没紧跟在反引号里的文件名后面，核不了它指哪一节 —— 指一节就写成反引号里的文件名紧跟书名号；它若只是引一句话，加进 NOT_SECTIONS`)
