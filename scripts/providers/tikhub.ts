@@ -278,7 +278,7 @@ export class TikHub {
         // 是 TikTok 在搜索结果里不填这个字段。当成 0 会让内容积累加分全员失效，
         // 且 0 是个「值」，类型系统防不住。只能显式判掉，等 profile 补全。
         ...counts,
-        bio: a?.signature,            // P1: 搜索结果常无 bio，须与「bio 为空」区分
+        bio: searchBio(a?.signature),  // P1: 搜索结果常无 bio，须与「bio 为空」区分；空串记没查过（P1.r）
         bio_links: [],
         verified: Boolean(a?.custom_verify || a?.enterprise_verify_reason),
         profile_url: `https://www.tiktok.com/@${handle}`,
@@ -307,7 +307,7 @@ export class TikHub {
       nickname: u?.nickname || undefined,
       // profile 已经查回来了，signature 是空只说明对方没写简介 —— 那是「查过，没有」。
       // 记成 undefined 有两笔账：这个人每轮续跑再被查一次，email 还会跟着记成「未查询」。
-      bio: u?.signature ?? null,   // P1 例外：三态本身，profile 侧的空简介就是 null
+      bio: profileBio(u?.signature),   // P1 例外：三态本身，profile 侧的空简介（缺席、null、空串）就是 null（P1.r）
       bio_links: link ? [link] : [],
       ...countFields(readCount(stats?.followerCount, u?.followerCount), readCount(stats?.videoCount, u?.videoCount)),
       // 关注数不是有限数字就当没给（D21.x）：原样留下会被 enrich 抄进增强结果、算出 NaN
@@ -430,7 +430,7 @@ export class TikHub {
     return {
       user_id: u?.pk ?? u?.id ?? undefined,
       nickname: u?.full_name || undefined,
-      bio: u?.biography ?? null,   // P1 例外：同上，profile 查回来了，biography 空就是「查过，没写」
+      bio: profileBio(u?.biography),   // P1 例外：同上，profile 查回来了，biography 空就是「查过，没写」
       bio_links: links,
       // 实测 media_count 常为 null（IG 不返回）—— null 是「没给」，当 0 会让内容积累加分失效
       ...countFields(readCount(u?.follower_count), readCount(u?.media_count)),
@@ -561,6 +561,18 @@ export class TikHub {
       ? this.recentTikTokPosts(handle)
       : this.recentInstagramPosts(handle)
   }
+}
+
+/**
+ * P1.r：简介只有三态（需求所有者 2026-09-19 裁决，ADR-91）—— 缺席是没查过，`null` 是查过、对方没写，
+ * 非空字符串是写了。**空串不是一态**，供应商回空串时在这里就转成三态之一，不往名单里存。
+ * 搜索结果是精简版，简介是空串不证明对方没写，只能算没查过；profile 查回来了，空串只说明对方没写。
+ */
+function searchBio(raw: string | null | undefined): string | null | undefined {
+  return raw === '' ? undefined : raw
+}
+function profileBio(raw: string | null | undefined): string | null {
+  return raw === undefined || raw === null || raw === '' ? null : raw
 }
 
 /**
