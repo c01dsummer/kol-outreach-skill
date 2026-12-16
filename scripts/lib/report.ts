@@ -354,7 +354,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
   ${c.tier_adjustments?.length ? html`<div class="adjust">${joinHtml(c.tier_adjustments.map(a =>
     html`${a.from}→${a.to} ${a.reason}`), html`<br>`)}</div>` : ''}
   ${c.bio === undefined ? html`<div class="bio">简介未查询</div>`
-    : c.bio === null || c.bio === '' ? '' : html`<div class="bio">${c.bio}</div>`}
+    : c.bio === null ? '' : html`<div class="bio">${c.bio}</div>`}
   <div class="bio">已观察发现来源：${formatDiscoverySources(c.discovery_sources)}</div>
   ${renderAssessment(c.account_assessment, c.platform === 'tiktok' ? 'TikTok' : 'Instagram')}
   ${c.linked_handle ? renderAssessment(c.linked_account_assessment,

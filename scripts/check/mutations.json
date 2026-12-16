@@ -1892,7 +1892,7 @@
       "req": "P1",
       "why": "TikTok 补全已经查回来、对方没写简介时记成「没查过」—— 这个人每轮续跑都被当成还没查过重查一次，钱一轮一轮地花，而名单一次都不会变",
       "file": "scripts/providers/tikhub.ts",
-      "find": "      bio: u?.signature ?? null,",
+      "find": "      bio: profileBio(u?.signature),",
       "replace": "      bio: u?.signature,",
       "by": "test",
       "kills": [
@@ -1904,7 +1904,7 @@
       "req": "P1",
       "why": "Instagram 那一侧同样：补全查回来了、对方没写简介，却记成「没查过」，于是这批人每轮续跑重查一遍",
       "file": "scripts/providers/tikhub.ts",
-      "find": "      bio: u?.biography ?? null,",
+      "find": "      bio: profileBio(u?.biography),",
       "replace": "      bio: u?.biography,",
       "by": "test",
       "kills": [
@@ -35339,7 +35339,7 @@
       "replace": "${c.email === undefined ? html`<span class=\"no\">无邮箱</span>`",
       "by": "test",
       "kills": [
-        "P1.o 卡片上邮箱没查过时写邮箱未查询、不写无邮箱"
+        "P1.q 卡片上邮箱没查过时写邮箱未查询、不写无邮箱"
       ]
     },
     {
@@ -35351,7 +35351,7 @@
       "replace": "${c.bio === undefined ? ''",
       "by": "test",
       "kills": [
-        "P1.o 卡片上简介没查过时写简介未查询"
+        "P1.q 卡片上简介没查过时写简介未查询"
       ]
     },
     {
@@ -35380,15 +35380,67 @@
       ]
     },
     {
-      "id": "M-P1-bh",
-      "req": "P1.o",
-      "why": "简介查过对方没写时留一行空的简介，看着像简介丢了",
-      "file": "scripts/lib/report.ts",
-      "find": "c.bio === null || c.bio === '' ? '' : html`<div class=\"bio\">${c.bio}</div>`",
-      "replace": "c.bio === null || c.bio === '' ? html`<div class=\"bio\"></div>` : html`<div class=\"bio\">${c.bio}</div>`",
+      "id": "M-P1-br",
+      "req": "P1.r",
+      "why": "主页补全查回来、对方没写简介、供应商回的是空字符串时原样存下 —— 名单里多出一个契约里没有的第四态，下游有的当查过没写、有的当有内容，各算各的",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  return raw === undefined || raw === null || raw === '' ? null : raw",
+      "replace": "  return raw === undefined || raw === null ? null : raw",
       "by": "test",
       "kills": [
-        "P1.o 卡片上简介查过为空（null、空串）时不出简介那一行（比有简介时整好少一行）"
+        "P1.r TikTok 主页已查、简介是空字符串时记为查过没有（null），不存空字符串",
+        "P1.r Instagram 主页已查、简介是空字符串时记为查过没有（null），不存空字符串"
+      ]
+    },
+    {
+      "id": "M-P1-bs",
+      "req": "P1.r",
+      "why": "搜索结果里简介是空字符串时原样存下 —— 精简版的空串不证明对方没写，存下来就成了契约里没有的第四态，邮箱跟着被记成「查过，没有」",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  return raw === '' ? undefined : raw",
+      "replace": "  return raw",
+      "by": "test",
+      "kills": [
+        "P1.r 搜索结果里简介是空字符串时记为未查询（缺席），不存空字符串"
+      ]
+    },
+    {
+      "id": "M-D21-ck",
+      "req": "D21.z",
+      "why": "名单里简介写成空字符串时照收不误 —— 空串不是一态，收进来以后报告、邮箱、对账各按各的猜它是哪一种",
+      "file": "scripts/lib/task.ts",
+      "find": "(typeof bio !== 'string' || bio === '')",
+      "replace": "typeof bio !== 'string'",
+      "by": "test",
+      "kills": [
+        "D21.z creators.json 里简介写成空字符串时读入被拒绝",
+        "D21.z creators.raw.json 里简介写成空字符串时读入被拒绝"
+      ]
+    },
+    {
+      "id": "M-D21-cl",
+      "req": "D21.z",
+      "why": "读入名单时不查简介 —— 手改坏的简介（空串、数字）照收，到后面报告和对账时才以别的样子出错，看不出是哪个文件第几条",
+      "file": "scripts/lib/task.ts",
+      "find": "    problems.push(wrong('bio', '非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段）'))\n",
+      "replace": "    void 0\n",
+      "by": "test",
+      "kills": [
+        "D21.z creators.json 里简介写成数字时读入被拒绝",
+        "D21.z 拒绝时逐条点名账号、bio 这一格与读到的值，两个文件的都报、合规的不报",
+        "D21.z 拒绝时说清怎么改：查过对方没写写 null，没查过或拿不准删掉这个字段"
+      ]
+    },
+    {
+      "id": "M-P1-bh",
+      "req": "P1.q",
+      "why": "简介查过对方没写时留一行空的简介，看着像简介丢了",
+      "file": "scripts/lib/report.ts",
+      "find": "c.bio === null ? '' : html`<div class=\"bio\">${c.bio}</div>`",
+      "replace": "c.bio === null ? html`<div class=\"bio\"></div>` : html`<div class=\"bio\">${c.bio}</div>`",
+      "by": "test",
+      "kills": [
+        "P1.q 卡片上简介查过对方没写（null）时不出简介那一行（比有简介时整好少一行）"
       ]
     },
     {
