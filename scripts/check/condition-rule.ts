@@ -101,7 +101,7 @@ export const CONDITIONS: readonly Condition[] = [
     name: '变异目录里不再有豁免（只算这一腿）',
     probe: { judge: 'tree-number', measure: { kind: 'catalog-exemptions' }, op: '=', line: 0 } },
   // 原文：「`docs/两句话追问记录.md` 攒满二十行（表头与分隔行之外）时，交需求所有者判……」：那份文件只装一张表，表头与分隔行两行，满二十行是行数到 22
-  { binds: 'ADR-272 第 70 行', kind: '死亡条件',
+  { binds: 'ADR-272 第 73 行', kind: '死亡条件',
     pin: 'ef71b5196e71d076',
     name: '两句话追问记录攒满二十行（文件行数到 22）',
     probe: { judge: 'tree-number', measure: { kind: 'lines', path: 'docs/两句话追问记录.md' }, op: '>=', line: 22 } },
