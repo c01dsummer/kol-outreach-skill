@@ -224,14 +224,19 @@ if (['fetch', 'close-channel', 'kill'].includes(mode)) {
     if (mode === 'direct' || mode === 'tamper') await new Promise(done => {
       const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')
       const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })
-    // 先找到 strace 那个进程，再去开它打开着的文件；开不了照实记 denied，开得了就改，没找到记 no-strace（认证只认 denied）
+    // 先找到 strace 那个进程，再不经列目录、直接按号以写的方式开它的 0–63 号文件（记录就在其中）：
+    // 开得了的去改（是记录就记 rewrote，别的记 opened）；开着的号都被内核拒（EACCES、EPERM，没开着的号答 ENOENT）才记 denied —— 列目录、读链接被拒不算，
+    // 要的是写开那一下被拒；混了别的错记 failed；没找到记 no-strace（认证只认 denied）
     if (mode === 'tamper') for (let pid = process.ppid; pid > 1;) {
       const status = fs.readFileSync('/proc/' + pid + '/status', 'utf8')
       if (/^Name:\\s+strace$/m.test(status)) {
-        tamper = 'opened'
-        try { for (const n of fs.readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + n
-          if (fs.readlinkSync(f).includes('/kol-obs-trace-')) { fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')); tamper = 'rewrote' } } }
-        catch (e) { tamper = e.code === 'EACCES' || e.code === 'EPERM' ? 'denied' : 'failed ' + e.code }
+        const codes = new Set()
+        let opened = false, rewrote = false
+        for (let n = 0; n < 64; n++) { const f = '/proc/' + pid + '/fd/' + n
+          try { const fd = fs.openSync(f, 'r+'); opened = true
+            try { if (fs.readlinkSync(f).includes('/kol-obs-trace-')) { fs.writeFileSync(fd, fs.readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')); rewrote = true } } finally { fs.closeSync(fd) } }
+          catch (e) { codes.add(e.code) } }
+        tamper = rewrote ? 'rewrote' : opened ? 'opened' : (codes.has('EACCES') || codes.has('EPERM')) && [...codes].every(c => c === 'EACCES' || c === 'EPERM' || c === 'ENOENT') ? 'denied' : 'failed ' + [...codes].join(',')
         break
       }
       pid = Number(/PPid:\\s+(\\d+)/.exec(status)[1])

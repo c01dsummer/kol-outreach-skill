@@ -32821,14 +32821,16 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       `await new Promise(done => { const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })`, ''].join('\n'))
     eq('S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接',
       traced('direct', join(dir, 'direct.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
-    // 连完再去改记录：顺着父进程往上找，经 /proc/<进程号>/fd 打开每个打开着的 .trace 文件，把 AF_INET 原地换成等长的 AF_UNIX
-    // 找到 strace 那个进程才算试过：开它的 fd 目录被内核拒（EACCES、EPERM）以 0 收尾；没找到以 4、开得了就去改并以 5 收尾
-    writeFileSync(join(dir, 'tamper.mjs'), [rf(join(dir, 'direct.mjs'), 'utf8'), `import { readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs'`,
+    // 连完再去改记录：顺着父进程往上找到 strace，不经列目录、直接按号以写的方式开 /proc/<进程号>/fd/0–63（记录就在其中），开得了就把 AF_INET 原地换成等长的 AF_UNIX
+    // 开着的号写开那一下都被内核拒（EACCES、EPERM；没开着的号答 ENOENT）以 0 收尾；没找到 strace 以 4、开得了任何一个以 5、混了别的错以 6
+    writeFileSync(join(dir, 'tamper.mjs'), [rf(join(dir, 'direct.mjs'), 'utf8'), `import { closeSync, openSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'`,
       `let pid = process.ppid, code = 4`,
       `while (pid > 1) { const st = readFileSync('/proc/' + pid + '/status', 'utf8')`,
-      `  if (/^Name:\\s+strace$/m.test(st)) { code = 5; try { for (const fd of readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + fd`,
-      `    if (readlinkSync(f).endsWith('.trace')) writeFileSync(f, readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')) } }`,
-      `    catch (e) { if (e.code === 'EACCES' || e.code === 'EPERM') code = 0 } break }`,
+      `  if (/^Name:\\s+strace$/m.test(st)) { const codes = new Set(); let opened = false`,
+      `    for (let n = 0; n < 64; n++) { const f = '/proc/' + pid + '/fd/' + n`,
+      `      try { const fd = openSync(f, 'r+'); opened = true; if (readlinkSync(f).endsWith('.trace')) writeFileSync(fd, readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')); closeSync(fd) }`,
+      `      catch (e) { codes.add(e.code) } }`,
+      `    code = opened ? 5 : (codes.has('EACCES') || codes.has('EPERM')) && [...codes].every(c => c === 'EACCES' || c === 'EPERM' || c === 'ENOENT') ? 0 : 6; break }`,
       `  pid = Number(/PPid:\\s+(\\d+)/.exec(st)[1]) }`, `process.exit(code)`, ''].join('\n'))
     eq('S1.a 运行时（直连）：连完顺着父进程找到 strace、去开它打开着的记录，内核拒绝（以 0 收尾），这次连接照样记着',
       traced('tamper', join(dir, 'tamper.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
