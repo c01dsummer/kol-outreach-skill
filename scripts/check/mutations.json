@@ -44439,13 +44439,676 @@
       "kills": [
         "决策记录同步的入口：只有 REVIEW.md 的链接指不到，报到标准错误、以 1 退出（ADR-271）"
       ]
+    },
+    {
+      "id": "M-S1-a",
+      "req": "S1.a",
+      "why": "可以随便用的内建模块里多放进联网的 net —— SMTP 要用的模块不再记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  fs: '读写文件', path: '拼路径', crypto: '算指纹、随机数', os: '取临时目录与主机名', zlib: '压缩 xlsx',\n",
+      "replace": "  fs: '读写文件', path: '拼路径', crypto: '算指纹、随机数', os: '取临时目录与主机名', zlib: '压缩 xlsx', net: '联网',\n",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀",
+        "白名单照现状列全：内建模块五个、第三方包一个，多一个少一个都要来改这一条",
+        "Node 自己列的内建模块里，白名单那五个以外的每一个，带不带 node: 前缀引了都记"
+      ]
+    },
+    {
+      "id": "M-S1-b",
+      "req": "S1.a",
+      "why": "可以随便用的内建模块里多放进能跑字符串代码的 vm",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  fs: '读写文件', path: '拼路径', crypto: '算指纹、随机数', os: '取临时目录与主机名', zlib: '压缩 xlsx',\n",
+      "replace": "  fs: '读写文件', path: '拼路径', crypto: '算指纹、随机数', os: '取临时目录与主机名', zlib: '压缩 xlsx', vm: '跑代码',\n",
+      "by": "test",
+      "kills": [
+        "不联网的别的内建模块也不在白名单里：起进程、跑字符串、取模块、查域名、调试器、起线程的都记"
+      ]
+    },
+    {
+      "id": "M-S1-c",
+      "req": "S1.a",
+      "why": "带 node: 前缀的写法也拿去对包名 —— 把白名单包名写成内建模块的样子就放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "(!spec.startsWith('node:') && Object.hasOwn(ALLOWED_PACKAGES, spec))",
+      "replace": "Object.hasOwn(ALLOWED_PACKAGES, builtinName(spec))",
+      "by": "test",
+      "kills": [
+        "不在白名单里的都记：发信的包、带作用域的包、白名单包的子路径与从它走出去的路径、名字只是开头一样的、白名单包名前加 node: 的"
+      ]
+    },
+    {
+      "id": "M-S1-d",
+      "req": "S1.a",
+      "why": "包按名字第一段认 —— 白名单包的子路径、从它走出去到别的包的路径都放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "(!spec.startsWith('node:') && Object.hasOwn(ALLOWED_PACKAGES, spec))",
+      "replace": "(!spec.startsWith('node:') && Object.hasOwn(ALLOWED_PACKAGES, spec.split('/')[0]))",
+      "by": "test",
+      "kills": [
+        "不在白名单里的都记：发信的包、带作用域的包、白名单包的子路径与从它走出去的路径、名字只是开头一样的、白名单包名前加 node: 的"
+      ]
+    },
+    {
+      "id": "M-S1-e",
+      "req": "harness",
+      "why": "模块名不去掉 node: 前缀 —— 白名单里的 node:fs 也被当成没登记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "const builtinName = (spec: string): string => spec.startsWith('node:') ? spec.slice(5) : spec",
+      "replace": "const builtinName = (spec: string): string => spec",
+      "by": "test",
+      "kills": [
+        "白名单里的模块带不带 node: 前缀都不记，相对路径也不记",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-f",
+      "req": "harness",
+      "why": "整条只带类型的导入也当成加载了模块",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (ts.isImportDeclaration(p)) return p.importClause?.isTypeOnly === true\n",
+      "replace": "      if (ts.isImportDeclaration(p)) return false\n",
+      "by": "test",
+      "kills": [
+        "纯类型的导入不加载模块，不记；带 type 修饰的单个名字仍算整条导入"
+      ]
+    },
+    {
+      "id": "M-S1-g",
+      "req": "harness",
+      "why": "整条只带类型的再导出也当成加载了模块",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (ts.isExportDeclaration(p)) return p.isTypeOnly\n",
+      "replace": "      if (ts.isExportDeclaration(p)) return false\n",
+      "by": "test",
+      "kills": [
+        "纯类型的导入不加载模块，不记；带 type 修饰的单个名字仍算整条导入"
+      ]
+    },
+    {
+      "id": "M-S1-h",
+      "req": "harness",
+      "why": "类型位置上的名字也记 —— 只为写类型提到联网名字的文件被逼着登记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (ts.isTypeNode(p)) return true\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "类型位置上的、implements 后面的、只是长得像的字、注释里的都不记；全局对象点一个写死的名字、按字面量取下标不记",
+        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算"
+      ]
+    },
+    {
+      "id": "M-S1-i",
+      "req": "S1.a",
+      "why": "类的 extends 后面与带类型实参的表达式当成类型跳过 —— 那里真跑的联网调用漏掉",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (ts.isExpressionWithTypeArguments(p)) {\n        const h = p.parent\n        if (!(ts.isHeritageClause(h) && (h.token === ts.SyntaxKind.ImplementsKeyword || ts.isInterfaceDeclaration(h.parent)))) return false\n        return true\n      }\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "联网的全局名：fetch、WebSocket、EventSource、XMLHttpRequest 作标识符或字符串都记，类的 extends 里、带类型实参的也记"
+      ]
+    },
+    {
+      "id": "M-S1-j",
+      "req": "harness",
+      "why": "implements 后面的名字也当成会跑的代码记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "(h.token === ts.SyntaxKind.ImplementsKeyword || ts.isInterfaceDeclaration(h.parent))",
+      "replace": "ts.isInterfaceDeclaration(h.parent)",
+      "by": "test",
+      "kills": [
+        "类型位置上的、implements 后面的、只是长得像的字、注释里的都不记；全局对象点一个写死的名字、按字面量取下标不记"
+      ]
+    },
+    {
+      "id": "M-S1-k",
+      "req": "S1.a",
+      "why": "import 名字 = require(…) 这种写法不读",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    if (ts.isExternalModuleReference(node) && !typeOnly(node)) {",
+      "replace": "    if (false && ts.isExternalModuleReference(node) && !typeOnly(node)) {",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀"
+      ]
+    },
+    {
+      "id": "M-S1-l",
+      "req": "S1.a",
+      "why": "再导出不读 —— 从 tls 整个再导出漏掉",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined) {",
+      "replace": "    if (ts.isImportDeclaration(node) && node.moduleSpecifier !== undefined) {",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀"
+      ]
+    },
+    {
+      "id": "M-S1-m",
+      "req": "S1.a",
+      "why": "动态 import 的实参拼出来也不记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (spec !== undefined) moduleUse(node, spec); else add(node, '动态取模块', '')\n    }\n    const text",
+      "replace": "      if (spec !== undefined) moduleUse(node, spec)\n    }\n    const text",
+      "by": "test",
+      "kills": [
+        "动态取模块：实参不是字面量就记；require、getBuiltinModule 存进变量、解构、.call、按字符串取都记（拿 process 当值用的那一处另记）；createRequire 出现就记"
+      ]
+    },
+    {
+      "id": "M-S1-n",
+      "req": "S1.a",
+      "why": "取模块的名字存进变量、解构、按字符串取都不记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "        if (call === undefined) add(node, '动态取模块', text)",
+      "replace": "        if (call === undefined) void call",
+      "by": "test",
+      "kills": [
+        "动态取模块：实参不是字面量就记；require、getBuiltinModule 存进变量、解构、.call、按字符串取都记（拿 process 当值用的那一处另记）；createRequire 出现就记"
+      ]
+    },
+    {
+      "id": "M-S1-o",
+      "req": "S1.a",
+      "why": "直接调用取模块时不看实参是哪个模块 —— require 联网模块放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "          if (spec !== undefined) moduleUse(call, spec); else add(call, '动态取模块', '')",
+      "replace": "          if (spec !== undefined) void spec; else add(call, '动态取模块', '')",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀"
+      ]
+    },
+    {
+      "id": "M-S1-p",
+      "req": "S1.a",
+      "why": "自己造 require 的那个函数出现不记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (text === 'createRequire') add(node, '动态取模块', text)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "动态取模块：实参不是字面量就记；require、getBuiltinModule 存进变量、解构、.call、按字符串取都记（拿 process 当值用的那一处另记）；createRequire 出现就记"
+      ]
+    },
+    {
+      "id": "M-S1-q",
+      "req": "harness",
+      "why": "经进程对象点名取内建模块不当成直接调用 —— 白名单里的模块也被当成认不出",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    const callee = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node",
+      "replace": "    const callee = node",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀"
+      ]
+    },
+    {
+      "id": "M-S1-r",
+      "req": "S1.a",
+      "why": "联网的全局名里少了 fetch —— 调发信服务接口最常见的那个口不记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "export const NETWORK_GLOBALS: readonly string[] = ['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest']",
+      "replace": "export const NETWORK_GLOBALS: readonly string[] = ['WebSocket', 'EventSource', 'XMLHttpRequest']",
+      "by": "test",
+      "kills": [
+        "联网的全局名：fetch、WebSocket、EventSource、XMLHttpRequest 作标识符或字符串都记，类的 extends 里、带类型实参的也记",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-s",
+      "req": "S1.a",
+      "why": "只认写成名字的、不认写成字符串的 —— 从全局对象按字符串取 fetch 漏掉",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    const text = ts.isIdentifier(node) ? node.text : literalText(node)",
+      "replace": "    const text = ts.isIdentifier(node) ? node.text : undefined",
+      "by": "test",
+      "kills": [
+        "联网的全局名：fetch、WebSocket、EventSource、XMLHttpRequest 作标识符或字符串都记，类的 extends 里、带类型实参的也记"
+      ]
+    },
+    {
+      "id": "M-S1-t",
+      "req": "S1.a",
+      "why": "字符串里的代码少了 Function —— 新造函数跑字符串漏掉",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "const CODE_NAMES: readonly string[] = ['eval', 'Function', 'constructor', 'Reflect']",
+      "replace": "const CODE_NAMES: readonly string[] = ['eval', 'constructor', 'Reflect']",
+      "by": "test",
+      "kills": [
+        "字符串里的代码：eval、Function、new Function、写成字符串的 eval、constructor、Reflect 都记"
+      ]
+    },
+    {
+      "id": "M-S1-u",
+      "req": "S1.a",
+      "why": "字符串里的代码少了经构造器摸到函数、不写名字取全局函数那两条路",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "const CODE_NAMES: readonly string[] = ['eval', 'Function', 'constructor', 'Reflect']",
+      "replace": "const CODE_NAMES: readonly string[] = ['eval', 'Function']",
+      "by": "test",
+      "kills": [
+        "字符串里的代码：eval、Function、new Function、写成字符串的 eval、constructor、Reflect 都记"
+      ]
+    },
+    {
+      "id": "M-S1-v",
+      "req": "S1.a",
+      "why": "进程内部的口少了直接换掉进程、取主模块那两个",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "const INTERNAL_NAMES: readonly string[] = ['binding', '_linkedBinding', 'dlopen', 'execve', 'mainModule']",
+      "replace": "const INTERNAL_NAMES: readonly string[] = ['binding', '_linkedBinding', 'dlopen']",
+      "by": "test",
+      "kills": [
+        "进程内部的口：binding、_linkedBinding、dlopen、execve、mainModule 都记"
+      ]
+    },
+    {
+      "id": "M-S1-w",
+      "req": "S1.a",
+      "why": "起线程不记 —— 登记过的文件里再起一个线程跑别的代码也放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "const THREAD_NAMES: readonly string[] = ['Worker']",
+      "replace": "const THREAD_NAMES: readonly string[] = []",
+      "by": "test",
+      "kills": [
+        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-x",
+      "req": "S1.a",
+      "why": "全局对象拿去存变量、传出去都不记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (!field && !plain) add(node, '全局对象', node.text)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "全局对象别的用法都记：存进变量、传出去、按拼出来的名字取、全局对象身上再取它自己"
+      ]
+    },
+    {
+      "id": "M-S1-y",
+      "req": "S1.a",
+      "why": "全局对象按拼出来的名字取东西也当成写死的名字",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "        || (ts.isElementAccessExpression(up) && up.expression === use && literalText(up.argumentExpression) !== undefined)",
+      "replace": "        || (ts.isElementAccessExpression(up) && up.expression === use)",
+      "by": "test",
+      "kills": [
+        "全局对象别的用法都记：存进变量、传出去、按拼出来的名字取、全局对象身上再取它自己"
+      ]
+    },
+    {
+      "id": "M-S1-z",
+      "req": "S1.a",
+      "why": "全局对象身上再取它自己当成别的对象的同名字段放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      const field = (ts.isPropertyAccessExpression(p) && p.name === node && !isGlobalObject(p.expression))",
+      "replace": "      const field = (ts.isPropertyAccessExpression(p) && p.name === node)",
+      "by": "test",
+      "kills": [
+        "全局对象别的用法都记：存进变量、传出去、按拼出来的名字取、全局对象身上再取它自己"
+      ]
+    },
+    {
+      "id": "M-S1-aa",
+      "req": "harness",
+      "why": "别的对象上同名的字段也当成全局对象记",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      const field = (ts.isPropertyAccessExpression(p) && p.name === node && !isGlobalObject(p.expression))\n        || ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p)) && p.name === node)",
+      "replace": "      const field = false",
+      "by": "test",
+      "kills": [
+        "类型位置上的、implements 后面的、只是长得像的字、注释里的都不记；全局对象点一个写死的名字、按字面量取下标不记"
+      ]
+    },
+    {
+      "id": "M-S1-ab",
+      "req": "S1.a",
+      "why": "不顺着相对引用往下走 —— 只核入口那几个文件",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      else queue.push(to)\n",
+      "replace": "      else void to\n",
+      "by": "test",
+      "kills": [
+        "顺着相对引用走：写 .js 的找同名 .ts，同一个文件只记一次；没被引到的文件不算产品代码",
+        "从入口走得到底：取数的 TikHub 客户端、出名单要用的共用库、任务锁与它那段心跳字符串都在产品代码里"
+      ]
+    },
+    {
+      "id": "M-S1-ac",
+      "req": "S1.a",
+      "why": "不带扩展名、写别的扩展名的引用也照原样当成文件 —— 和真正加载的文件可能不是同一个",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  if (!base.endsWith('.js')) return undefined\n",
+      "replace": "  if (!base.endsWith('.js')) return exists(base) ? base : undefined\n",
+      "by": "test",
+      "kills": [
+        "走不下去的引用记在引它的那个文件下：不带扩展名的、写 .ts 的、同名 .ts 不在的都算，不模仿各家的找法"
+      ]
+    },
+    {
+      "id": "M-S1-ad",
+      "req": "harness",
+      "why": "写 .js 的引用不找同名 .ts —— 仓库里的引用全成了找不到",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  const ts = base.slice(0, -'js'.length) + 'ts'\n",
+      "replace": "  const ts = base\n",
+      "by": "test",
+      "kills": [
+        "顺着相对引用走：写 .js 的找同名 .ts，同一个文件只记一次；没被引到的文件不算产品代码",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-ae",
+      "req": "S1.a",
+      "why": "走不下去的引用不记 —— 走不下去也当成没事",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (to === undefined) scan.sites.push({ line: 0, kind: '走不下去的引用', name: spec })",
+      "replace": "      if (to === undefined) void spec",
+      "by": "test",
+      "kills": [
+        "走不下去的引用记在引它的那个文件下：不带扩展名的、写 .ts 的、同名 .ts 不在的都算，不模仿各家的找法"
+      ]
+    },
+    {
+      "id": "M-S1-af",
+      "req": "S1.a",
+      "why": "入口文件自己读不到时当成没有",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    if (text === undefined) { byFile.set(file, [{ line: 0, kind: '走不下去的引用', name: file }]); continue }",
+      "replace": "    if (text === undefined) continue",
+      "by": "test",
+      "kills": [
+        "入口文件自己读不到：记一处，不当成没有"
+      ]
+    },
+    {
+      "id": "M-S1-ag",
+      "req": "S1.a",
+      "why": "登记了的字符串代码不读 —— 心跳那段字符串里写什么都没人核",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    const constName = Object.hasOwn(CODE_IN_STRINGS, file) ? CODE_IN_STRINGS[file] : undefined",
+      "replace": "    const constName = undefined as string | undefined",
+      "by": "test",
+      "kills": [
+        "登记了的字符串代码当一份 JavaScript 读，记成「文件#常量名」：里面的 require 照样记",
+        "从入口走得到底：取数的 TikHub 客户端、出名单要用的共用库、任务锁与它那段心跳字符串都在产品代码里",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-ah",
+      "req": "S1.a",
+      "why": "字符串代码带插值也当成读得出 —— 插进去的东西没人核",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "        && (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer))) found = node.initializer.text",
+      "replace": "        && (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer) || ts.isTemplateExpression(node.initializer))) found = node.initializer.getText()",
+      "by": "test",
+      "kills": [
+        "登记了的字符串代码带插值、或常量不在：答不了它跑什么，记一处"
+      ]
+    },
+    {
+      "id": "M-S1-ai",
+      "req": "S1.a",
+      "why": "没登记的那一处不报",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      if (door === undefined) problems.push(",
+      "replace": "      if (door === undefined) [].push(",
+      "by": "test",
+      "kills": [
+        "判法：没登记的、个数对不上的、登记了却一处没有的、登记的文件不在产品代码里的，各列一条"
+      ]
+    },
+    {
+      "id": "M-S1-aj",
+      "req": "S1.a",
+      "why": "个数对不上不报 —— 登记了一处 fetch，再多加几处也放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "      else if (door.count !== at.length) problems.push(",
+      "replace": "      else if (false) problems.push(",
+      "by": "test",
+      "kills": [
+        "判法：没登记的、个数对不上的、登记了却一处没有的、登记的文件不在产品代码里的，各列一条"
+      ]
+    },
+    {
+      "id": "M-S1-ak",
+      "req": "S1.a",
+      "why": "登记了却一处没有的不报 —— 名单只会越来越长",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    for (const key of Object.keys(registered)) if (!counted.has(key)) problems.push(`${file}：登记了 ${key}，实际一处没有`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "判法：没登记的、个数对不上的、登记了却一处没有的、登记的文件不在产品代码里的，各列一条"
+      ]
+    },
+    {
+      "id": "M-S1-al",
+      "req": "S1.a",
+      "why": "登记的文件不在产品代码里不报",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  for (const file of Object.keys(doors)) if (!product.sites.has(file)) problems.push(`${file}：登记了，却不在产品代码里`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "判法：没登记的、个数对不上的、登记了却一处没有的、登记的文件不在产品代码里的，各列一条"
+      ]
+    },
+    {
+      "id": "M-S1-am",
+      "req": "S1.a",
+      "why": "认不出形状的命令不列出来 —— 换个写法加的入口没人看见",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    if (hit === undefined) odd.push(name)",
+      "replace": "    if (hit === undefined) void name",
+      "by": "test",
+      "kills": [
+        "命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口"
+      ]
+    },
+    {
+      "id": "M-S1-an",
+      "req": "S1.a",
+      "why": "需求测试那种形状放宽成 scripts/ 下任何文件 —— 换个写法加的入口被当成开发用的",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  { kind: 'dev', shape: /^tsx scripts\\/test\\.ts$/ },",
+      "replace": "  { kind: 'dev', shape: /^tsx scripts\\/[a-z0-9-]+\\.ts$/ },",
+      "by": "test",
+      "kills": [
+        "命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口"
+      ]
+    },
+    {
+      "id": "M-S1-ao",
+      "req": "S1.a",
+      "why": "一个文件里记下的每一处不交出去 —— 读了也白读",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  return { sites: found, relative: refs }",
+      "replace": "  return { sites: [], relative: refs }",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-ap",
+      "req": "S1.a",
+      "why": "一个文件里的相对引用不交出去 —— 走不到入口以外的文件",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  return { sites: found, relative: refs }",
+      "replace": "  return { sites: found, relative: [] }",
+      "by": "test",
+      "kills": [
+        "顺着相对引用走：写 .js 的找同名 .ts，同一个文件只记一次；没被引到的文件不算产品代码",
+        "从入口走得到底：取数的 TikHub 客户端、出名单要用的共用库、任务锁与它那段心跳字符串都在产品代码里"
+      ]
+    },
+    {
+      "id": "M-S1-aq",
+      "req": "S1.a",
+      "why": "走到的文件清单少交一个 —— 那个文件里往外连的口没人判",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  return { files: [...byFile.keys()].sort(), sites: byFile }",
+      "replace": "  return { files: [...byFile.keys()].slice(1), sites: byFile }",
+      "by": "test",
+      "kills": [
+        "顺着相对引用走：写 .js 的找同名 .ts，同一个文件只记一次；没被引到的文件不算产品代码"
+      ]
+    },
+    {
+      "id": "M-S1-ar",
+      "req": "S1.a",
+      "why": "走到的文件各自记下的每一处不交出去 —— 判的时候当成一处没有",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  return { files: [...byFile.keys()].sort(), sites: byFile }",
+      "replace": "  return { files: [...byFile.keys()].sort(), sites: new Map() }",
+      "by": "test",
+      "kills": [
+        "走不下去的引用记在引它的那个文件下：不带扩展名的、写 .ts 的、同名 .ts 不在的都算，不模仿各家的找法",
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-as",
+      "req": "harness",
+      "why": "记下的行号差一行 —— 报给人看的位置对不上",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "    found.push({ line: tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1, kind: k, name })",
+      "replace": "    found.push({ line: tree.getLineAndCharacterOfPosition(node.getStart(tree)).line, kind: k, name })",
+      "by": "test",
+      "kills": [
+        "联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀"
+      ]
+    },
+    {
+      "id": "M-S1-at",
+      "req": "S1.a",
+      "why": "取数的客户端里多出一处往发信服务发请求的 fetch",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "const BASE = 'https://api.tikhub.io'",
+      "replace": "const BASE = 'https://api.tikhub.io'\nexport const sendMail = (body: string) => fetch('https://api.mail.example/v3/send', { method: 'POST', body })",
+      "by": "test",
+      "kills": [
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-au",
+      "req": "S1.a",
+      "why": "出报告的共用库引了联网的内建模块",
+      "file": "scripts/lib/report.ts",
+      "find": "import { taskOrdinal } from './task-label.js'",
+      "replace": "import { taskOrdinal } from './task-label.js'\nimport 'node:net'",
+      "by": "test",
+      "kills": [
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-av",
+      "req": "S1.a",
+      "why": "拼名单行的共用库引了一个白名单外的第三方包（换成发信的包是同一种违反；这里引一个装着的，免得测试先因为装不上而跑不起来）",
+      "file": "scripts/lib/rows.ts",
+      "find": "import { formatDiscoverySources } from './discovery.js'",
+      "replace": "import { formatDiscoverySources } from './discovery.js'\nimport 'marked'",
+      "by": "test",
+      "kills": [
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
+      ]
+    },
+    {
+      "id": "M-S1-aw",
+      "req": "S1.a",
+      "why": "认出来的入口不交出去 —— 一个文件都不核",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  return { entries: [...seen].sort(), unknown: odd }",
+      "replace": "  return { entries: [], unknown: odd }",
+      "by": "test",
+      "kills": [
+        "package.json 的每一条命令都对得上认得的形状；用户跑的入口照现状列全，多一个少一个都要来改这一条",
+        "从入口走得到底：取数的 TikHub 客户端、出名单要用的共用库、任务锁与它那段心跳字符串都在产品代码里"
+      ]
+    },
+    {
+      "id": "M-S1-ax",
+      "req": "S1.a",
+      "why": "认不出形状的命令不交出去 —— 换个写法加的入口没人看见",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  return { entries: [...seen].sort(), unknown: odd }",
+      "replace": "  return { entries: [...seen].sort(), unknown: [] }",
+      "by": "test",
+      "kills": [
+        "命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口"
+      ]
+    },
+    {
+      "id": "M-S1-ay",
+      "req": "S1.a",
+      "why": "可以引的第三方包里多放进一个白名单外的包 —— 它自己往外连也没人看",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  ajv: '读增强结果时按由类型生成的格式说明整份校验（ADR-232）；只在内存里校验，不联网',\n",
+      "replace": "  ajv: '读增强结果时按由类型生成的格式说明整份校验（ADR-232）；只在内存里校验，不联网',\n  marked: 'x',\n",
+      "by": "test",
+      "kills": [
+        "白名单照现状列全：内建模块五个、第三方包一个，多一个少一个都要来改这一条"
+      ]
+    },
+    {
+      "id": "M-S1-az",
+      "req": "S1.a",
+      "why": "可以随便用的内建模块里多放进起子进程的那个 —— 调系统的发信程序最直接的一条路",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  fs: '读写文件', path: '拼路径', crypto: '算指纹、随机数', os: '取临时目录与主机名', zlib: '压缩 xlsx',\n",
+      "replace": "  fs: '读写文件', path: '拼路径', crypto: '算指纹、随机数', os: '取临时目录与主机名', zlib: '压缩 xlsx', child_process: '起进程',\n",
+      "by": "test",
+      "kills": [
+        "白名单照现状列全：内建模块五个、第三方包一个，多一个少一个都要来改这一条",
+        "Node 自己列的内建模块里，白名单那五个以外的每一个，带不带 node: 前缀引了都记"
+      ]
+    },
+    {
+      "id": "M-S1-ba",
+      "req": "S1.a",
+      "why": "开发用的检查脚本那种形状后面接什么都放过 —— 借它的开头加一个入口没人看见",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  { kind: 'dev', shape: /^tsx scripts\\/check\\/[a-z0-9-]+\\.ts( --[a-z-]+)*$/ },",
+      "replace": "  { kind: 'dev', shape: /^tsx scripts\\/check\\/[a-z0-9-]+\\.ts( --[a-z-]+)*/ },",
+      "by": "test",
+      "kills": [
+        "命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口"
+      ]
+    },
+    {
+      "id": "M-S1-bb",
+      "req": "S1.a",
+      "why": "几条 npm 命令串起来那种形状后面接什么都放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "  { kind: 'dev', shape: /^npm (run [a-z0-9:-]+|test)( && npm (run [a-z0-9:-]+|test))*$/ },",
+      "replace": "  { kind: 'dev', shape: /^npm (run [a-z0-9:-]+|test)( && npm (run [a-z0-9:-]+|test))*/ },",
+      "by": "test",
+      "kills": [
+        "命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口"
+      ]
     }
   ],
   "exemptions": [
     {
       "req": "P3.e",
       "scope": "整条（预算账的适用范围）",
-      "why": "这一条划的是 P3 管到哪，并要 Agent 把划出去的那部分告诉用户：用户自己接的邮箱工具由宿主调用，本仓库没有任何代码路径发出这类请求，告知也是 Agent 在对话里做的，没有可执行的判定可以认领；能做的只是不在代码里加邮箱调用（S1.a，至今也没有认领，见 ADR-190 第七节）。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。",
+      "why": "这一条划的是 P3 管到哪，并要 Agent 把划出去的那部分告诉用户：用户自己接的邮箱工具由宿主调用，本仓库没有任何代码路径发出这类请求，告知也是 Agent 在对话里做的，没有可执行的判定可以认领；能做的只是不在代码里加邮箱调用（S1.a，由需求测试认领：产品代码里语法树认得出的往外连的每一处都要登记，见 ADR-278）。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。",
       "mitigation": "skill/references/outreach-draft.md「放进用户自己的邮箱」写明第一次调用前告诉用户邮箱那边的费用和配额不在他确认过的预算上限里、只在用户本次对话里明说时才调；见 ADR-190 第一节第 1 条、第二节。"
     },
     {
