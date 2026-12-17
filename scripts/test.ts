@@ -50,7 +50,8 @@ import { addedMarkdown, glossaryTerms, headingTexts, isShortWord, jargonHits, ja
 import { TEXT_LIMIT, changedFiles, closedKeys, entryKey, entryTexts, nameKey, namedFiles, pathNames, touchLines, touchReport, trackedFiles } from './check/debt-touch-rule.js'
 import { TICKET_PATTERN, grepOutput, judgeRefs, ledgerOf, parseRefs, refsArgs, refsLines } from './check/ticket-refs-rule.js'
 import { type Registry as LaunchRegistry, baselineFromFacts, goneFromWorktree, isScanned as launchScanned, judgeUse, launchSites, parseRegistry, testOnlyMentions, useLines } from './check/child-process-use-rule.js'
-import { execFileSync as startExecFileSync, spawn as startSpawn, spawnSync as startSpawnSync } from './check/start-process.js'
+import { execFileSync as startExecFileSync, spawn as startSpawn, spawnSync as startSpawnSync, watchLaunches } from './check/start-process.js'
+import { SELFCHECK_EXEMPT, catalogExemptionFaults, exemptionGroups, selfcheckExemptionFaults, type SelfcheckExemption, type TestFacts } from './check/exemption-reasons-rule.js'
 import { QUESTIONS as gitQuestions, askGit, gitOrThrow, gitText, questionOf, runGit, runGitAsync } from './check/git-entry.js'
 import { fixtureCheck, fixtureEnv, fixtureGit, fixtureGitOrThrow, toyRepoAt, withToyRepo } from './check/git-fixture.js'
 import { NOTED_APIS, namedBinding, noteSpawns } from './check/selfcheck-spawn-notes.js'
@@ -211,7 +212,7 @@ import {
   readdirSync, chmodSync, statSync, symlinkSync, lstatSync, utimesSync, cpSync, realpathSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type {
   AccountAssessment, AudienceRiskAssessment, CollaborationQuote, Creator, DiscoverySource, EnrichmentState, MetricSource, NormalizedPublicPost, RecentPost, SearchTask, TaskState,
 } from './lib/types.js'
@@ -477,6 +478,8 @@ const GROUPS: readonly Group[] = [
   { id: 'h-catalog-read', needs: [] },
   { id: 'h-catalog-door', needs: [] },
   { id: 'd19-config-known-gap', needs: [] },
+  // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
+  { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
 ]
 const testArgs = process.argv.slice(2)
 const onlyIds = parseOnlyStrict(testArgs, ['--json'])
@@ -487,6 +490,22 @@ const selectedGroups = wanted(GROUPS, onlyIds)
 const fullRun = selectedGroups === undefined
 const seenGroups = new Set<string>()
 const executedGroups = new Set<string>()
+/*
+ * 这一跑的两样事实，交给最后一组核自检具名豁免（ADR-277）：每一组真起过哪些仓库里的文件、每条断言落在哪几组。
+ * 真起过 = 经通用启动函数发起、Node 真把进程起成了；命令行里（程序与参数）解析到仓库里某个文件的，就记那个文件。
+ * 发起那一刻在跑哪一组就记在哪一组：异步起的进程等起成了再记，记的仍是发起时那一组。
+ */
+let currentGroup: string | undefined
+const launchedByGroup = new Map<string, Set<string>>()
+const labelGroups = new Map<string, Set<string>>()
+const addTo = (m: Map<string, Set<string>>, k: string, v: string): void => { (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v) }
+watchLaunches((file, args, cwd) => {
+  const g = currentGroup
+  const base = cwd === undefined ? process.cwd() : resolve(typeof cwd === 'string' ? cwd : fileURLToPath(cwd))
+  const files = [file, ...args].map(a => relative(process.cwd(), resolve(base, a)))
+    .filter(r => r !== '' && !r.startsWith('..') && !isAbsolute(r)).map(r => r.split(sep).join('/'))
+  return () => { if (g !== undefined) for (const f of files) addTo(launchedByGroup, g, f) }
+})
 const group = async (id: string, run: () => void | Promise<void>): Promise<void> => {
   const spec = GROUPS[seenGroups.size]
   if (spec?.id !== id) throw new Error(`需求测试组登记与执行顺序不一致：${id}`)
@@ -496,7 +515,8 @@ const group = async (id: string, run: () => void | Promise<void>): Promise<void>
     if (!executedGroups.has(need)) throw new Error(`需求测试组 ${id} 的依赖 ${need} 尚未执行`)
   }
   const before = assertionCount
-  await run()
+  currentGroup = id
+  try { await run() } finally { currentGroup = undefined }
   if (assertionCount === before) throw new Error(`需求测试组 ${id} 没有执行断言，不能报告通过`)
   executedGroups.add(id)
 }
@@ -520,6 +540,7 @@ const startHash = ownsClaims ? fingerprint(claimInputs()) : ''
 const suite = (req: string, name: string) => { cur = req; covered.add(req); console.log(`\n[${req}] ${name}`) }
 const eq = (label: string, got: unknown, want: unknown) => {
   assertionCount++
+  if (currentGroup !== undefined) addTo(labelGroups, label, currentGroup)
   const ok = JSON.stringify(got) === JSON.stringify(want)
   if (!ok) { fail++; console.log(`  ✗ ${label}\n     got=${JSON.stringify(got)}\n     want=${JSON.stringify(want)}`) }
   else console.log(`  ✓ ${label}`)
@@ -32375,6 +32396,106 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
       [[[null, 0], [null, 0]], 0])
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
+})
+
+await group('h-exemption-reasons', async () => {
+  harness('具名豁免的理由里能核的那一件交给机器核：自检豁免由哪组真起、由哪组守，审计那张表放的是不是自检的假响应（ADR-277）')
+  // ── 这一组排在表里点到的每一组之后：登记的依赖与表里点到的逐个相同，少一个，选跑时那一组的事实就不在 ──
+  eq('豁免核查：这一组登记的依赖，与自检具名豁免里点到的需求测试组逐个相同',
+    [...GROUPS.find(g => g.id === 'h-exemption-reasons')!.needs].sort(), exemptionGroups(SELFCHECK_EXEMPT).sort())
+
+  // ── 真跑出来的事实核真的表 ──
+  const read = readCatalog(rf(MUTATION_CATALOG, 'utf8'))
+  const mutations = read.ok ? read.mutations as unknown as TestFacts['mutations'] : []
+  const facts: TestFacts = { groups: new Set(GROUPS.map(g => g.id)), launched: launchedByGroup, labelGroups, mutations }
+  eq('豁免核查：自检的每条具名豁免，点名的组这一跑真起过那个入口、点名守着的组里有一条改那个判定文件的变异要红的断言', selfcheckExemptionFaults(SELFCHECK_EXEMPT, facts), [])
+  eq('豁免核查：审计「不算判定模块」那张表只放自检塞进每个子进程的那份假响应', Object.keys(JUDGMENT_EXEMPT), [`scripts/${SELFCHECK_PRELOAD}`])
+
+  // ── 判定本身：造出来的表与事实 ──
+  const toyMuts: TestFacts['mutations'] = [
+    { id: 'M-a', file: 'scripts/check/a-rule.ts', kills: ['甲组的断言'] },
+    { id: 'M-b', file: 'scripts/check/b-rule.ts', kills: ['甲组的断言', '乙组的断言'] },
+    { id: 'M-c', file: 'scripts/check/c-rule.ts', by: 'selfcheck', kills: ['甲组的断言'] },
+    { id: 'M-d', file: 'scripts/check/d-rule.ts', kills: [] },
+  ]
+  const toy = (launched: Record<string, string[]> = {}): TestFacts => ({
+    groups: new Set(['甲', '乙']),
+    launched: new Map(Object.entries(launched).map(([g, fs]) => [g, new Set(fs)])),
+    labelGroups: new Map([['甲组的断言', new Set(['甲'])], ['乙组的断言', new Set(['乙'])]]),
+    mutations: toyMuts,
+  })
+  const one = (e: SelfcheckExemption, launched: Record<string, string[]> = {}) => selfcheckExemptionFaults({ 'scripts/x.ts': e }, toy(launched))
+  eq('豁免核查：点名的组真起过这个入口就不报', one({ why: '甲起', launchedBy: ['甲'] }, { 甲: ['scripts/x.ts'] }), [])
+  eq('豁免核查：点名的组这一跑没起过它（起的是别的文件、或是别的组起的）就报',
+    [one({ why: '甲起', launchedBy: ['甲'] }, { 甲: ['scripts/y.ts'] }), one({ why: '甲起', launchedBy: ['甲'] }, { 乙: ['scripts/x.ts'] })],
+    [['scripts/x.ts：豁免说需求测试组 甲 真起它，这一跑 甲 没起过它'], ['scripts/x.ts：豁免说需求测试组 甲 真起它，这一跑 甲 没起过它']])
+  eq('豁免核查：点名两个组的，两个都要起过；缺哪个报哪个',
+    one({ why: '甲乙都起', launchedBy: ['甲', '乙'] }, { 甲: ['scripts/x.ts'] }), ['scripts/x.ts：豁免说需求测试组 乙 真起它，这一跑 乙 没起过它'])
+  eq('豁免核查：点名的组没登记（删了、改名了）就报',
+    [one({ why: '丙起', launchedBy: ['丙'] }), one({ why: '丙守', guardedBy: { group: '丙', module: 'scripts/check/a-rule.ts' } })],
+    [['scripts/x.ts：豁免说需求测试组 丙 真起它，可没有这个组'], ['scripts/x.ts：豁免说判定由需求测试组 丙 守，可没有这个组']])
+  eq('豁免核查：只写了理由、两栏都没写（或起的那栏是空的）就报',
+    [one({ why: '有人守' }), one({ why: '有人守', launchedBy: [] })],
+    [['scripts/x.ts：豁免只写了理由，没写由哪个组起（launchedBy）或由哪个组守（guardedBy），机器没有可核的'],
+      ['scripts/x.ts：豁免只写了理由，没写由哪个组起（launchedBy）或由哪个组守（guardedBy），机器没有可核的']])
+  eq('豁免核查：有一条改那个文件的变异、要红的断言全在点名的组里，就算守着',
+    one({ why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/a-rule.ts' } }), [])
+  const unguarded = 'scripts/x.ts：豁免说判定由需求测试组 甲 守，可变异目录里没有一条改 '
+  eq('豁免核查：守着的判定文件名下没有变异、要红的断言有一条不在点名的组里、那条变异不由需求测试来红、没写要红哪条，都不算守着',
+    [one({ why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/z-rule.ts' } }),
+      one({ why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/b-rule.ts' } }),
+      one({ why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/c-rule.ts' } }),
+      one({ why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/d-rule.ts' } })],
+    ['z', 'b', 'c', 'd'].map(x => [`${unguarded}scripts/check/${x}-rule.ts、要红的断言全在这个组里的变异`]))
+  eq('豁免核查：一张表里点到的组照先后列出、不重复',
+    exemptionGroups({ 'a': { why: '', launchedBy: ['乙', '甲'] }, 'b': { why: '', guardedBy: { group: '甲', module: 'm' } }, 'c': { why: '', guardedBy: { group: '丙', module: 'm' } } }),
+    ['乙', '甲', '丙'])
+
+  // ── 变异目录里验收判据的显式豁免 ──
+  const live = new Set(['X1', 'X1.a', 'X1.b', 'X1.c', 'X2.a'])
+  const cat = (exemptions: Parameters<typeof catalogExemptionFaults>[0], claimed: string[] = ['X1.b', 'X1.c'], muts = ['X1.b', 'X1.c']) =>
+    catalogExemptionFaults(exemptions, { live, claimed: new Set(claimed), mutations: muts.map(req => ({ req })) })
+  eq('豁免核查：整条豁免的判据没有认领、点名接手的判据都还在且有认领有负片，就不报',
+    [cat([{ req: 'X1.a', scope: '整条' }]), cat([{ req: 'X1.a', scope: '整条（玩具）', covered_by: ['X1.b', 'X1.c'] }])], [[], []])
+  eq('豁免核查：整条豁免的判据这一跑被认领了就报；只豁免一部分的、没写范围的被认领了不报',
+    [cat([{ req: 'X1.a', scope: '整条（玩具）' }], ['X1.a']), cat([{ req: 'X1.a', scope: '只在额度用完时' }], ['X1.a']), cat([{ req: 'X1.a' }], ['X1.a'])],
+    [['X1.a：豁免说整条没有判定能认领，可这一跑有测试认领了它 —— 撤掉豁免，或撤掉那条认领'], [], []])
+  eq('豁免核查：点名接手的判据不在现行登记表里、没有认领、名下没有变异，各报各的',
+    [cat([{ req: 'X1.a', scope: '一半', covered_by: ['X9.z'] }]), cat([{ req: 'X1.a', scope: '一半', covered_by: ['X2.a'] }], ['X1.b'], ['X1.b'])],
+    [['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条（或已作废）'],
+      ['X1.a：豁免说另一半由 X2.a 接手，可这一跑没有测试认领 X2.a', 'X1.a：豁免说另一半由 X2.a 接手，可 X2.a 名下没有一条变异']])
+  eq('豁免核查：covered_by 不是一组非空的编号就报',
+    [cat([{ req: 'X1.a', covered_by: 'X1.b' }]), cat([{ req: 'X1.a', covered_by: [] }]), cat([{ req: 'X1.a', covered_by: ['X1.b', 3] }])],
+    [['X1.a：covered_by 要写成一组判据编号'], ['X1.a：covered_by 要写成一组判据编号'], ['X1.a：covered_by 要写成一组判据编号']])
+
+  // 审计那一头怎么喂：认领取两份覆盖记录的并集（自检认领的也算），负片按整份变异目录数
+  const feed = (src: Partial<Parameters<typeof auditBook>[0]>) => auditBook({ mutations: [{ req: 'X1.b', file: 'f' }], exemptions: [], covered: [], criteria: [], entryCriteria: [], corpus: new Map(), ...src })
+  eq('豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」',
+    [feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], entryCriteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], criteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b']))],
+    [1, 1, []])
+
+  // ── 通用启动函数的旁听：真起成了才报，报的是发起那一刻的上下文 ──
+  const heard: string[] = []
+  let context = '发起时'
+  const stop = watchLaunches((file, args) => { const at = context; return () => { heard.push(`${at}:${basename(file)}:${args.join(' ')}`) } })
+  try {
+    startSpawnSync(process.execPath, ['-e', '0'])
+    try { startSpawnSync('/kol-no-such-program-277', ['x']) } catch { /* 起不来 */ }
+    try { startExecFileSync(process.execPath, ['-e', 'process.exit(3)']) } catch { /* 以 3 退出 */ }
+    try { startExecFileSync('/kol-no-such-program-277', ['y']) } catch { /* 起不来 */ }
+    const child = startSpawn(process.execPath, ['-e', '1'])
+    context = '起成了以后'
+    await new Promise<void>(done => child.once('close', () => done()))
+    const missing = startSpawn('/kol-no-such-program-277', ['z'])
+    await new Promise<void>(done => missing.once('error', () => done()))
+  } finally { stop() }
+  const node = basename(process.execPath)
+  eq('豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报',
+    heard, [`发起时:${node}:-e 0`, `发起时:${node}:-e process.exit(3)`, `发起时:${node}:-e 1`])
+  startSpawnSync(process.execPath, ['-e', '0'])
+  eq('豁免核查：停止旁听以后不再报', heard.length, 3)
 })
 
 if (seenGroups.size !== GROUPS.length) {

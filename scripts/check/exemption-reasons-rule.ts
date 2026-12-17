@@ -1,0 +1,190 @@
+/**
+ * 具名豁免的理由里能核的那一件，交给机器核（ADR-277，还 ADR-251 第四节那张欠条）。
+ *
+ * 三张豁免表的理由原先都是写给人看的一句话：「由需求测试组 X 在玩具仓库上真起」「判定由 X 守着」「另一半由 P2.c 认领」。
+ * 理由说的那件事变了（组删了、改名了、不再起那个入口、另一半的判据撤了），表照样绿。
+ * 这里把每条理由里**能核的那一件**写成结构化的一栏，各交给手上有那件事实的一方去核：
+ *
+ * | 表 | 理由里能核的那一件 | 事实从哪来 | 谁来核 |
+ * |---|---|---|---|
+ * | 自检的具名豁免（本文件的 `SELFCHECK_EXEMPT`） | `launchedBy`：这几个需求测试组各自真起过这个入口 | 需求测试跑的时候，通用启动函数报来的每一次真起成了的进程（`start-process.ts` 的 `watchLaunches`） | 需求测试最后一组 `h-exemption-reasons` |
+ * | 同上 | `guardedBy`：这个组守着入口背后的判定 —— 目录里至少一条改那个文件的变异，要红的断言全在这个组里 | 需求测试跑的时候每条断言落在哪一组；变异目录 | 同上；那条变异真会红，由变异一步证明 |
+ * | 审计「不算判定模块」那张表 | 那个文件就是自检塞进每个子进程的假响应 | `verifier-rule.ts` 的 `SELFCHECK_PRELOAD` | 同上那一组，直接比 |
+ * | 变异目录里验收判据的显式豁免 | 整条豁免的判据没有认领；`covered_by` 点名接手另一半的判据都还在、各有认领、各有负片 | 两份覆盖记录；变异目录；需求登记表 | 审计（`auditBook` 的 `exemptionFaults`） |
+ *
+ * **核不了的那一半照旧给人读**：「这条判据为什么写不出负片」「这一段发生在对话里」是判断，
+ * 机器能接住的只是它的一个后果 —— 一旦有测试认领了整条豁免的判据，或者名下有了负片（后者变异一步开跑前就拦，ADR-261），
+ * 两句话就不能都真。
+ *
+ * 判定都是纯函数，不起进程、不读文件；事实由需求测试与审计各自交进来。
+ */
+import { wholeScope } from './attribution-rule.js'
+
+/** 自检一条具名豁免：理由给人读，`launchedBy` / `guardedBy` 给机器核，两样至少写一样 */
+export interface SelfcheckExemption {
+  /** 写给人看的理由，打进自检报告 */
+  readonly why: string
+  /** 这几个需求测试组，每一个都真起过这个入口（`npm test` 跑的时候起成了一个进程，命令行里有它的路径） */
+  readonly launchedBy?: readonly string[]
+  /** 这个需求测试组守着入口背后的判定：`module` 是判定所在的文件（可以就是入口自己） */
+  readonly guardedBy?: { readonly group: string; readonly module: string }
+}
+
+/**
+ * 自检的具名豁免：这几个可执行文件这一跑没走到、也不是检查链里的一步，照样不算孤儿。
+ * 每条都要写出由谁起、由谁守 —— 需求测试最后一组照这两栏核（ADR-277）。
+ */
+export const SELFCHECK_EXEMPT: Readonly<Record<string, SelfcheckExemption>> = {
+  // 只提醒、恒以 0 退出的入口，不在检查链里（CI 单列一步）。在玩具 git 仓库上真起：改被点名的文件列出、改别的不列、改名、CI 输出、无从比较，每次都以 0 退出（ADR-196）
+  'scripts/check/debt-touch.ts': {
+    why: '欠条点名提醒入口：需求测试组 h-iou-file-reminder-entry 在玩具仓库上真起',
+    launchedBy: ['h-iou-file-reminder-entry'],
+  },
+  // 生词提示同一类：只提醒、恒以 0 退出，CI 单列一步（ADR-237）
+  'scripts/check/jargon.ts': {
+    why: '生词提示入口：需求测试组 h-jargon-entry 在玩具仓库上真起',
+    launchedBy: ['h-jargon-entry'],
+  },
+  'scripts/check/conditions.ts': {
+    why: '条件探针的入口：需求测试组 h-conditions-entry 在玩具仓库上真起（登记表核不过以 1 退出、日子写错以 2 退出，换一份登记表打出越线的、换的不对以 2 退出）',
+    launchedBy: ['h-conditions-entry'],
+  },
+  'scripts/check/revisit-due.ts': {
+    why: '周回访到期清单、死亡条件轮换与只起草一条的入口：需求测试组 h-revisit-entry 在玩具仓库上真起 --list、--deaths 与 --born，h-revisit-conditions-entry 换一份登记表真起 --list、--deaths 拿掉越线的',
+    launchedBy: ['h-revisit-entry', 'h-revisit-conditions-entry'],
+  },
+  'scripts/check/revisit-raw.ts': {
+    why: '周回访取原料与 (a)、(d)、(e) 三段的入口：需求测试组 h-revisit-raw-entry 在玩具仓库上真起 --gather、--top、--slow、--never-red-pick 与 --never-red，h-revisit-raw-log-entry 拿形状不对的日志真起 --never-red',
+    launchedBy: ['h-revisit-raw-entry', 'h-revisit-raw-log-entry'],
+  },
+  // 形状快照的命令行入口不在检查链里：它只比对、回写一个文件，判定由需求测试调同一个生成与比较函数做（ADR-246）
+  'scripts/check/data-shapes.ts': {
+    why: '存下来的数据的形状快照的检查与回写入口（npm run data-shapes）：只读写一个文件；判定「快照与按类型现生成的一样」由需求测试组 h-data-shapes 调同一个生成与比较函数守（ADR-246）',
+    guardedBy: { group: 'h-data-shapes', module: 'scripts/check/data-shapes-rule.ts' },
+  },
+  // 生成函数就写在入口里，需求测试直接 import 它（ADR-232）
+  'scripts/check/enrichment-schema.ts': {
+    why: '增强结果格式说明的生成与回写入口（npm run enrichment-schema）：只读写一个文件；判定「入库那份与按类型现生成的逐字相同」由需求测试组 d21w-enrichment-schema 调同一个生成函数守（ADR-232）',
+    guardedBy: { group: 'd21w-enrichment-schema', module: 'scripts/check/enrichment-schema.ts' },
+  },
+  // 要这条 PR 的评审意见与只读令牌，只在 GitHub 的工作流里跑。入口自己那几样（缺环境变量、翻页、退出码）没有东西起它，写在 ADR-225 第四节
+  'scripts/check/same-spot.ts': {
+    why: '同一处连着两轮的取数入口：只在 GitHub 工作流 same-spot.yml 里跑（要评审意见与令牌）；判定由需求测试组 h-same-spot 守',
+    guardedBy: { group: 'h-same-spot', module: 'scripts/check/same-spot-rule.ts' },
+  },
+  // 要 GitHub 上的运行记录、job 日志与能写 PR 评论的令牌，只在 check-verdicts.yml 里跑（ADR-276）
+  'scripts/check/check-verdicts.ts': {
+    why: '检查结论留档的取数与写评论入口：只在 GitHub 工作流 check-verdicts.yml 里跑（要运行日志与写评论的令牌）；判定由需求测试组 h-check-verdicts 守；入口自己列运行、翻页、写评论、额度到线就停、退出码没有东西起它（ADR-276 第五节）',
+    guardedBy: { group: 'h-check-verdicts', module: 'scripts/check/check-verdicts-rule.ts' },
+  },
+  // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）
+  'scripts/check/selfcheck-compare.ts': {
+    why: '拆进程跑与单进程跑的自检结果对照入口：只在 CI 上跑（要两种跑法各一份输出）；需求测试组 h-selfcheck-compare-entry 拿两份写好的输出真起',
+    launchedBy: ['h-selfcheck-compare-entry'],
+  },
+}
+
+/** 自检具名豁免里点到的全部需求测试组，照表里的先后、不重复 —— 核它们那一组要把这些组排在前面跑完 */
+export function exemptionGroups(table: Readonly<Record<string, SelfcheckExemption>>): string[] {
+  const out: string[] = []
+  for (const e of Object.values(table)) {
+    for (const g of [...(e.launchedBy ?? []), ...(e.guardedBy === undefined ? [] : [e.guardedBy.group])]) {
+      if (!out.includes(g)) out.push(g)
+    }
+  }
+  return out
+}
+
+/** 需求测试跑完以后交进来的事实 */
+export interface TestFacts {
+  /** 登记过的全部需求测试组 */
+  readonly groups: ReadonlySet<string>
+  /** 每一组真起过的文件（相对仓库根，`/` 分隔） */
+  readonly launched: ReadonlyMap<string, ReadonlySet<string>>
+  /** 每条断言的说法落在哪几组里 */
+  readonly labelGroups: ReadonlyMap<string, ReadonlySet<string>>
+  /** 变异目录里的全部变异，原样 */
+  readonly mutations: readonly { readonly id: string; readonly file: string; readonly by?: string; readonly kills?: readonly string[] }[]
+}
+
+/**
+ * 自检具名豁免里核不过的，每条一句白话；全过了交回空数组。
+ *
+ * - 一栏都没写：理由里没有能核的一件事，等于回到只给人读。
+ * - `launchedBy` 里的组没登记，或登记了、这一跑没起过这个入口。
+ * - `guardedBy` 的组没登记；或目录里找不到一条改 `module`、由需求测试来红、要红的断言全在这个组里的变异。
+ *   「要红的断言全在这个组里」看的是这一跑每条断言落在哪组 —— 那条变异真的会红，由变异一步证明。
+ */
+export function selfcheckExemptionFaults(table: Readonly<Record<string, SelfcheckExemption>>, facts: TestFacts): string[] {
+  const faults: string[] = []
+  for (const [file, e] of Object.entries(table)) {
+    const launchedBy = e.launchedBy ?? []
+    if (launchedBy.length === 0 && e.guardedBy === undefined) {
+      faults.push(`${file}：豁免只写了理由，没写由哪个组起（launchedBy）或由哪个组守（guardedBy），机器没有可核的`)
+    }
+    for (const g of launchedBy) {
+      if (!facts.groups.has(g)) faults.push(`${file}：豁免说需求测试组 ${g} 真起它，可没有这个组`)
+      else if (!(facts.launched.get(g)?.has(file) ?? false)) faults.push(`${file}：豁免说需求测试组 ${g} 真起它，这一跑 ${g} 没起过它`)
+    }
+    const guard = e.guardedBy
+    if (guard === undefined) continue
+    if (!facts.groups.has(guard.group)) {
+      faults.push(`${file}：豁免说判定由需求测试组 ${guard.group} 守，可没有这个组`)
+      continue
+    }
+    const held = facts.mutations.some(m => m.file === guard.module && (m.by ?? 'test') === 'test'
+      && (m.kills ?? []).length > 0
+      && (m.kills ?? []).every(k => facts.labelGroups.get(k)?.has(guard.group) ?? false))
+    if (!held) {
+      faults.push(`${file}：豁免说判定由需求测试组 ${guard.group} 守，可变异目录里没有一条改 ${guard.module}、要红的断言全在这个组里的变异`)
+    }
+  }
+  return faults
+}
+
+/** 变异目录里一条验收判据的显式豁免，这里用得到的几栏 */
+export interface CatalogExemption {
+  readonly req: string
+  readonly scope?: unknown
+  /** 理由里说接手另一半的判据：每一条都要还在、有认领、名下有负片 */
+  readonly covered_by?: unknown
+}
+
+/**
+ * 变异目录里验收判据的显式豁免核不过的，每条一句白话；全过了交回空数组。
+ *
+ * - 整条豁免的判据被认领了（「整条」的认法与变异一步开跑前那道拦同一个，`wholeScope`，ADR-261）（单元或自检那份覆盖记录里有它）：豁免说没有判定能认领，记录说有，两句不能都真。
+ * - `covered_by` 写了、但不是一组非空的编号。
+ * - `covered_by` 点的判据：不在现行的需求登记表里（没有、或已作废）；没有认领；名下没有一条变异（编号逐字相同，同 `exemptionCovered`）。
+ */
+export function catalogExemptionFaults(
+  exemptions: readonly CatalogExemption[],
+  facts: {
+    /** 现行需求与判据的编号（作废的不在里面） */
+    readonly live: ReadonlySet<string>
+    /** 两份覆盖记录里认领过的需求号与判据号 */
+    readonly claimed: ReadonlySet<string>
+    /** 变异目录里全部变异记在谁名下 */
+    readonly mutations: readonly { readonly req: string }[]
+  },
+): string[] {
+  const faults: string[] = []
+  for (const e of exemptions) {
+    if (typeof e.scope === 'string' && wholeScope(e.scope) && facts.claimed.has(e.req)) {
+      faults.push(`${e.req}：豁免说整条没有判定能认领，可这一跑有测试认领了它 —— 撤掉豁免，或撤掉那条认领`)
+    }
+    if (e.covered_by === undefined) continue
+    if (!Array.isArray(e.covered_by) || e.covered_by.length === 0 || !e.covered_by.every(id => typeof id === 'string')) {
+      faults.push(`${e.req}：covered_by 要写成一组判据编号`)
+      continue
+    }
+    for (const id of e.covered_by as string[]) {
+      if (!facts.live.has(id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可需求登记表里没有这一条（或已作废）`)
+      else {
+        if (!facts.claimed.has(id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可这一跑没有测试认领 ${id}`)
+        if (!facts.mutations.some(m => m.req === id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可 ${id} 名下没有一条变异`)
+      }
+    }
+  }
+  return faults
+}

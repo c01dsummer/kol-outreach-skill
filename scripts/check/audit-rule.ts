@@ -25,7 +25,7 @@
  * **不按文件名后缀(`*-rule.ts`)认**:`trailer.ts`、`quoted.ts` 都是判定,不叫 rule。
  * 一条靠命名约定成立的检查,换个名字就绕过去了。
  *
- * 显式豁免要写理由,和 `selfcheck.ts` 的 `EXEMPT` 同一个形状。
+ * 显式豁免要写理由。理由里能核的那一件（放的是自检塞进每个子进程的假响应）由需求测试 `h-exemption-reasons` 那一组核（ADR-277）。
  *
  * ## 只要求「有变异」,不另查「有测试」
  *
@@ -44,6 +44,7 @@
 
 import { REDLINE_CAT, active, type Evidence, type Req } from './spec-rule.js'
 import { exemptionCovered, exemptionLead } from './mutate-rule.js'
+import { catalogExemptionFaults } from './exemption-reasons-rule.js'
 
 export const JUDGMENT_EXEMPT: Record<string, string> = {
   'scripts/check/fake-fetch.ts': '自检用的假响应,不是判定 —— 它决定自检能走多深,由 selfcheck 自己的断言守着',
@@ -201,7 +202,7 @@ export interface AuditSources {
   /** 变异目录里的全部变异，原样 */
   readonly mutations: readonly { readonly req: string; readonly file: string; readonly by?: string }[]
   /** 变异目录里的显式豁免，原样 */
-  readonly exemptions: readonly { readonly req: string; readonly why: string }[]
+  readonly exemptions: readonly { readonly req: string; readonly why: string; readonly scope?: unknown; readonly covered_by?: unknown }[]
   /** 单元那份覆盖记录：认领的需求号、认领的判据号 */
   readonly covered: readonly string[]
   readonly criteria: readonly string[]
@@ -225,6 +226,11 @@ export interface AuditBook {
   readonly naked: (modules: string[]) => string[]
   /** 报告里每条豁免那一行 */
   readonly exemptionLines: () => string[]
+  /**
+   * 豁免理由里能核的那一件核不过的，每条一句（ADR-277）：整条豁免的判据被认领了；`covered_by` 点的判据不在、没认领、没负片。
+   * `live` 是现行需求与判据的编号，由入口照需求登记表交进来；认领取两份覆盖记录的并集
+   */
+  readonly exemptionFaults: (live: ReadonlySet<string>) => string[]
   /** 验收判据那一行汇总 */
   readonly coverageLine: (all: readonly { id: string }[], redline: readonly { id: string }[]) => string
   /** 红线那一行汇总：几条、有测试、有变异、显式豁免各几条 */
@@ -258,6 +264,9 @@ export function auditBook(s: AuditSources): AuditBook {
   return {
     evidence, refs,
     naked: modules => unguarded(modules, [...s.mutations]),
+    exemptionFaults: live => catalogExemptionFaults(s.exemptions, {
+      live, claimed: new Set([...s.covered, ...s.criteria, ...s.entryCriteria]), mutations: s.mutations,
+    }),
     exemptionLines: () => [...exemptIds].map(([id, why]) =>
       `⊘ ${id} 部分豁免（显式缺口，不消灭）· ${exemptionLead(exemptionCovered(id, s.mutations))}：\n     ${why}`),
     coverageLine: (all, redline) => coverageSummary(all, redline, testedCriteria, entryCriteria, exemptIds),
