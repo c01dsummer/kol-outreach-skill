@@ -274,6 +274,14 @@ for (const [f, why] of Object.entries(JUDGMENT_EXEMPT)) {
   console.log(`  ⊘ ${f} 不算判定模块：${why}`)
 }
 
+// 豁免理由里能核的那一件（ADR-277）：整条豁免的判据被认领了、点名接手另一半的判据不在或没认领没负片，都是硬失败
+const exemptionFaults = book.exemptionFaults(reqs)
+if (exemptionFaults.length) {
+  console.log(`\n  ✗ 显式豁免的理由对不上 ${exemptionFaults.length} 处：`)
+  for (const f of exemptionFaults) console.log(`    ${f}`)
+  hard += exemptionFaults.length
+}
+
 if (gaps.length) {
   console.log(`\n  待办 ${gaps.length} 项：`)
   for (const g of gaps) console.log(`    · ${g}`)
