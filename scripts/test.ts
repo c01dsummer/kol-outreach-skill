@@ -140,7 +140,7 @@ import {
   closure, importsOf, infraClosure, selfVerifying, selfcheckSummary,
 } from './check/verifier-rule.js'
 import {
-  API_KEY_PLACEHOLDER, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
+  API_KEY_PLACEHOLDER, ENTRIES as OBSERVER_ENTRIES, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
   scriptProblems, TIKHUB_ORIGIN, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
 } from './check/observer-rule.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
@@ -29219,13 +29219,14 @@ await group('h-observer-spawn-run', async () => {
     eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
       [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
       ['signal 超时被杀', 'SIGKILL', true, true])
-    // 产品入口（这里起 render，不带参数，它自己很快以输入问题退出）：入口读到的那份脚本由运行器钉上 TikHub；对照夹具照调用方给的，不钉
-    const rendered = join(dir, 'run-render')
-    runObserved({ isolation: cert.isolation, entry: 'render', args: [], cwd, evidenceDir: rendered, timeoutMs: 60_000,
-      script: { schema: SCRIPT_SCHEMA, rules: [] } })
+    // 四个产品入口各起一次（都不带参数，各自很快以输入问题退出）：入口读到的那份脚本由运行器钉上 TikHub；对照夹具照调用方给的，不钉
+    const pinned = OBSERVER_ENTRIES.map(entry => {
+      const at = join(dir, `run-${entry}`)
+      runObserved({ isolation: cert.isolation, entry, args: [], cwd, evidenceDir: at, timeoutMs: 60_000, script: { schema: SCRIPT_SCHEMA, rules: [] } })
+      try { return parse(rf(join(at, 'script.json'), 'utf8')).origin } catch { return '没写脚本' }
+    })
     eq('观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉',
-      [parse(evText('script.json')).origin, (() => { try { return parse(rf(join(rendered, 'script.json'), 'utf8')).origin } catch { return '没写脚本' } })()],
-      [undefined, 'https://api.tikhub.io'])
+      [parse(evText('script.json')).origin, ...pinned], [undefined, ...OBSERVER_ENTRIES.map(() => 'https://api.tikhub.io')])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -32549,6 +32550,11 @@ suite('S1', '产品代码里没有发信的口：只引白名单里的模块，�
     for (const call of calls) { const before = origins.length; try { await call(new TikHub('k', fundedBudget())) } catch {} if (origins.length === before) origins.push('这一路没发请求') }
   } finally { globalThis.fetch = realFetch; globalThis.setTimeout = realTimeout }
   eq('S1.a 运行时：取数客户端七路公开调用每一路都发了请求，去的都是 TikHub 那一个 origin', [...new Set(origins)], ['https://api.tikhub.io'])
+  // 上面七路是手写的：取数客户端多一个方法时这一条先红，逼着把它加进上面那张、或写明它不发请求，不让新方法悄悄落在七路之外
+  eq('S1.a 运行时：取数客户端的方法照现状列全（上面七路走到的五个公开方法，加它们转手调的私有方法），多一个少一个都要来改这一条',
+    Object.getOwnPropertyNames(TikHub.prototype).filter(n => n !== 'constructor').sort(),
+    ['get', 'profile', 'profileInstagram', 'profileTikTok', 'recentInstagramPosts', 'recentPosts', 'recentTikTokPosts', 'search',
+      'searchInstagramReels', 'searchInstagramUsers', 'searchTikTok'].sort())
   const igProbe = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, join(repo, 'scripts', 'probe-ig-paging.ts'), '--keyword', 'smoothie'],
     { encoding: 'utf8', timeout: 60_000, cwd: repo, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
   eq('S1.a 运行时：核 Instagram 翻页的探针在假供应商下真跑一次，照常收尾，没有一次请求去 TikHub 以外',

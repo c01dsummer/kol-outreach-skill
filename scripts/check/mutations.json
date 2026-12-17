@@ -45250,6 +45250,30 @@
       ]
     },
     {
+      "id": "M-H279-g",
+      "req": "harness",
+      "why": "运行器只给不发请求的那个产品入口钉上只许连的那一处，真发请求的三个入口照调用方给的来 —— 它们连了别处、路径对得上也照答",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const script: ResponseScript = o.entry === 'control' ? o.script : { ...o.script, origin: TIKHUB_ORIGIN }",
+      "replace": "const script: ResponseScript = o.entry !== 'render' ? o.script : { ...o.script, origin: TIKHUB_ORIGIN }",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉"
+      ]
+    },
+    {
+      "id": "M-S1-bi",
+      "req": "S1.a",
+      "why": "取数客户端多了一个方法，没有哪一路调用走到它 —— 它往哪儿连，真跑那一条看不见",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  async recentPosts(handle: string, platform: Platform): Promise<PublicPostSample> {",
+      "replace": "  async ping(): Promise<number> { return (await this.get('/api/v1/ping', {})).code }\n  async recentPosts(handle: string, platform: Platform): Promise<PublicPostSample> {",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：取数客户端的方法照现状列全（上面七路走到的五个公开方法，加它们转手调的私有方法），多一个少一个都要来改这一条"
+      ]
+    },
+    {
       "id": "M-H277-a",
       "req": "harness",
       "why": "自检豁免说某个测试组真起这个入口，那个组这一跑根本没起过它，照样不报",
