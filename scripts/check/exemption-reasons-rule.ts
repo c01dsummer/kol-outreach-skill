@@ -17,7 +17,7 @@
  * 机器能接住的只是它的一个后果 —— 一旦有测试认领了整条豁免的判据，或者名下有了负片（后者变异一步开跑前就拦，ADR-261），
  * 两句话就不能都真。
  *
- * 判定都是纯函数，不起进程、不读文件；事实由需求测试与审计各自交进来。
+ * 这里不起进程、不读文件（账本带着「当前在跑哪一组」这一样状态，其余是纯函数）；事实由需求测试与审计各自交进来。
  */
 import { isAbsolute, relative, sep } from 'node:path'
 import { wholeScope } from './attribution-rule.js'
@@ -26,7 +26,7 @@ import { wholeScope } from './attribution-rule.js'
 export interface SelfcheckExemption {
   /** 写给人看的理由，打进自检报告 */
   readonly why: string
-  /** 这几个需求测试组，每一个都真起过这个入口（`npm test` 跑的时候起成了一个进程，命令行里有它的路径） */
+  /** 这几个需求测试组，每一个都真起过这个入口（`npm test` 跑的时候用 tsx 把它当入口起成了，入口写的是绝对路径，见 `launchedEntry`） */
   readonly launchedBy?: readonly string[]
   /** 这个需求测试组守着入口背后的判定：`module` 是判定所在的文件（可以就是入口自己） */
   readonly guardedBy?: { readonly group: string; readonly module: string }
