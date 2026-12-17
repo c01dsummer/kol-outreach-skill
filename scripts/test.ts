@@ -481,6 +481,7 @@ const GROUPS: readonly Group[] = [
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
   { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
+  { id: 'h-exemption-reasons-watch', needs: [] },
 ]
 const testArgs = process.argv.slice(2)
 const onlyIds = parseOnlyStrict(testArgs, ['--json'])
@@ -32550,7 +32551,10 @@ await group('h-exemption-reasons-rule', async () => {
       feed({ exemptions: [{ req: 'X1', why: 'w', scope: '整条' }], covered: ['X1'] }).exemptionFaults(new Set(['X1'])).length,
       feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a']))],
     [1, 1, [], 1, ['X1.a：豁免说另一半由 X1.b 接手，可需求登记表里没有这一条（或已作废）']])
+})
 
+// 起进程的旁听单独一组：这几条要真起进程，和不起进程的判定断言分开，免得每条判定的变异都陪着起一遍（启动乘条数上限，ADR-145）
+await group('h-exemption-reasons-watch', async () => {
   // ── 通用启动函数的旁听：真起成了才报，报的是发起那一刻的上下文 ──
   const heard: string[] = []
   let context = '发起时'
