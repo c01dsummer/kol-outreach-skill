@@ -475,10 +475,12 @@ export const layoutId = (l: Layout, bwrap: { path: string; sha256: string; versi
  * 跟哪些调用用 strace 自己维护的那一类 `%network`（所有网络相关的系统调用，不在这里手写一张名单），外加起进程的 `execve`。
  * `-f` 连入口起的线程与子进程一起跟；`--seccomp-bpf` 只在这几类调用上停，不拖慢别的；`--kill-on-exit` 让 strace 被打死时
  * 被跟的进程一起死，入口杀掉它也只会把这一跑变成信号故障；`-s` 放长字符串，入口路径不被截断。
+ * `-xx` 让 strace 把每一个字符串（路径、发的数据、起进程的参数）都按字节印成 `\xNN`：入口能决定的字节里印不出引号、花括号、括号、等号，
+ * 伪造不了记录的结构（一段假地址、一句假返回值、一个让地址认不出来的 `{`），读的一侧不必再猜哪些是结构、哪些是数据。
  * 另有一条路不经网络那一类调用：io_uring（内核的批量提交接口）能把连接交给内核代办，strace 看不见那一次连接。
  * 所以 `io_uring_setup` 一律由 strace 当场拒掉（`inject`，让它返回「没有这个调用」），记录里也留一行
  */
-export const STRACE_ARGS = ['-f', '-q', '--seccomp-bpf', '--kill-on-exit', '-s', '4096', '-e', 'signal=none',
+export const STRACE_ARGS = ['-f', '-q', '--seccomp-bpf', '--kill-on-exit', '-xx', '-s', '4096', '-e', 'signal=none',
   '-e', 'inject=io_uring_setup:error=ENOSYS', '-e', 'trace=execve,%network,io_uring_setup'] as const
 /**
  * 不算连网的两种套接字：本机进程之间的（AF_UNIX）与问内核网卡的（AF_NETLINK）。bwrap 建沙箱、观察器查网卡用的就是这两种。
@@ -486,6 +488,8 @@ export const STRACE_ARGS = ['-f', '-q', '--seccomp-bpf', '--kill-on-exit', '-s',
  */
 export const LOCAL_FAMILIES: readonly string[] = ['AF_UNIX', 'AF_NETLINK']
 const QUOTED = /"((?:[^"\\]|\\.)*)"/g
+/** 一个地址结构：照 `-xx` 印出来的，里面的字符串只有 `\xNN`，花括号只能是结构本身的 */
+const ADDRESS = /\{sa_family=([^,{}]+)([^{}]*)\}/g
 /** strace 打的字符串字面量还原成原文：它把不可打印的与非 ASCII 的字节写成 `\NNN`、`\xNN`，引号与反斜杠前面加反斜杠 */
 export function straceString(s: string): string {
   const bytes: number[] = []
@@ -506,7 +510,7 @@ const where = (addr: string): string => {
   if (unix) return `本机套接字 ${unix[1]}${straceString(unix[2])}`
   const v4 = /sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]+)"\)/.exec(addr)
   const v6 = /sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]+)"/.exec(addr)
-  return v4 ? `${v4[2]}:${v4[1]}` : v6 ? `[${v6[2]}]:${v6[1]}` : addr.split(',')[0].replace('sa_family=', '')
+  return v4 ? `${straceString(v4[2])}:${v4[1]}` : v6 ? `[${straceString(v6[2])}]:${v6[1]}` : addr.split(',')[0].replace('sa_family=', '')
 }
 export interface Traced {
   /** 第一个起的进程（套在 strace 里的那一个，即 bwrap）的进程号；记录里没有就是 `undefined` */
@@ -524,24 +528,47 @@ export interface Traced {
  * 挂进沙箱的宿主目录里的套接字都解不出来），只看内核这一次怎么回。答「没有这个文件」（`ENOENT`）就是那条路径上
  * 什么也没有、谁也没碰到；别的结果（连上了、发出去了、拒绝、没权限……）都当碰到了沙箱外可能替入口连网的服务。
  * 匿名的（没有路径）与抽象地址（`@` 开头，跟着网络命名空间走，断网的沙箱里只有自己的）不看结果，算本机。
- * 判的是这一行末尾 strace 写的返回值：发的数据排在地址前面，伪造不到行尾
+ * 判的是这一行末尾 strace 写的返回值：入口给的字节都印成 `\xNN`，印不出括号与等号，伪造不了这一句
  */
 export const noSuchSocket = (result: string): boolean => /\) = -1 ENOENT \([^()"]*\)$/.test(result)
 /**
- * 读 strace 的记录（参数照 `STRACE_ARGS`）。每行开头是进程号，后面是一次系统调用：被打断的那半行（`<unfinished ...>`）参数已经全了，
- * 接上的那半行（`<... resumed>`）只带返回值：往有路径的本机套接字连、发的那一次，要等这半行的返回值才判；到记录末尾也没接上的，算碰到了。判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`，不按主机名猜。
- * 兜底的是建套接字那一行（要往外连先得建一个非本机的套接字）；连、发那几行写明连到了哪儿。发的数据排在地址前面，
- * 认地址时不跨 `{`：数据里伪造的一段地址吞不掉后面真的那一段，每一段都看
+ * 读 strace 的记录（参数照 `STRACE_ARGS`，字符串都是 `\xNN`）。每行开头是线程号，后面是一次系统调用；被别的线程打断时一次调用分成两半：
+ * 前半（`<unfinished ...>`）带进调用时的参数，后半（`<... resumed>`）带返回时才解的参数（`sendmmsg` 的地址就在这里）与返回值，两半里的地址都看。
+ * 判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`、行尾的返回值，不按主机名、路径猜。
+ * 兜底的是建套接字那一行（要往外连先得建一个非本机的套接字）；连、发那几行写明连到了哪儿。认不出来的一律算碰到了
  */
 export function readTrace(log: string, node: string, target: string): Traced {
   let root: number | undefined, entry = false
   const direct = new Set<string>(), waiting = new Map<string, string[]>()
+  // 连、发的一行（整行、被打断的前半、接上的后半）里的地址：非本机的直接算；有路径的本机套接字交回，等返回值再判。
+  // 认不出来的一律算碰到了：写了 sa_family 却对不上地址的形状，或连接那一行（整行、前半）一个地址也没有
+  const scan = (verb: string, text: string, needsAddress: boolean): string[] => {
+    const named: string[] = []
+    const found = [...text.matchAll(ADDRESS)]
+    for (const a of found) {
+      const said = `${verb} ${where(a[0].slice(1))}`
+      if (!LOCAL_FAMILIES.includes(a[1])) direct.add(said)
+      else if (a[1] === 'AF_UNIX' && /sun_path="/.test(a[2])) named.push(said)
+    }
+    if (found.length !== text.split('sa_family=').length - 1 || (needsAddress && found.length === 0))
+      direct.add(`${verb} 认不出的地址：${text.slice(0, 300)}`)
+    return named
+  }
+  const settle = (named: string[], result: string) => { if (!noSuchSocket(result)) for (const d of named) direct.add(d) }
+  const hang = (pid: string, named: string[]) => {
+    // 同一个线程上一次还悬着又来一次：上一次的返回值永远等不到了，算碰到了
+    for (const d of waiting.get(pid) ?? []) direct.add(d)
+    waiting.set(pid, named)
+  }
   for (const line of log.split('\n')) {
-    const resumed = /^(\d+) +<\.\.\. (?:connect|sendto|sendmsg|sendmmsg) resumed>(.*)$/.exec(line)
+    const resumed = /^(\d+) +<\.\.\. (connect|sendto|sendmsg|sendmmsg) resumed>(.*)$/.exec(line)
     if (resumed) {
-      const named = waiting.get(resumed[1])
-      waiting.delete(resumed[1])
-      if (named && !noSuchSocket(resumed[2])) for (const d of named) direct.add(d)
+      const [, pid, call, rest] = resumed, verb = call === 'connect' ? '连' : '发往'
+      const named = [...(waiting.get(pid) ?? []), ...scan(verb, rest, false)]
+      waiting.delete(pid)
+      // 接上的那半行自己又被打断（`<... resumed> <unfinished ...>`）：还没有返回值，接着等
+      if (/<unfinished \.\.\.>$/.test(rest)) hang(pid, named)
+      else settle(named, rest)
       continue
     }
     const m = /^(\d+) +(execve|socket|connect|sendto|sendmsg|sendmmsg)\((.*)$/.exec(line)
@@ -555,15 +582,9 @@ export function readTrace(log: string, node: string, target: string): Traced {
       const family = rest.split(',')[0].trim()
       if (!LOCAL_FAMILIES.includes(family)) direct.add(`建了 ${family} 套接字`)
     } else {
-      const named: string[] = []
-      for (const a of rest.matchAll(/\{sa_family=([^,{}]+)([^{}]*)\}/g)) {
-        const said = `${call === 'connect' ? '连' : '发往'} ${where(a[0].slice(1))}`
-        if (!LOCAL_FAMILIES.includes(a[1])) direct.add(said)
-        else if (a[1] === 'AF_UNIX' && /sun_path="/.test(a[2])) named.push(said)
-      }
-      if (named.length === 0) continue
-      if (/<unfinished \.\.\.>$/.test(rest)) waiting.set(pid, named)
-      else if (!noSuchSocket(rest)) for (const d of named) direct.add(d)
+      const named = scan(call === 'connect' ? '连' : '发往', rest, call === 'connect')
+      if (/<unfinished \.\.\.>$/.test(rest)) hang(pid, named)
+      else settle(named, rest)
     }
   }
   for (const named of waiting.values()) for (const d of named) direct.add(d)

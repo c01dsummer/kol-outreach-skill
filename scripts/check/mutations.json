@@ -45279,8 +45279,8 @@
       "req": "harness",
       "why": "读 strace 记录时不看连、发往的地址 —— 连了别处也不算",
       "file": "scripts/check/observer-rule.ts",
-      "find": "        if (!LOCAL_FAMILIES.includes(a[1])) direct.add(said)",
-      "replace": "        if (false) direct.add(said)",
+      "find": "      if (!LOCAL_FAMILIES.includes(a[1])) direct.add(said)",
+      "replace": "      if (false) direct.add(said)",
       "by": "test",
       "kills": [
         "strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重",
@@ -45475,8 +45475,8 @@
       "req": "harness",
       "why": "有路径的本机套接字一律当本机 —— 连上了沙箱外的服务（/run 下面那一类、挂进来的宿主目录里的）也看不见",
       "file": "scripts/check/observer-rule.ts",
-      "find": "        else if (a[1] === 'AF_UNIX' && /sun_path=\"/.test(a[2])) named.push(said)",
-      "replace": "        else if (false) named.push(said)",
+      "find": "      else if (a[1] === 'AF_UNIX' && /sun_path=\"/.test(a[2])) named.push(said)",
+      "replace": "      else if (false) named.push(said)",
       "by": "test",
       "kills": [
         "strace 记录：有路径的本机套接字不看路径、看内核怎么回：答「没有这个文件」的不算，连上了、发出去了、被拒都算连网，写明是哪个套接字；匿名的、抽象地址不看结果"
@@ -45485,13 +45485,13 @@
     {
       "id": "M-H280-t",
       "req": "harness",
-      "why": "认地址时跨过 `{` —— 发的数据里伪造一段本机地址就吞掉后面真的那一段",
+      "why": "strace 照原样印字符串 —— 入口在路径里放一个花括号，认地址那一步就认不出这次连接",
       "file": "scripts/check/observer-rule.ts",
-      "find": "rest.matchAll(/\\{sa_family=([^,{}]+)([^{}]*)\\}/g)",
-      "replace": "rest.matchAll(/\\{sa_family=([^,}]+)([^}]*)\\}/g)",
+      "find": "'--kill-on-exit', '-xx', '-s'",
+      "replace": "'--kill-on-exit', '-s'",
       "by": "test",
       "kills": [
-        "strace 记录：发的数据里伪造一段本机地址，吞不掉后面真的那一段地址"
+        "strace 的参数：字符串一律按字节印成 \\xNN，入口给的字节印不成记录的结构"
       ]
     },
     {
@@ -45523,11 +45523,11 @@
       "req": "harness",
       "why": "被打断的那一次不等返回值就放过 —— 连上了也不算",
       "file": "scripts/check/observer-rule.ts",
-      "find": "      if (/<unfinished \\.\\.\\.>$/.test(rest)) waiting.set(pid, named)",
-      "replace": "      if (/<unfinished \\.\\.\\.>$/.test(rest)) continue",
+      "find": "      if (/<unfinished \\.\\.\\.>$/.test(rest)) hang(pid, named)\n      else settle(named, rest)\n    }",
+      "replace": "      if (/<unfinished \\.\\.\\.>$/.test(rest)) continue\n      else settle(named, rest)\n    }",
       "by": "test",
       "kills": [
-        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网"
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的、同一个线程上又来一次而没等到的，都算连网"
       ]
     },
     {
@@ -45551,31 +45551,91 @@
       "replace": "  void waiting",
       "by": "test",
       "kills": [
-        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网"
-      ]
-    },
-    {
-      "id": "M-H280-z",
-      "req": "harness",
-      "why": "「没有这个文件」不认行尾 —— 发的数据里写一句就盖得住",
-      "file": "scripts/check/observer-rule.ts",
-      "find": "/\\) = -1 ENOENT \\([^()\"]*\\)$/.test(result)",
-      "replace": "/\\) = -1 ENOENT \\([^()\"]*\\)/.test(result)",
-      "by": "test",
-      "kills": [
-        "strace 记录：发的数据里写一句「没有这个文件」，盖不住行尾真的返回值"
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的、同一个线程上又来一次而没等到的，都算连网"
       ]
     },
     {
       "id": "M-H280-aa",
       "req": "harness",
-      "why": "接上的那半行不看返回值 —— 答了「没有这个文件」也算连网",
+      "why": "接上的那半行不看返回值 —— 答了「没有这个文件」也不再判，连上了也放过",
       "file": "scripts/check/observer-rule.ts",
-      "find": "      if (named && !noSuchSocket(resumed[2])) for (const d of named) direct.add(d)",
-      "replace": "      if (named) for (const d of named) direct.add(d)",
+      "find": "      else settle(named, rest)\n      continue",
+      "replace": "      continue",
       "by": "test",
       "kills": [
-        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网"
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的、同一个线程上又来一次而没等到的，都算连网"
+      ]
+    },
+    {
+      "id": "M-H280-ab",
+      "req": "harness",
+      "why": "同一个线程上又来一次时把悬着的那一次扔掉 —— 它连上了也不算",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "    for (const d of waiting.get(pid) ?? []) direct.add(d)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的、同一个线程上又来一次而没等到的，都算连网"
+      ]
+    },
+    {
+      "id": "M-H280-ac",
+      "req": "harness",
+      "why": "接上的那半行里的地址不看 —— 被打断的 sendmmsg 发到哪儿都看不见",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "const named = [...(waiting.get(pid) ?? []), ...scan(verb, rest, false)]",
+      "replace": "const named = [...(waiting.get(pid) ?? [])]",
+      "by": "test",
+      "kills": [
+        "strace 记录：sendmmsg 被打断时地址印在接上的那半行里，照样认、照样等返回值"
+      ]
+    },
+    {
+      "id": "M-H280-ad",
+      "req": "harness",
+      "why": "认不出的地址放过 —— 形状对不上的那一行当没连网",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "    if (found.length !== text.split('sa_family=').length - 1 || (needsAddress && found.length === 0))",
+      "replace": "    if (false)",
+      "by": "test",
+      "kills": [
+        "strace 记录：认不出的地址一律算连网，原文带上：写了 sa_family 却对不上地址的形状、连接那一行一个地址也没有"
+      ]
+    },
+    {
+      "id": "M-H280-ae",
+      "req": "harness",
+      "why": "连接那一行一个地址也没认出来时放过",
+      "file": "scripts/check/observer-rule.ts",
+      "find": " || (needsAddress && found.length === 0))",
+      "replace": ")",
+      "by": "test",
+      "kills": [
+        "strace 记录：认不出的地址一律算连网，原文带上：写了 sa_family 却对不上地址的形状、连接那一行一个地址也没有"
+      ]
+    },
+    {
+      "id": "M-H280-af",
+      "req": "harness",
+      "why": "放记录的临时目录建不出来时照样往下走 —— 异常抛给调用方，判过的结果丢了",
+      "file": "scripts/check/observer-run.ts",
+      "find": "  if (r === undefined) return refuse(o, 'facility', `入口没起：${lost}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：放 strace 记录的临时目录建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方"
+      ]
+    },
+    {
+      "id": "M-H280-ag",
+      "req": "harness",
+      "why": "记录读不回来时不另判 —— 只剩一句笼统的原因，请求照样算这一跑的",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const judged: Judged = lost === undefined ? withTrace(raw, seen) :",
+      "replace": "const judged: Judged = true ? withTrace(raw, seen) :",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：入口跑完了、strace 的记录读不回来时判观察器故障，原因第一句写明读回、抄存出错，请求不归这一跑，入口那一跑的退出码与输出照样交回"
       ]
     },
     {

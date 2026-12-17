@@ -82,18 +82,20 @@ const toolOf = (given: string) => {
 }
 /**
  * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里，读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
- * 临时目录建不出来时照常抛出（命令还没起）；命令跑完以后读回、抄存出错的不抛，`lost` 写明为什么 —— 入口已经跑过、改过文件，
- * 调用方要把这一跑判成设施故障，不能连结果一起丢掉
+ * 记录这一步自己出错时不抛，`lost` 写明为什么：临时目录建不出来时命令没起（没有 `r`）；命令跑完以后读回、抄存出错时 `r` 照常交回
+ * —— 入口已经跑过、改过文件，调用方要把这一跑判成设施故障，不能连结果一起丢掉
  */
-const traced = (strace: string, file: string, argv: readonly string[], evidence: string, opts: SpawnSyncOptions & { encoding: 'utf8' }): { r: SpawnSyncReturns<string>; text: string | undefined; lost?: string } => {
-  const at = mkdtempSync(join(tmpdir(), 'kol-obs-trace-')), log = join(at, 'trace.txt')
+const traced = (strace: string, file: string, argv: readonly string[], evidence: string, opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
+  let at: string
+  try { at = mkdtempSync(join(tmpdir(), 'kol-obs-trace-')) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
+  const log = join(at, 'trace.txt')
   try {
     const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts)
     try {
       const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
       writeFileSync(evidence, text ?? '')
       return { r, text }
-    } catch (e) { return { r, text: undefined, lost: `入口跑完了，读回、抄存 strace 的记录时出错：${String(e)}` } }
+    } catch (e) { return { r, lost: `跑完了，读回、抄存 strace 的记录时出错：${String(e)}` } }
   } finally { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ } }
 }
 
@@ -157,6 +159,7 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string; strac
   let insideRun: ReturnType<typeof traced> | undefined
   try { insideRun = started ? traced(straceTool.path, tool.path, insideArgv, join(dir, 'probe-inside.trace'), { env, encoding: 'utf8', timeout: 10_000 }) : undefined }
   catch (e) { target.kill('SIGTERM'); return no([`断网里那一跑套 strace 时出错：${String(e)}`]) }
+  if (insideRun?.lost !== undefined) { target.kill('SIGTERM'); return no([`断网里那一跑：${insideRun.lost}`]) }
   const inside = insideRun?.r
   // 监听在回 ack 之前先记下令牌：两个探针都已结束，记录此刻已经写全，不必等它退出
   target.kill('SIGTERM')
@@ -276,12 +279,9 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
     records: join(dir, CONTRACT_RECORDS) }), KOL_TEST_OBSERVER: JSON.stringify({ run, events, script: scriptFile, target }) }
   const argv = [...sandboxArgs(o.isolation.layout, { empty, rw, chdir: rw[0] }), '--', NODE, ...execArgv, target, ...o.args]
   // 套着 strace 起 bwrap（ADR-280）：strace 在沙箱外，记录写在沙箱看不见的地方，入口改不着；strace 的退出码与信号照搬被跟的那一个
-  let ran: ReturnType<typeof traced>
-  try {
-    ran = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'),
-      { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
-  } catch (e) { return refuse(o, 'facility', `记连接的临时目录建不出来，入口没起：${String(e)}`) }
-  const { r, text: trace, lost } = ran
+  const { r, text: trace, lost } = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'),
+    { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
+  if (r === undefined) return refuse(o, 'facility', `入口没起：${lost}`)
   const seen = trace === undefined ? undefined : readTrace(trace, NODE, target)
   const stdout = r.stdout ?? '', stderr = r.stderr ?? '', signal = r.signal ?? signalOf(r.status)
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
@@ -289,12 +289,13 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'argv.json'), json({ file: o.isolation.strace, argv: [...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
   // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
-  const traceJudged = withTrace(judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
+  const raw = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
     execArgv: EXEC_ARGV, apiKey, launcher: seen?.root, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
-    stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined }), seen)
-  // 跑过了、记录却没读回来：判观察器故障，原因第一句写明出了什么错（不是「没交出记录」那句笼统的）
-  const judged: Judged = lost === undefined ? traceJudged : { ...traceJudged, outcome: { kind: 'facility', cause: 'observer',
-    reason: `${lost}${traceJudged.outcome.kind === 'observed' ? '' : `；另有：${traceJudged.outcome.reason}`}` } }
+    stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined })
+  // 跑过了、记录却没读回来（ADR-280）：判观察器故障，原因第一句写明出了什么错，原来的判词接在「另有」后面 —— 原来那一判本身靠着记录
+  // （上一级是不是起的那个进程、入口连没连网都从记录里读），记录没了，它说的因由也不作数。没有记录就说不准请求归不归这一跑，一律不归
+  const judged: Judged = lost === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
+    reason: `入口${lost}${raw.outcome.kind === 'observed' ? '' : `；另有：${raw.outcome.reason}`}` } }
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
   writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
     outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))

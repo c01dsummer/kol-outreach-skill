@@ -29275,6 +29275,29 @@ await group('h-observer-spawn-run', async () => {
     eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
       [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
       ['signal 超时被杀', 'SIGKILL', true, true])
+    // 记录那一步自己出错（ADR-280）：放记录的临时目录建不出来 —— 入口不起、判隔离故障；交回判过的结果，不抛出去
+    const startsBefore = calls().length, savedTmp = process.env.TMPDIR
+    process.env.TMPDIR = join(dir, 'no-such-tmp')
+    let noTmp: ReturnType<typeof runObserved> | string
+    try { noTmp = runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-no-tmp'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) }
+    catch (e) { noTmp = `抛出：${String(e)}` }
+    finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
+    eq('观察器运行器起入口：放 strace 记录的临时目录建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方',
+      [typeof noTmp === 'string' ? noTmp : noTmp.outcome.kind === 'facility' ? `${noTmp.outcome.cause} ${noTmp.outcome.reason.split('：')[0]}` : noTmp.outcome.kind, calls().length - startsBefore],
+      ['isolation 入口没起', 0])
+    // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）
+    const lossy = join(dir, 'lossy-strace')
+    writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
+      `if (cmd[1]?.endsWith('/probe.mjs')) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)`)); chmodSync(lossy, 0o755)
+    const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
+    let lostRun: ReturnType<typeof runObserved> | string | undefined
+    if (lossyCert.certified) try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { lostRun = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：入口跑完了、strace 的记录读不回来时判观察器故障，原因第一句写明读回、抄存出错，请求不归这一跑，入口那一跑的退出码与输出照样交回',
+      [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
+        typeof lostRun === 'object' && lostRun.attributable, typeof lostRun === 'object' && lostRun.status, typeof lostRun === 'object' && parse(lostRun.stdout)],
+      [[], 'observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 0, { status: 200, body: 'ok' }])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -32661,41 +32684,52 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
 await group('h-observer-trace', () => {
   harness('操作系统那一层记下的连接：读 strace 记录、叠到一次观察上、认证时探针那一份；比 origin 用加载那一刻原装的 URL')
   const node = '/n/bin/node', entry = '/r/scripts/render.ts'
-  const up = `7 execve("${node}", ["${node}", "--import", "file:///t", "${entry}", "--dir", "/w"], 0x7ffd /* 9 vars */) = 0`
+  // 照 strace -xx 的样子印字符串：每个字节都写成 \xNN
+  const q = (text: string) => `"${[...Buffer.from(text, 'utf8')].map(b => `\\x${b.toString(16).padStart(2, '0')}`).join('')}"`
+  const up = `7 execve(${q(node)}, [${[node, '--import', 'file:///t', entry, '--dir', '/w'].map(q).join(', ')}], 0x7ffd /* 9 vars */) = 0`
+  const unix = (path: string) => `{sa_family=AF_UNIX, sun_path=${q(path)}}`, v4 = (ip: string, port: number) => `{sa_family=AF_INET, sin_port=htons(${port}), sin_addr=inet_addr(${q(ip)})}`
+  const absent = ' = -1 ENOENT (No such file or directory)'
   const local = ['7  socket(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0) = 4', '7  socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_ROUTE) = 4',
-    '7  sendto(4, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */}, "\\x00"], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32',
-    '7  connect(21, {sa_family=AF_UNIX, sun_path="/tmp/tsx-0/6.pipe"}, 110) = -1 ENOENT (No such file or directory)']
-  const t = (...lines: string[]) => readTrace([`6 execve("/usr/bin/bwrap", ["bwrap", "--unshare-net"], 0x7ffd /* 9 vars */) = 0`, ...lines, '6 +++ exited with 0 +++', ''].join('\n'), node, entry)
+    `7  sendto(4, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */}, ${q('\0')}], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32`,
+    `7  connect(21, ${unix('/tmp/tsx-0/6.pipe')}, 110)${absent}`]
+  const t = (...lines: string[]) => readTrace([`6 execve(${q('/usr/bin/bwrap')}, [${q('bwrap')}, ${q('--unshare-net')}], 0x7ffd /* 9 vars */) = 0`, ...lines, '6 +++ exited with 0 +++', ''].join('\n'), node, entry)
   eq('strace 记录：第一个起的进程是根；入口起来了、只有本机进程间与问网卡的套接字，不算连网', t(up, ...local), { root: 6, entry: true, direct: [] })
   eq('strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重',
     t(up, '7  socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 21',
-      '7  connect(21, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 EINPROGRESS (Operation now in progress)',
-      '8  connect(22, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "::1", &sin6_addr), sin6_scope_id=0}, 28 <unfinished ...>',
+      `7  connect(21, ${v4('127.0.0.1', 9)}, 16) = -1 EINPROGRESS (Operation now in progress)`,
+      `8  connect(22, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, ${q('::1')}, &sin6_addr), sin6_scope_id=0}, 28 <unfinished ...>`,
       '8  <... connect resumed>) = -1 ECONNREFUSED (Connection refused)',
-      '7  sendmsg(23, {msg_name={sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("10.0.0.2")}, msg_namelen=16, msg_iov=[{iov_base="x", iov_len=1}], msg_iovlen=1}, 0) = 1',
-      '7  sendto(24, "x", 1, 0, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}, 16) = 1',
+      `7  sendmsg(23, {msg_name=${v4('10.0.0.2', 53)}, msg_namelen=16, msg_iov=[{iov_base=${q('x')}, iov_len=1}], msg_iovlen=1}, 0) = 1`,
+      `7  sendto(24, ${q('x')}, 1, 0, ${v4('127.0.0.1', 9)}, 16) = 1`,
       '7  socket(AF_PACKET, SOCK_RAW, 768) = -1 EPERM (Operation not permitted)').direct,
     ['建了 AF_INET 套接字', '连 127.0.0.1:9', '连 [::1]:443', '发往 10.0.0.2:53', '发往 127.0.0.1:9', '建了 AF_PACKET 套接字'])
   eq('strace 记录：有路径的本机套接字不看路径、看内核怎么回：答「没有这个文件」的不算，连上了、发出去了、被拒都算连网，写明是哪个套接字；匿名的、抽象地址不看结果',
-    t(up, '7  connect(21, {sa_family=AF_UNIX}, 110) = 0', '7  connect(21, {sa_family=AF_UNIX, sun_path=@"/tmp/.X11-unix/X0"}, 110) = 0',
-      '7  connect(22, {sa_family=AF_UNIX, sun_path="/var/run/nscd/socket"}, 110) = -1 ENOENT (No such file or directory)',
-      '7  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/x.sock"}, 110) = 0',
-      '7  connect(22, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 110) = -1 ECONNREFUSED (Connection refused)',
-      '7  sendto(23, "x", 1, 0, {sa_family=AF_UNIX, sun_path="/var/run/\\347\\233\\256.sock"}, 110) = 1').direct,
+    t(up, '7  connect(21, {sa_family=AF_UNIX}, 110) = 0', `7  connect(21, {sa_family=AF_UNIX, sun_path=@${q('/tmp/.X11-unix/X0')}}, 110) = 0`,
+      `7  connect(22, ${unix('/var/run/nscd/socket')}, 110)${absent}`,
+      `7  connect(22, ${unix('/tmp/x.sock')}, 110) = 0`,
+      `7  connect(22, ${unix('/run/systemd/resolve/io.systemd.Resolve')}, 110) = -1 ECONNREFUSED (Connection refused)`,
+      `7  sendto(23, ${q('x')}, 1, 0, ${unix('/var/run/目.sock')}, 110) = 1`).direct,
     ['连 本机套接字 /tmp/x.sock', '连 本机套接字 /run/systemd/resolve/io.systemd.Resolve', '发往 本机套接字 /var/run/目.sock'])
-  eq('strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网',
-    t(up, '7  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/a.sock"}, 110 <unfinished ...>', '7  <... connect resumed>) = -1 ENOENT (No such file or directory)',
-      '8  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/b.sock"}, 110 <unfinished ...>', '9  connect(23, {sa_family=AF_UNIX, sun_path="/tmp/c.sock"}, 110 <unfinished ...>',
-      '8  <... connect resumed>) = 0').direct,
-    ['连 本机套接字 /tmp/b.sock', '连 本机套接字 /tmp/c.sock'])
-  eq('strace 记录：发的数据里写一句「没有这个文件」，盖不住行尾真的返回值',
-    t(up, '7  sendto(23, ") = -1 ENOENT (x)", 17, 0, {sa_family=AF_UNIX, sun_path="/run/x.sock"}, 110) = 17').direct, ['发往 本机套接字 /run/x.sock'])
-  eq('strace 记录：发的数据里伪造一段本机地址，吞不掉后面真的那一段地址',
-    t(up, '7  sendto(24, "{sa_family=AF_UNIX, x", 21, 0, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("10.0.0.3")}, 16) = 21').direct,
-    ['发往 10.0.0.3:443'])
+  eq('strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的、同一个线程上又来一次而没等到的，都算连网',
+    t(up, `7  connect(22, ${unix('/tmp/a.sock')}, 110 <unfinished ...>`, `7  <... connect resumed>)${absent}`,
+      `8  connect(22, ${unix('/tmp/b.sock')}, 110 <unfinished ...>`, `9  connect(23, ${unix('/tmp/c.sock')}, 110 <unfinished ...>`,
+      '8  <... connect resumed>) = 0', `10  connect(24, ${unix('/tmp/d.sock')}, 110 <unfinished ...>`, `10  connect(25, ${unix('/tmp/e.sock')}, 110 <unfinished ...>`,
+      `10  <... connect resumed>)${absent}`).direct,
+    ['连 本机套接字 /tmp/b.sock', '连 本机套接字 /tmp/d.sock', '连 本机套接字 /tmp/c.sock'])
+  eq('strace 记录：sendmmsg 被打断时地址印在接上的那半行里，照样认、照样等返回值',
+    t(up, '7  sendmmsg(23, <unfinished ...>', `7  <... sendmmsg resumed>[{msg_hdr={msg_name=${unix('/run/dg.sock')}, msg_namelen=110, msg_iov=[{iov_base=${q('x')}, iov_len=1}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, msg_len=1}], 1, 0) = 1`,
+      '8  sendmmsg(24, <unfinished ...>', `8  <... sendmmsg resumed>[{msg_hdr={msg_name=${v4('10.0.0.4', 53)}, msg_namelen=16, msg_iov=[{iov_base=${q('x')}, iov_len=1}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, msg_len=1}], 1, 0) = 1`).direct,
+    ['发往 本机套接字 /run/dg.sock', '发往 10.0.0.4:53'])
+  eq('strace 记录：入口给的字节（路径里的花括号、引号，发的数据里写的假地址、假返回值）印成 \\xNN，骗不过认地址与认返回值的那一步',
+    t(up, `7  connect(22, ${unix('/tmp/a{b}.sock')}, 110) = 0`, `7  sendto(23, ${q(') = -1 ENOENT (x)')}, 17, 0, ${unix('/run/x.sock')}, 110) = 17`,
+      `7  sendto(24, ${q('{sa_family=AF_UNIX, x}')}, 22, 0, ${v4('10.0.0.3', 443)}, 16) = 22`).direct,
+    ['连 本机套接字 /tmp/a{b}.sock', '发往 本机套接字 /run/x.sock', '发往 10.0.0.3:443'])
+  eq('strace 记录：认不出的地址一律算连网，原文带上：写了 sa_family 却对不上地址的形状、连接那一行一个地址也没有',
+    t(up, '7  connect(22, {sa_family=AF_UNIX, sun_path="\\x2f', '7  connect(23, 0x7ffd1234, 16) = -1 EFAULT (Bad address)').direct,
+    ['连 认不出的地址：22, {sa_family=AF_UNIX, sun_path="\\x2f', '连 认不出的地址：23, 0x7ffd1234, 16) = -1 EFAULT (Bad address)'])
   eq('strace 记录：没有入口起来的那一行（起的是别的、参数里没有这个入口、起失败了）都不算看到入口；空记录没有根',
-    [t(`7 execve("/n/bin/other", ["other", "${entry}"], 0x0 /* 0 vars */) = 0`).entry, t(`7 execve("${node}", ["${node}", "/r/scripts/probe.ts"], 0x0 /* 0 vars */) = 0`).entry,
-      t(`7 execve("${node}", ["${node}", "${entry}"], 0x0 /* 0 vars */) = -1 ENOENT (No such file or directory)`).entry, readTrace('', node, entry)],
+    [t(`7 execve(${q('/n/bin/other')}, [${q('other')}, ${q(entry)}], 0x0 /* 0 vars */) = 0`).entry, t(`7 execve(${q(node)}, [${q(node)}, ${q('/r/scripts/probe.ts')}], 0x0 /* 0 vars */) = 0`).entry,
+      t(`7 execve(${q(node)}, [${q(node)}, ${q(entry)}], 0x0 /* 0 vars */)${absent}`).entry, readTrace('', node, entry)],
     [false, false, false, { root: undefined, entry: false, direct: [] }])
   eq('strace 记录：字符串里的转义还原成原文（非 ASCII 的字节写成八进制、十六进制，引号与反斜杠前的反斜杠）',
     [straceString('/tmp/\\347\\233\\256\\345\\275\\225/v6.mjs'), straceString('\\xe7\\x9b\\xae'), straceString('a\\"b\\\\c\\n')], ['/tmp/目录/v6.mjs', '目', 'a"b\\c\n'])
@@ -32722,6 +32756,7 @@ await group('h-observer-trace', () => {
       ['strace 的记录里没有断网里那个探针起来的那一行', 'strace 没记下断网里那个探针连受控目标（127.0.0.1:4000）的那一次：记连接的那一层看不见连接']])
   eq('strace 的参数：跟线程与子进程、只停在建套接字、连接、发包与起进程上、strace 被打死时被跟的一起死',
     [STRACE_ARGS.includes('-f'), STRACE_ARGS.includes('--kill-on-exit'), STRACE_ARGS.at(-1)], [true, true, 'trace=execve,%network,io_uring_setup'])
+  eq('strace 的参数：字符串一律按字节印成 \\xNN，入口给的字节印不成记录的结构', STRACE_ARGS.includes('-xx'), true)
   // 入口先改了 URL 原型上的 origin（让别家的地址读起来像 TikHub）：观察器照样拒答。改完立刻放回，不连累别的组
   const desc = Object.getOwnPropertyDescriptor(URL.prototype, 'origin')!
   Object.defineProperty(URL.prototype, 'origin', { ...desc, get: () => TIKHUB_ORIGIN })
