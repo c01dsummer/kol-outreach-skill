@@ -419,6 +419,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-spawn-cert', needs: [] },
   { id: 'h-observer-spawn-cert-strace', needs: [] },
   { id: 'h-observer-spawn-run', needs: [] },
+  { id: 'h-observer-spawn-run-trace-loss', needs: [] },
   { id: 'h-observer-pin', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
@@ -29275,24 +29276,38 @@ await group('h-observer-spawn-run', async () => {
     eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
       [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
       ['signal 超时被杀', 'SIGKILL', true, true])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 记录那一步自己出错（ADR-280）单成一组：起进程那一组的启动数乘它的负片数会过上限（ADR-145）
+await group('h-observer-spawn-run-trace-loss', async () => {
+  harness('零请求观察器运行器起入口之记录出错：放记录的临时目录建不出来、跑完读不回记录，都交回判过的结果（换假的 bwrap 与 strace）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obl-')))
+  try {
+    const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    const cwd = join(dir, 'cwd'), url = 'https://observer-control.invalid/observer-control'
+    mkdirSync(cwd)
+    // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）
+    const lossy = join(dir, 'lossy-strace')
+    writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
+      `if (cmd[1]?.endsWith('/probe.mjs')) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)`)); chmodSync(lossy, 0o755)
+    const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
+    if (!lossyCert.certified) { eq('记录出错那一组的前提：同一个假 bwrap 下认证成立', lossyCert.problems, []); return }
     // 记录那一步自己出错（ADR-280）：放记录的临时目录建不出来 —— 入口不起、判隔离故障；交回判过的结果，不抛出去
     const startsBefore = calls().length, savedTmp = process.env.TMPDIR
     process.env.TMPDIR = join(dir, 'no-such-tmp')
     let noTmp: ReturnType<typeof runObserved> | string
-    try { noTmp = runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-no-tmp'),
+    try { noTmp = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-no-tmp'),
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) }
     catch (e) { noTmp = `抛出：${String(e)}` }
     finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
     eq('观察器运行器起入口：放 strace 记录的临时目录建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方',
       [typeof noTmp === 'string' ? noTmp : noTmp.outcome.kind === 'facility' ? `${noTmp.outcome.cause} ${noTmp.outcome.reason.split('：')[0]}` : noTmp.outcome.kind, calls().length - startsBefore],
       ['isolation 入口没起', 0])
-    // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）
-    const lossy = join(dir, 'lossy-strace')
-    writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
-      `if (cmd[1]?.endsWith('/probe.mjs')) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)`)); chmodSync(lossy, 0o755)
-    const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
     let lostRun: ReturnType<typeof runObserved> | string | undefined
-    if (lossyCert.certified) try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
+    try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { lostRun = `抛出：${String(e)}` }
     eq('观察器运行器起入口：入口跑完了、strace 的记录读不回来时判观察器故障，原因第一句写明读回、抄存出错，请求不归这一跑，入口那一跑的退出码与输出照样交回',
       [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
