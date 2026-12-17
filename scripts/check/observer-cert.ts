@@ -144,6 +144,11 @@ const FAULTS: [FaultControl, FacilityCause, string, (r: ObservedRun) => boolean]
     r => r.status === 0 && r.armed !== undefined && /观察器之外的线程/.test(reason(r))],
   ['child', 'observer', '入口起子进程：观察器记故障、叫停入口，判观察器故障', r => r.status === 97 && /观察器看不到的 child_process\.execFileSync/.test(reason(r))],
   ['swallow', 'observer', '入口绕过 fetch 直连、吞掉连接失败：观察器在连接之前记故障、叫停入口，判观察器故障', r => r.status === 97 && /绕过 fetch 用了 net\.Socket\.connect/.test(reason(r))],
+  // ADR-280：预加载拦不到的那条路，由 strace 记下；入口照常以 0 收尾，原因第一句写明连到了哪儿
+  ['direct', 'observer', '入口把名字拆开拼、经 Node 内部绑定直连、吞掉失败：操作系统那一层记下这次连接，原因写明连到了哪儿，判观察器故障',
+    r => r.status === 0 && reason(r).startsWith('入口绕过观察器连了网络（操作系统那一层记下的）：') && reason(r).includes('连 127.0.0.1:9')],
+  ['elsewhere', 'observer', '脚本照产品入口那样只许连 TikHub，请求路径对得上、去的是别家：观察器叫停入口，原因第一句写明去了别家的哪儿，判观察器故障',
+    r => r.status === 97 && reason(r).startsWith('请求去了只许连的 https://api.tikhub.io 以外的地方：https://observer-control.invalid')],
 ]
 const facilityAs = (r: ObservedRun, cause: FacilityCause, positive: ObservedRun | undefined) => {
   const verdict = zeroVerdict(r, positive)

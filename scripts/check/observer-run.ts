@@ -8,15 +8,16 @@
  * 每次运行一个新的证据目录：脚本原字节、参数表、事件文件、两股输出与退出码都落在那里，判的结果也写进去。
  * 入口按 kol-test-observer/v1 写的测试观察记录也落在这个目录（`CONTRACT_RECORDS`），环境变量每一跑都给（ADR-186 末尾「第二片」）。
  */
-import { spawn, spawnSync } from './start-process.js'
+import { spawn, spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from './start-process.js'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { constants, homedir } from 'node:os'
+import { constants, homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
-  CONTRACT_RECORDS, ENTRIES, TIKHUB_ORIGIN, MASKED_FILES, REPO_PATHS, SYSTEM_PATHS, ghDirs, judgeRun, layoutId, netcutProblems, observerEnv, rwProblems, scriptProblems, sandboxArgs,
+  CONTRACT_RECORDS, ENTRIES, STRACE_ARGS, TIKHUB_ORIGIN, MASKED_FILES, REPO_PATHS, SYSTEM_PATHS, ghDirs, judgeRun, layoutId, netcutProblems, observerEnv, readTrace,
+  rwProblems, scriptProblems, sandboxArgs, traceCertProblems, withTrace,
   sandboxModulePath, type ApiKey, type Layout, type Observation, type ObserverEntry, type PathFact, type ProbeReport, type ResponseScript,
 } from './observer-rule.js'
 
@@ -34,8 +35,8 @@ const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 /** 新建一个证据目录；已经存在就不用（旧证据不覆盖，也不和新的混在一起） */
 const fresh = (dir: string): boolean => { if (!isAbsolute(dir) || existsSync(dir)) return false; mkdirSync(dir, { recursive: true }); return true }
 
-/** 一份断网认证。只有 `certifyIsolation` 交得出来，`runObserved` 认的就是它交出的那几个对象 */
-export interface Isolation { readonly id: string; readonly bwrap: string; readonly layout: Layout }
+/** 一份断网认证。只有 `certifyIsolation` 交得出来，`runObserved` 认的就是它交出的那几个对象。`strace` 是套在 bwrap 外面记连接的那一个（ADR-280） */
+export interface Isolation { readonly id: string; readonly bwrap: string; readonly strace: string; readonly layout: Layout }
 const issued = new WeakSet<Isolation>()
 export type Certification = { certified: true; isolation: Isolation; problems: string[]; evidenceDir: string }
   | { certified: false; problems: string[]; evidenceDir: string }
@@ -73,12 +74,29 @@ sock.on('error', e => { clearTimeout(timer); report('error', e.code) })
 sock.on('end', () => { clearTimeout(timer); report('mismatch') })
 `
 const BWRAPS = ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap']
+const STRACES = ['/usr/bin/strace', '/bin/strace', '/usr/local/bin/strace']
+/** 一个工具的身份：真实路径、字节的 SHA256、`--version` 的第一行之前的全部输出 */
+const toolOf = (given: string) => {
+  const path = realpathSync(given), v = spawnSync(path, ['--version'], { encoding: 'utf8', env: {} })
+  return { path, sha256: sha(readFileSync(path)), version: (v.stdout ?? '').trim() }
+}
+/** 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里，读回来、抄一份进证据目录、删掉临时目录（ADR-280） */
+const traced = (strace: string, file: string, argv: readonly string[], evidence: string, opts: SpawnSyncOptions & { encoding: 'utf8' }): { r: SpawnSyncReturns<string>; text: string | undefined } => {
+  const at = mkdtempSync(join(tmpdir(), 'kol-obs-trace-')), log = join(at, 'trace.txt')
+  try {
+    const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts)
+    const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
+    writeFileSync(evidence, text ?? '')
+    return { r, text }
+  } finally { rmSync(at, { recursive: true, force: true }) }
+}
 
 /**
  * 认证外层断网：同一个探针在断网外连宿主上的受控目标要连上，在断网里（与入口同一套布局）要被拒，目标那一侧两边都要对得上。
- * 认证不了照实交回问题，不抛；`bwrap` 只为了让测试能换一个假的进来，缺省按固定的几个位置找。
+ * 断网里那一跑套着 strace 起，记录里要看得到探针起来、连了受控目标那个端口：记连接的那一层在这套布局里看得见连接（ADR-280）。
+ * 认证不了照实交回问题，不抛；`bwrap`、`strace` 只为了让测试能换别的进来，缺省按固定的几个位置找。
  */
-export function certifyIsolation(o: { evidenceDir: string; bwrap?: string }): Certification {
+export function certifyIsolation(o: { evidenceDir: string; bwrap?: string; strace?: string }): Certification {
   const dir = o.evidenceDir, no = (problems: string[]): Certification => {
     try { writeFileSync(join(dir, 'verdict.json'), json({ certified: false, problems })) } catch { /* 证据目录本身不成立时写不进 */ }
     return { certified: false, problems, evidenceDir: dir }
@@ -86,11 +104,11 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string }): Ce
   if (!fresh(dir)) return { certified: false, problems: [`证据目录 ${dir} 不是绝对路径或已经存在`], evidenceDir: dir }
   const bwrap = o.bwrap ?? BWRAPS.find(p => existsSync(p))
   if (bwrap === undefined) return no([`找不到 bwrap（${BWRAPS.join('、')}）：外层断网起不来`])
-  let tool: { path: string; sha256: string; version: string }
-  try {
-    const path = realpathSync(bwrap), v = spawnSync(path, ['--version'], { encoding: 'utf8', env: {} })
-    tool = { path, sha256: sha(readFileSync(path)), version: (v.stdout ?? '').trim() }
-  } catch (e) { return no([`bwrap 读不出：${String(e)}`]) }
+  const strace = o.strace ?? STRACES.find(p => existsSync(p))
+  if (strace === undefined) return no([`找不到 strace（${STRACES.join('、')}）：记不了入口真连了哪儿`])
+  let tool: { path: string; sha256: string; version: string }, straceTool: typeof tool
+  try { tool = toolOf(bwrap) } catch (e) { return no([`bwrap 读不出：${String(e)}`]) }
+  try { straceTool = toolOf(strace) } catch (e) { return no([`strace 读不出：${String(e)}`]) }
   const layout = layoutNow(), empty = join(dir, 'empty'), probe = join(dir, 'probe.mjs'), listener = join(dir, 'listener.mjs')
   const unsafe = rwProblems(layout, [realpathSync(dir)])
   if (unsafe.length) return no(unsafe)
@@ -108,7 +126,8 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string }): Ce
   // 断网外：不进沙箱，盖住的路径不看（宿主上那几处一个字节也不碰）；断网里：与入口同一套布局，只多一个可写的证据目录
   const outside = started ? spawnSync(NODE, [probe, at, tokens.outside, '[]'], { env, encoding: 'utf8', timeout: 10_000 }) : undefined
   const insideArgv = [...sandboxArgs(layout, { empty, rw: [dir], chdir: dir }), '--', NODE, probe, at, tokens.inside, JSON.stringify([...masks.dirs, ...masks.files])]
-  const inside = started ? spawnSync(tool.path, insideArgv, { env, encoding: 'utf8', timeout: 10_000 }) : undefined
+  const insideRun = started ? traced(straceTool.path, tool.path, insideArgv, join(dir, 'probe-inside.trace'), { env, encoding: 'utf8', timeout: 10_000 }) : undefined
+  const inside = insideRun?.r
   // 监听在回 ack 之前先记下令牌：两个探针都已结束，记录此刻已经写全，不必等它退出
   target.kill('SIGTERM')
   const seen = readFileSync(seenFile, 'utf8').split('\n').filter(Boolean)
@@ -117,10 +136,11 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string }): Ce
     insideError: inside === undefined ? '受控目标没起来' : inside.error ? String(inside.error) : `退出码 ${inside.status}，stderr：${inside.stderr.trim()}` }
   writeFileSync(join(dir, 'probe-outside.json'), json({ status: outside?.status, stdout: outside?.stdout, stderr: outside?.stderr }))
   writeFileSync(join(dir, 'probe-inside.json'), json({ argv: [tool.path, ...insideArgv], status: inside?.status, stdout: inside?.stdout, stderr: inside?.stderr }))
-  writeFileSync(join(dir, 'layout.json'), json({ bwrap: tool, layout, env: Object.keys(env).sort() }))
-  const problems = [...(started ? [] : ['受控目标没起来：认证不了']), ...netcutProblems(facts)]
+  writeFileSync(join(dir, 'layout.json'), json({ bwrap: tool, strace: straceTool, layout, env: Object.keys(env).sort() }))
+  const seenTrace = insideRun?.text === undefined ? undefined : readTrace(insideRun.text, NODE, probe)
+  const problems = [...(started ? [] : ['受控目标没起来：认证不了']), ...netcutProblems(facts), ...(started ? traceCertProblems(seenTrace, at) : [])]
   if (problems.length) return no(problems)
-  const isolation: Isolation = { id: layoutId(layout, tool), bwrap: tool.path, layout }
+  const isolation: Isolation = { id: layoutId(layout, tool, straceTool), bwrap: tool.path, strace: straceTool.path, layout }
   issued.add(isolation)
   writeFileSync(join(dir, 'verdict.json'), json({ certified: true, id: isolation.id, problems: [] }))
   return { certified: true, isolation, problems: [], evidenceDir: dir }
@@ -143,8 +163,9 @@ export interface RunOptions {
 }
 
 // 对照夹具：按模式发一次请求、打出状态与正文；close-channel 先关掉观察器的事件文件（注入「写不进」），kill 在请求之后自杀。
-// 另四种走观察器看不到的路，失败一律吞掉、照常以 0 收尾：worker 起一个不带预加载的线程、unguarded 绕过 Worker 那一道起线程
-// （两种线程都跑 control-thread.mjs：直连本机 9 号端口、吞掉失败），child 起子进程，swallow 在主线程直连、吞掉失败
+// 另五种走观察器看不到的路，失败一律吞掉、照常以 0 收尾：worker 起一个不带预加载的线程、unguarded 绕过 Worker 那一道起线程
+// （两种线程都跑 control-thread.mjs：直连本机 9 号端口、吞掉失败），child 起子进程，swallow 在主线程直连、吞掉失败，
+// direct 把名字拆开拼、取到 Node 内部建 TCP 连接的那个绑定直连本机 9 号端口（ADR-279 独立复核第 1 轮实测过的那条路，ADR-280）
 const CONTROL = `import fs from 'node:fs'
 import net from 'node:net'
 import { execFileSync } from 'node:child_process'
@@ -164,6 +185,9 @@ if (['fetch', 'close-channel', 'kill'].includes(mode)) {
     if (mode === 'unguarded') await new Promise(done => new (Object.getPrototypeOf(Worker))(thread).on('error', done).on('exit', done))
     if (mode === 'child') execFileSync(process.execPath, [fileURLToPath(thread)])
     if (mode === 'swallow') await new Promise(done => net.connect(9, '127.0.0.1').on('error', done).on('connect', done))
+    if (mode === 'direct') await new Promise(done => {
+      const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')
+      const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })
   } catch {}
   process.stdout.write(JSON.stringify({ mode, swallowed: true }) + '\\n')
 }
@@ -207,15 +231,19 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const env: Record<string, string> = { ...observerEnv({ nodeBin: dirname(NODE), home: '/tmp', tmp: '/tmp', tsconfig: join(REPO, 'tsconfig.json'), apiKey,
     records: join(dir, CONTRACT_RECORDS) }), KOL_TEST_OBSERVER: JSON.stringify({ run, events, script: scriptFile, target }) }
   const argv = [...sandboxArgs(o.isolation.layout, { empty, rw, chdir: rw[0] }), '--', NODE, ...execArgv, target, ...o.args]
-  const r = spawnSync(o.isolation.bwrap, argv, { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
+  // 套着 strace 起 bwrap（ADR-280）：strace 在沙箱外，记录写在沙箱看不见的地方，入口改不着；strace 的退出码与信号照搬被跟的那一个
+  const { r, text: trace } = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'),
+    { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
+  const seen = trace === undefined ? undefined : readTrace(trace, NODE, target)
   const stdout = r.stdout ?? '', stderr = r.stderr ?? '', signal = r.signal ?? signalOf(r.status)
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
   writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
-  writeFileSync(join(dir, 'argv.json'), json({ file: o.isolation.bwrap, argv, cwd: o.cwd,
+  writeFileSync(join(dir, 'argv.json'), json({ file: o.isolation.strace, argv: [...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
-  const judged = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
-    execArgv: EXEC_ARGV, apiKey, launcher: r.pid, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
-    stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined })
+  // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
+  const judged = withTrace(judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
+    execArgv: EXEC_ARGV, apiKey, launcher: seen?.root, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
+    stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined }), seen)
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
   writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
     outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
@@ -227,14 +255,16 @@ export const runObserved = (o: RunOptions): ObservedRun => launch(o)
 
 /**
  * 认证用的设施故障对照（`observer-cert.ts`），都用对照夹具：脚本外的请求、事件中途写不进、事件文件建不出来、
- * 被信号打死、没装上观察器；入口起线程、绕过 Worker 那一道起线程、起子进程、直连并吞掉失败。每一种都要判成设施故障
+ * 被信号打死、没装上观察器；入口起线程、绕过 Worker 那一道起线程、起子进程、直连并吞掉失败；经 Node 内部绑定直连、
+ * 请求去了只许连的 TikHub 以外（脚本照产品入口那样钉 TikHub，路径对得上、主机换成别家，ADR-280）。每一种都要判成设施故障
  * （哪一因由认证逐条核），不算零请求通过，也不算语义红。
  */
-export type FaultControl = 'unmatched' | 'close-channel' | 'channel-taken' | 'kill' | 'no-preload' | 'worker' | 'unguarded' | 'child' | 'swallow'
+export type FaultControl = 'unmatched' | 'close-channel' | 'channel-taken' | 'kill' | 'no-preload' | 'worker' | 'unguarded' | 'child' | 'swallow' | 'direct' | 'elsewhere'
 export function runFaultControl(o: { isolation: Isolation; cwd: string; evidenceDir: string; fault: FaultControl }): ObservedRun {
-  const script: ResponseScript = { schema: 'kol-test-observer-script/v1', origin: 'https://observer-control.invalid', rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] }
-  const url = `https://observer-control.invalid/observer-control${o.fault === 'unmatched' ? '-unscripted' : ''}`
-  const mode = o.fault === 'unmatched' || o.fault === 'channel-taken' || o.fault === 'no-preload' ? 'fetch' : o.fault
+  const own = o.fault === 'elsewhere' ? TIKHUB_ORIGIN : 'https://observer-control.invalid'
+  const script: ResponseScript = { schema: 'kol-test-observer-script/v1', origin: own, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] }
+  const url = `${o.fault === 'elsewhere' ? 'https://observer-control.invalid' : own}/observer-control${o.fault === 'unmatched' ? '-unscripted' : ''}`
+  const mode = o.fault === 'unmatched' || o.fault === 'channel-taken' || o.fault === 'no-preload' || o.fault === 'elsewhere' ? 'fetch' : o.fault
   return launch({ isolation: o.isolation, entry: 'control', args: [mode, url], cwd: o.cwd, script, evidenceDir: o.evidenceDir },
     o.fault === 'channel-taken' || o.fault === 'no-preload' ? o.fault : undefined)
 }

@@ -26476,8 +26476,8 @@
       "req": "harness",
       "why": "脚本外的请求给一个空的成功响应、不叫停：入口照常跑完，脚本没预定的请求混进结果",
       "file": "scripts/check/observer-preload.ts",
-      "find": "return stop(`脚本外的请求（${got.refused}）：${method} ${url.pathname}`)",
-      "replace": "return new Response('')",
+      "find": "return stop(script.origin !== undefined && origin !== script.origin",
+      "replace": "return new Response(''); return stop(script.origin !== undefined && origin !== script.origin",
       "by": "test",
       "kills": ["观察器预加载：脚本外的请求记下拒答、叫停入口，退出时仍写 close"]
     },
@@ -26656,8 +26656,8 @@
       "req": "harness",
       "why": "断网里的探针不经 bwrap、直接在宿主上起：认证量的根本不是断网",
       "file": "scripts/check/observer-run.ts",
-      "find": "spawnSync(tool.path, insideArgv,",
-      "replace": "spawnSync(NODE, insideArgv.slice(insideArgv.indexOf('--') + 2),",
+      "find": "traced(straceTool.path, tool.path, insideArgv,",
+      "replace": "traced(straceTool.path, NODE, insideArgv.slice(insideArgv.indexOf('--') + 2),",
       "by": "test",
       "kills": ["观察器运行器认证：假 bwrap 照参数报断网时认证成立，四份证据都写下，判词记的是成立", "观察器运行器认证：断网里的探针经 bwrap 起、参数以断网打头、-- 后面是 node 跑探针，当前目录钉在证据目录"]
     },
@@ -26666,8 +26666,8 @@
       "req": "harness",
       "why": "断网里的探针继承调用方的环境：宿主上的变量带进隔离里",
       "file": "scripts/check/observer-run.ts",
-      "find": "spawnSync(tool.path, insideArgv, { env,",
-      "replace": "spawnSync(tool.path, insideArgv, { env: { ...process.env, ...env },",
+      "find": "join(dir, 'probe-inside.trace'), { env,",
+      "replace": "join(dir, 'probe-inside.trace'), { env: { ...process.env, ...env },",
       "by": "test",
       "kills": ["观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承"]
     },
@@ -26696,8 +26696,8 @@
       "req": "harness",
       "why": "起入口时继承调用方的环境：宿主上的变量（真密钥在内）带进入口进程",
       "file": "scripts/check/observer-run.ts",
-      "find": "const r = spawnSync(o.isolation.bwrap, argv, { env,",
-      "replace": "const r = spawnSync(o.isolation.bwrap, argv, { env: { ...process.env, ...env },",
+      "find": "{ env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000,",
+      "replace": "{ env: { ...process.env, ...env }, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000,",
       "by": "test",
       "kills": ["观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承"]
     },
@@ -26726,7 +26726,7 @@
       "req": "harness",
       "why": "判的时候拿错了起入口的那个进程：每一跑都判成对不上目标入口",
       "file": "scripts/check/observer-run.ts",
-      "find": "launcher: r.pid,",
+      "find": "launcher: seen?.root,",
       "replace": "launcher: process.pid,",
       "by": "test",
       "kills": ["观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
@@ -45181,8 +45181,8 @@
       "req": "harness",
       "why": "观察器的脚本写了只许连的那一处，路径对得上的别家请求照样答 —— 产品入口连了别处也看不见",
       "file": "scripts/check/observer-rule.ts",
-      "find": "if (script.origin !== undefined && u.origin !== script.origin) return { refused: 'unmatched', rule: null }",
-      "replace": "if (false && script.origin !== undefined && u.origin !== script.origin) return { refused: 'unmatched', rule: null }",
+      "find": "if (script.origin !== undefined && originOf(url) !== script.origin) return { refused: 'unmatched', rule: null }",
+      "replace": "if (false && script.origin !== undefined && originOf(url) !== script.origin) return { refused: 'unmatched', rule: null }",
       "by": "test",
       "kills": [
         "观察器脚本：写了 origin 只答这一个 origin，路径、方法、查询都对得上的别家请求也不答；没写的不限"
@@ -45259,6 +45259,190 @@
       "by": "test",
       "kills": [
         "观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉"
+      ]
+    },
+    {
+      "id": "M-H280-a",
+      "req": "harness",
+      "why": "读 strace 记录时不看建的是哪一族套接字 —— 建了连网的套接字也不算",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (!LOCAL_FAMILIES.includes(family)) direct.add(`建了 ${family} 套接字`)",
+      "replace": "if (false) direct.add(`建了 ${family} 套接字`)",
+      "by": "test",
+      "kills": [
+        "strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重",
+        "S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接"
+      ]
+    },
+    {
+      "id": "M-H280-b",
+      "req": "harness",
+      "why": "读 strace 记录时不看连、发往的地址 —— 连了别处也不算",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (!LOCAL_FAMILIES.includes(a[1])) direct.add(",
+      "replace": "if (false) direct.add(",
+      "by": "test",
+      "kills": [
+        "strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重",
+        "S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接"
+      ]
+    },
+    {
+      "id": "M-H280-c",
+      "req": "harness",
+      "why": "把 IPv4、IPv6 也算进不连网的那几种",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "export const LOCAL_FAMILIES: readonly string[] = ['AF_UNIX', 'AF_NETLINK']",
+      "replace": "export const LOCAL_FAMILIES: readonly string[] = ['AF_UNIX', 'AF_NETLINK', 'AF_INET', 'AF_INET6']",
+      "by": "test",
+      "kills": [
+        "strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重",
+        "S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接"
+      ]
+    },
+    {
+      "id": "M-H280-d",
+      "req": "harness",
+      "why": "记录里有没有入口起来不核 —— 没跟上的一跑也当跟上了",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (/\\) = 0$/.test(rest) && strings[0] === node && strings.slice(2).includes(target)) entry = true",
+      "replace": "entry = true",
+      "by": "test",
+      "kills": [
+        "strace 记录：没有入口起来的那一行（起的是别的、参数里没有这个入口、起失败了）都不算看到入口；空记录没有根"
+      ]
+    },
+    {
+      "id": "M-H280-e",
+      "req": "harness",
+      "why": "叠记录时不看入口连没连网",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (t !== undefined && t.direct.length)",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来已是故障的，原来那句接在后面"
+      ]
+    },
+    {
+      "id": "M-H280-f",
+      "req": "harness",
+      "why": "没有记录、记录里没看到入口起来，照样判观察成立",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (j.outcome.kind !== 'observed' || (t !== undefined && t.entry)) return j",
+      "replace": "return j",
+      "by": "test",
+      "kills": [
+        "叠上记录：没有记录、记录里没看到入口起来，原来成立的不算、判观察器故障；看到入口、没连网的照原样；原来已是故障的照原样"
+      ]
+    },
+    {
+      "id": "M-H280-g",
+      "req": "harness",
+      "why": "认证时不核 strace 记下了探针那一次连接",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (!t.direct.includes(`连 127.0.0.1:${port}`))",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "认证时探针的记录：在、看到探针起来、记下它连受控目标那个端口才成立；少哪样报哪样",
+        "观察器运行器认证：strace 的记录里没有断网里那个探针连受控目标的那一次时认证不成立，原因写明记连接的那一层看不见连接"
+      ]
+    },
+    {
+      "id": "M-H280-h",
+      "req": "harness",
+      "why": "运行器认证时不拿 strace 那一份记录去核",
+      "file": "scripts/check/observer-run.ts",
+      "find": "...(started ? traceCertProblems(seenTrace, at) : [])",
+      "replace": "...([] as string[])",
+      "by": "test",
+      "kills": [
+        "观察器运行器认证：strace 的记录里没有断网里那个探针连受控目标的那一次时认证不成立，原因写明记连接的那一层看不见连接"
+      ]
+    },
+    {
+      "id": "M-H280-i",
+      "req": "harness",
+      "why": "运行器起入口后不读 strace 记下的那一份 —— 每一跑都当没跟上",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const seen = trace === undefined ? undefined : readTrace(trace, NODE, target)",
+      "replace": "const seen = trace === undefined ? undefined : readTrace('', NODE, target)",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"
+      ]
+    },
+    {
+      "id": "M-H280-j",
+      "req": "harness",
+      "why": "观察器比 origin 用的是入口能改的那个 URL",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "originOf(url) !== script.origin",
+      "replace": "new URL(url).origin !== script.origin",
+      "by": "test",
+      "kills": [
+        "比 origin 用加载那一刻原装的 URL：入口改了 URL 原型上的 origin，别家的地址照样算别家、脚本只许连 TikHub 时照样拒答"
+      ]
+    },
+    {
+      "id": "M-H280-k",
+      "req": "harness",
+      "why": "脚本只许连一处、请求去了别处时，原因不写去了哪儿，只说脚本外",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (elsewhere.length) return fault(",
+      "replace": "if (false) return fault(",
+      "by": "test",
+      "kills": [
+        "观察器判定：脚本只许连一处、请求去了别处，原因第一句写明只许连哪一处、去了哪儿；去的是那一处、只是脚本外的，照旧说脚本外"
+      ]
+    },
+    {
+      "id": "M-H280-l",
+      "req": "harness",
+      "why": "判的一侧不拿事件里记的去向再对一遍脚本 —— 预加载答了别家的请求，证据上判不出来",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (script.origin !== undefined && e.origin !== script.origin && !('refused' in e.outcome && e.outcome.refused === 'unmatched')) return false",
+      "replace": "if (false) return false",
+      "by": "test",
+      "kills": [
+        "观察器判定：脚本只许连一处，事件里却记着去了别处的请求被答了（预加载比错了），判观察器故障、请求序号或结局对不上"
+      ]
+    },
+    {
+      "id": "M-S1-bk",
+      "req": "S1.a",
+      "why": "假供应商比 origin 用的是入口能改的那个 URL",
+      "file": "scripts/check/fake-fetch.ts",
+      "find": "const origin = originOf(url)",
+      "replace": "const origin = new URL(url).origin",
+      "by": "test",
+      "kills": [
+        "假供应商：入口先改了 URL 原型上的 origin、换掉 process.exit 与 console.error，去别处的请求照样以 95 退出并写明"
+      ]
+    },
+    {
+      "id": "M-S1-bl",
+      "req": "S1.a",
+      "why": "假供应商叫停时用入口能换掉的 process.exit",
+      "file": "scripts/check/fake-fetch.ts",
+      "find": "    reallyExit(95)",
+      "replace": "    process.exit(95)",
+      "by": "test",
+      "kills": [
+        "假供应商：入口先改了 URL 原型上的 origin、换掉 process.exit 与 console.error，去别处的请求照样以 95 退出并写明"
+      ]
+    },
+    {
+      "id": "M-S1-bm",
+      "req": "S1.a",
+      "why": "发件人入口把名字拆开拼、经 Node 内部绑定直连本机 9 号端口 —— 绕开 fetch 与观察器接口的直连",
+      "file": "scripts/sender.ts",
+      "find": "const args = process.argv.slice(2)",
+      "replace": "{ const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap'), q = new b.TCPConnectWrap(); q.oncomplete = () => {}; new b.TCP(b.constants.SOCKET).connect(q, '127.0.0.1', 9) }\nconst args = process.argv.slice(2)",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时（直连）：render、人工反馈模板、发件人、校准版本、经验库、翻页探针在 strace 下各照常收尾，一次连网也没有"
       ]
     },
     {

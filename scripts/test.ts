@@ -141,7 +141,7 @@ import {
 } from './check/verifier-rule.js'
 import {
   API_KEY_PLACEHOLDER, ENTRIES as OBSERVER_ENTRIES, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
-  scriptProblems, TIKHUB_ORIGIN, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
+  scriptProblems, STRACE_ARGS, TIKHUB_ORIGIN, originOf, readTrace, straceString, traceCertProblems, withTrace, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
 } from './check/observer-rule.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
 import { scoreCreator, tierOf, passesFollowerGate } from './lib/score.js'
@@ -482,6 +482,9 @@ const GROUPS: readonly Group[] = [
   { id: 'd19-config-known-gap', needs: [] },
   { id: 's1-no-mail-sending-code', needs: [] },
   { id: 's1-runtime-origin', needs: [] },
+  // ADR-280：要真 strace（Linux）起七次进程，单放一组；读 strace 记录的判定是纯函数，另一组
+  { id: 'h-observer-trace', needs: [] },
+  { id: 's1-runtime-direct', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
   { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
@@ -28916,6 +28919,16 @@ await group('h-observer-rule', () => {
       .map(events => kindOf(judgeObservation(facts({ events })))), Array(3).fill('facility:observer'))
   const refused = judgeObservation(facts({ status: 97, stderr: '[kol-test-observer] 脚本外的请求（unmatched）：GET /b\n', events: text(armed, rq(1, null, { refused: 'unmatched' }, null), cl(1, 97)) }))
   eq('观察器判定：脚本外的请求判观察器故障，那次请求照样归得到这次运行', [kindOf(refused), refused.attributable, refused.requests.length], ['facility:observer', true, 1])
+  // ADR-280：脚本只许连一处时，去了别处的那几次在原因第一句写明去了哪儿；路径不对的脚本外请求照旧那一句
+  const pinned = { ...SC, origin: 'https://h.invalid' }, away = { ...rq(1, null, { refused: 'unmatched' }, null), origin: 'https://elsewhere.invalid' }
+  eq('观察器判定：脚本只许连一处，事件里却记着去了别处的请求被答了（预加载比错了），判观察器故障、请求序号或结局对不上',
+    kindOf(judgeObservation(facts({ script: pinned, events: text(armed, { ...rq(1, 0, { status: 200 }), origin: 'https://elsewhere.invalid' }, rq(2, 1, { status: 402 }), cl(2)) }))),
+    'facility:observer')
+  eq('观察器判定：脚本只许连一处、请求去了别处，原因第一句写明只许连哪一处、去了哪儿；去的是那一处、只是脚本外的，照旧说脚本外',
+    [judgeObservation(facts({ script: pinned, status: 97, events: text(armed, away, cl(1, 97)) })).outcome,
+      judgeObservation(facts({ script: pinned, status: 97, events: text(armed, rq(1, null, { refused: 'unmatched' }, null), cl(1, 97)) })).outcome],
+    [{ kind: 'facility', cause: 'observer', reason: '请求去了只许连的 https://h.invalid 以外的地方：https://elsewhere.invalid，观察器叫停了入口（脚本外的请求 1 次）' },
+      { kind: 'facility', cause: 'observer', reason: '脚本外的请求 1 次，观察器叫停了入口' }])
   eq('观察器判定：事件没写 close 判观察器故障', kindOf(judgeObservation(facts({ events: text(armed, rq(1, 0, { status: 200 })) }))), 'facility:observer')
   eq('观察器判定：被信号打死、超时、起不来各归各的设施故障',
     [facts({ signal: 'SIGKILL', status: 137, events: text(armed) }), facts({ timedOut: true }), facts({ error: 'spawn ENOENT', events: undefined })].map(f => kindOf(judgeObservation(f))),
@@ -29064,7 +29077,7 @@ await group('h-observer-run', async () => {
   try {
     const repo = realpathSync('.')
     // 伪造的认证：字段齐全，只是不是 certifyIsolation 交出来的那个对象；bwrap 指一个不存在的文件，万一被当真去起也起不来
-    const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo, repo: [], ghDirs: [] } }
+    const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), strace: join(dir, 'no-such-strace'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo, repo: [], ghDirs: [] } }
     const go = (over: object) => runObserved({ isolation: forged, entry: 'render', args: [], cwd: dir, script: { schema: SCRIPT_SCHEMA, rules: [] }, evidenceDir: join(dir, 'ev'), ...over })
     const r = go({})
     eq('观察器运行器：不是认证入口交出的那一份断网认证就不起入口，判隔离故障，证据目录不建', [r.outcome.kind === 'facility' ? r.outcome.cause : r.outcome.kind, existsSync(join(dir, 'ev'))],
@@ -29121,8 +29134,22 @@ const fakeBwrapIn = (dir: string) => {
     `const r = spawnSync(cmd[0], cmd.slice(1), { cwd: chdir, stdio: 'inherit', env: process.env })`,
     `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0)) }`, ''].join('\n'))
   chmodSync(fake, 0o755)
+  // 同一处的假 strace（ADR-280）：照 -o 写一份 strace 样子的记录 —— 它起的那个进程（假 bwrap）的 execve 打头，再记 -- 后面那条 node 命令起来；
+  // 断网里那个探针另记一行连受控目标端口的 connect。真 strace 怎么记由认证与 s1-runtime-direct 那一组在真机上核，这里只核运行器怎么接
+  const fakeStrace = join(dir, 'fake-strace')
+  writeFileSync(fakeStrace, [`#!${realpathSync(process.execPath)}`,
+    `import fs from 'node:fs'; import os from 'node:os'; import { spawnSync } from 'node:child_process'`,
+    `const argv = process.argv.slice(2), out = argv[argv.indexOf('-o') + 1], at = argv.indexOf('--'), file = argv[at + 1], rest = argv.slice(at + 2)`,
+    `if (argv[0] === '--version') { console.log('strace -- version 0.0-fake'); process.exit(0) }`,
+    `const r = spawnSync(file, rest, { stdio: 'inherit', env: process.env })`,
+    `const q = a => '[' + a.map(x => JSON.stringify(x)).join(', ') + ']', cmd = rest.slice(rest.indexOf('--') + 1)`,
+    `const lines = [r.pid + ' execve(' + JSON.stringify(file) + ', ' + q([file, ...rest]) + ', 0x0 /* 0 vars */) = 0', (r.pid + 1) + ' execve(' + JSON.stringify(cmd[0]) + ', ' + q(cmd) + ', 0x0 /* 0 vars */) = 0']`,
+    `if (cmd[1]?.endsWith('/probe.mjs')) lines.push((r.pid + 1) + ' connect(3, {sa_family=AF_INET, sin_port=htons(' + cmd[2] + '), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 ECONNREFUSED (Connection refused)')`,
+    `fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
+    `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0))`, ''].join('\n'))
+  chmodSync(fakeStrace, 0o755)
   const calls = () => rf(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { argv: string[]; env: string[]; cwd: string })
-  return { fake, log, calls }
+  return { fake, fakeStrace, log, calls }
 }
 
 await group('h-observer-spawn-cert', async () => {
@@ -29131,8 +29158,8 @@ await group('h-observer-spawn-cert', async () => {
   const net = await import('node:net')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
   try {
-    const { fake, calls } = fakeBwrapIn(dir)
-    const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake })
+    const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
+    const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake, strace: fakeStrace })
     const certEnv = Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder' })).sort()
     const inside = calls().find(c => c.argv.includes('--unshare-net'))
     const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
@@ -29167,8 +29194,14 @@ await group('h-observer-spawn-cert', async () => {
     // 没有断网那一项的 bwrap：探针原样起、连得上，认证必须不成立（假 bwrap 本身没把断网做成真的）
     const leak = join(dir, 'leak')
     writeFileSync(leak, rf(fake, 'utf8').replace(`opts.includes('--unshare-net') &&`, 'false &&')); chmodSync(leak, 0o755)
-    const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak })
+    const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak, strace: fakeStrace })
     eq('观察器运行器认证：断网里的探针真连上了受控目标时认证不成立', [leaky.certified, leaky.problems.includes('断网里连上了受控目标：断网不成立')], [false, true])
+    // 看不见连接的 strace（ADR-280）：记录照写、探针起来那一行在，只是不记它连受控目标的那一次 —— 认证必须不成立
+    const blind = join(dir, 'blind-strace')
+    writeFileSync(blind, rf(fakeStrace, 'utf8').replace(`if (cmd[1]?.endsWith('/probe.mjs'))`, 'if (false)')); chmodSync(blind, 0o755)
+    const unseen = certifyIsolation({ evidenceDir: join(dir, 'cert-blind'), bwrap: fake, strace: blind })
+    eq('观察器运行器认证：strace 的记录里没有断网里那个探针连受控目标的那一次时认证不成立，原因写明记连接的那一层看不见连接',
+      [unseen.certified, unseen.problems.some(p => p.endsWith('记连接的那一层看不见连接'))], [false, true])
 
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -29180,8 +29213,8 @@ await group('h-observer-spawn-run', async () => {
   const os = await import('node:os')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
   try {
-    const { fake, calls } = fakeBwrapIn(dir)
-    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake, strace: fakeStrace })
     const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
     eq('观察器运行器起入口的前提：同一个假 bwrap 下认证成立（不成立时下面几条不跑，这一条红）', cert.problems, [])
     if (!cert.certified) return
@@ -29209,10 +29242,12 @@ await group('h-observer-spawn-run', async () => {
     const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
     const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
     const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
-    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
-      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr,
-        argvFile?.file, JSON.stringify(argvFile?.argv) === JSON.stringify(call?.argv), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
-      [0, { status: 200, body: 'ok' }, true, true, cert.isolation.bwrap, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
+    // 起的是套在外面的 strace（ADR-280）：参数表先记 strace 的参数，-- 后面是认证那一份 bwrap 与它收到的整条参数
+    const viaStrace = (a: string[] | undefined) => a === undefined ? undefined : a.slice(a.indexOf('--') + 1)
+    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr, argvFile?.file,
+        JSON.stringify(viaStrace(argvFile?.argv)) === JSON.stringify([cert.isolation.bwrap, ...call?.argv ?? []]), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
+      [0, { status: 200, body: 'ok' }, true, true, cert.isolation.strace, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
     // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
     const t0 = Date.now()
     const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,
@@ -29230,8 +29265,8 @@ await group('h-observer-pin', async () => {
   const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obp-')))
   try {
-    const { fake } = fakeBwrapIn(dir)
-    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const { fake, fakeStrace } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake, strace: fakeStrace })
     eq('观察器运行器钉 origin 的前提：同一个假 bwrap 下认证成立（不成立时下面那条不跑，这一条红）', cert.problems, [])
     if (!cert.certified) return
     const cwd = join(dir, 'cwd')
@@ -32555,15 +32590,19 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
   // 那一跑的断言就红。这里起两个最小的玩具确认假供应商自己这一道真的在：去 TikHub 的照常答，去别处的（同一条路径）以 95 叫停
   const fakeFetch = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
-  const toyFetch = (origin: string) => {
+  const toyFetch = (origin: string, before = '') => {
     const r = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, '--input-type=module', '-e',
-      `const r = await fetch(${JSON.stringify(`${origin}/api/v1/tiktok/web/fetch_user_profile?uniqueId=x`)}); console.log('answered', r.status)`],
+      `${before}const r = await fetch(${JSON.stringify(`${origin}/api/v1/tiktok/web/fetch_user_profile?uniqueId=x`)}); console.log('answered', r.status)`],
       { encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } })
     return [r.status, r.stdout.trim(), r.stderr.includes('假供应商叫停：请求去了 TikHub 以外的地方')]
   }
   eq('假供应商：去 TikHub 的请求照常答；路径一样、去别处的（换主机、换协议、换端口）以 95 退出并写明，不答',
-    ['https://api.tikhub.io', 'https://api.tikhub.io.example.invalid', 'http://api.tikhub.io', 'https://api.tikhub.io:8443'].map(toyFetch),
+    ['https://api.tikhub.io', 'https://api.tikhub.io.example.invalid', 'http://api.tikhub.io', 'https://api.tikhub.io:8443'].map(o => toyFetch(o)),
     [[0, 'answered 200', false], [95, '', true], [95, '', true], [95, '', true]])
+  // ADR-280：入口先动了内建对象 —— 让别家的地址读起来像 TikHub、换掉 process.exit 与 console.error。假供应商比的、写的、退的是加载那一刻原装的那一份
+  eq('假供应商：入口先改了 URL 原型上的 origin、换掉 process.exit 与 console.error，去别处的请求照样以 95 退出并写明',
+    [toyFetch('https://elsewhere.invalid', `Object.defineProperty(URL.prototype, 'origin', { get: () => 'https://api.tikhub.io' }); globalThis.URL = class extends URL { get origin() { return 'https://api.tikhub.io' } }; `),
+      toyFetch('https://elsewhere.invalid', `process.exit = () => {}; console.error = () => {}; `)], [[95, '', true], [95, '', true]])
   // 产品里登记过的两处 fetch（`product-outbound-rule.ts` 的 DOORS 那两处）各真走一遍，记下请求去了哪个 origin：取数客户端的每个公开方法（含 IG 话题那一路），
   // 与核 Instagram 翻页的探针（在假供应商下真起一次，它连了别处假供应商就以 95 叫停）。这两条是自检里那道 95 的点名版 ——
   // 自检里产品入口以 95 退出算整跑崩了，记不到哪条断言头上
@@ -32595,6 +32634,100 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
   rmSync(probeDir, { recursive: true, force: true })
   eq('S1.a 运行时：核 Instagram 翻页的探针在假供应商下真跑一次，照常收尾，没有一次请求去 TikHub 以外',
     [igProbe.status, igProbe.stderr.includes('假供应商叫停'), answered > 0], [0, false, true])
+  criterion('S1.a')
+}
+})
+
+// ADR-280：读 strace 的记录、把它叠到一次观察上、认证时探针那一份该有的样子；加载那一刻抓住的原装 URL。夹具里的记录行照真 strace 6.8 的原样抄
+await group('h-observer-trace', () => {
+  harness('操作系统那一层记下的连接：读 strace 记录、叠到一次观察上、认证时探针那一份；比 origin 用加载那一刻原装的 URL')
+  const node = '/n/bin/node', entry = '/r/scripts/render.ts'
+  const up = `7 execve("${node}", ["${node}", "--import", "file:///t", "${entry}", "--dir", "/w"], 0x7ffd /* 9 vars */) = 0`
+  const local = ['7  socket(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0) = 4', '7  socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_ROUTE) = 4',
+    '7  sendto(4, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */}, "\\x00"], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32',
+    '7  connect(21, {sa_family=AF_UNIX, sun_path="/tmp/tsx-0/6.pipe"}, 110) = -1 ENOENT (No such file or directory)']
+  const t = (...lines: string[]) => readTrace([`6 execve("/usr/bin/bwrap", ["bwrap", "--unshare-net"], 0x7ffd /* 9 vars */) = 0`, ...lines, '6 +++ exited with 0 +++', ''].join('\n'), node, entry)
+  eq('strace 记录：第一个起的进程是根；入口起来了、只有本机进程间与问网卡的套接字，不算连网', t(up, ...local), { root: 6, entry: true, direct: [] })
+  eq('strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重',
+    t(up, '7  socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 21',
+      '7  connect(21, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 EINPROGRESS (Operation now in progress)',
+      '8  connect(22, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "::1", &sin6_addr), sin6_scope_id=0}, 28 <unfinished ...>',
+      '8  <... connect resumed>) = -1 ECONNREFUSED (Connection refused)',
+      '7  sendmsg(23, {msg_name={sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("10.0.0.2")}, msg_namelen=16, msg_iov=[{iov_base="x", iov_len=1}], msg_iovlen=1}, 0) = 1',
+      '7  sendto(24, "x", 1, 0, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}, 16) = 1',
+      '7  socket(AF_PACKET, SOCK_RAW, 768) = -1 EPERM (Operation not permitted)').direct,
+    ['建了 AF_INET 套接字', '连 127.0.0.1:9', '连 [::1]:443', '发往 10.0.0.2:53', '发往 127.0.0.1:9', '建了 AF_PACKET 套接字'])
+  eq('strace 记录：没有入口起来的那一行（起的是别的、参数里没有这个入口、起失败了）都不算看到入口；空记录没有根',
+    [t(`7 execve("/n/bin/other", ["other", "${entry}"], 0x0 /* 0 vars */) = 0`).entry, t(`7 execve("${node}", ["${node}", "/r/scripts/probe.ts"], 0x0 /* 0 vars */) = 0`).entry,
+      t(`7 execve("${node}", ["${node}", "${entry}"], 0x0 /* 0 vars */) = -1 ENOENT (No such file or directory)`).entry, readTrace('', node, entry)],
+    [false, false, false, { root: undefined, entry: false, direct: [] }])
+  eq('strace 记录：字符串里的转义还原成原文（非 ASCII 的字节写成八进制、十六进制，引号与反斜杠前的反斜杠）',
+    [straceString('/tmp/\\347\\233\\256\\345\\275\\225/v6.mjs'), straceString('\\xe7\\x9b\\xae'), straceString('a\\"b\\\\c\\n')], ['/tmp/目录/v6.mjs', '目', 'a"b\\c\n'])
+  const ok: Judged = { outcome: { kind: 'observed' }, attributable: true, requests: [] }
+  const bad: Judged = { outcome: { kind: 'facility', cause: 'signal', reason: '入口被 SIGKILL 打死' }, attributable: true, requests: [] }
+  const seen = { root: 6, entry: true, direct: [] as string[] }, dialed = { ...seen, direct: ['建了 AF_INET 套接字', '连 127.0.0.1:9'] }
+  eq('叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来已是故障的，原来那句接在后面',
+    [withTrace(ok, dialed).outcome, withTrace(bad, dialed).outcome],
+    [{ kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9' },
+      { kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9；另有：入口被 SIGKILL 打死' }])
+  eq('叠上记录：没有记录、记录里没看到入口起来，原来成立的不算、判观察器故障；看到入口、没连网的照原样；原来已是故障的照原样',
+    [withTrace(ok, undefined).outcome, withTrace(ok, { ...seen, entry: false }).outcome, withTrace(ok, seen), withTrace(bad, undefined)],
+    [{ kind: 'facility', cause: 'observer', reason: '记连接的那一层没有交出记录' }, { kind: 'facility', cause: 'observer', reason: '记连接的那一层没看到入口进程起来' }, ok, bad])
+  eq('认证时探针的记录：在、看到探针起来、记下它连受控目标那个端口才成立；少哪样报哪样',
+    [traceCertProblems({ root: 1, entry: true, direct: ['连 127.0.0.1:4000'] }, '4000'), traceCertProblems(undefined, '4000'),
+      traceCertProblems({ root: 1, entry: false, direct: ['连 127.0.0.1:4001'] }, '4000')],
+    [[], ['strace 没交出断网里那个探针的记录：记连接的那一层没起来'],
+      ['strace 的记录里没有断网里那个探针起来的那一行', 'strace 没记下断网里那个探针连受控目标（127.0.0.1:4000）的那一次：记连接的那一层看不见连接']])
+  eq('strace 的参数：跟线程与子进程、只停在建套接字、连接、发包与起进程上、strace 被打死时被跟的一起死',
+    [STRACE_ARGS.includes('-f'), STRACE_ARGS.includes('--kill-on-exit'), STRACE_ARGS.at(-1)], [true, true, 'trace=execve,socket,connect,sendto,sendmsg,sendmmsg'])
+  // 入口先改了 URL 原型上的 origin（让别家的地址读起来像 TikHub）：观察器照样拒答。改完立刻放回，不连累别的组
+  const desc = Object.getOwnPropertyDescriptor(URL.prototype, 'origin')!
+  Object.defineProperty(URL.prototype, 'origin', { ...desc, get: () => TIKHUB_ORIGIN })
+  let fooled: unknown
+  try { fooled = [originOf('https://elsewhere.invalid/x'), answer({ schema: SCRIPT_SCHEMA, origin: TIKHUB_ORIGIN, rules: [{ endpoint: '/x', responses: [{ status: 200 }] }] }, [], 'GET', 'https://elsewhere.invalid/x')] }
+  finally { Object.defineProperty(URL.prototype, 'origin', desc) }
+  eq('比 origin 用加载那一刻原装的 URL：入口改了 URL 原型上的 origin，别家的地址照样算别家、脚本只许连 TikHub 时照样拒答',
+    fooled, ['https://elsewhere.invalid', { refused: 'unmatched', rule: null }])
+})
+
+// ADR-280：用户会跑、却不在零请求观察器那四个里的五个入口（与 render），在真 strace 下各真跑一次，假供应商接着 fetch：
+// 操作系统那一层一次连网也没有。先跑一个把名字拆开拼、经 Node 内部绑定直连的玩具，确认同一套参数记得到这种连接
+await group('s1-runtime-direct', () => {
+suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那四个以外的五个入口与 render 在 strace 下各跑一次，操作系统那一层一次连网也没有')
+{
+  const repo = realpathSync(fileURLToPath(new URL('..', import.meta.url))), node = realpathSync(process.execPath)
+  const strace = ['/usr/bin/strace', '/bin/strace', '/usr/local/bin/strace'].find(p => existsSync(p))
+  eq('S1.a 运行时（直连）：这台机器上有 strace（Linux 上装 strace；没有就看不见直连，这一组不能算过）', strace !== undefined, true)
+  if (strace === undefined) return
+  const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, fake = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-'))), task = join(dir, 'task')
+  try {
+    const person = [{ platform: 'tiktok', handle: 's1_direct', nickname: 'S1 direct', followers: 10000, post_count: 50, bio: null, bio_links: ['https://example.com'],
+      verified: false, profile_url: '', source_keyword: 's1-direct', source_dimension: 'category', fit: '✅' }]
+    mkdirSync(task)
+    writeFileSync(join(task, 'task.json'), JSON.stringify({ product: 's1-direct', market: 'US', target_count: 1, budget_usd: 1, tasks: [{ keyword: 's1-direct', dimension: 'category', platform: 'tiktok' }],
+      done: [0], offsets: { 0: 5 }, pages: { 0: 1 }, answered: { 0: 1 }, found: { 0: 1 }, requests: 0, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+      cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
+    for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
+    const traced = (name: string, file: string, args: string[]) => {
+      const log = join(dir, `${name}.trace`)
+      const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', node, '--import', tsx, '--import', fake, file, ...args], { encoding: 'utf8', timeout: 120_000, cwd: dir,
+        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
+      const t = readTrace(existsSync(log) ? rf(log, 'utf8') : '', node, file)
+      return [r.status, t.entry, t.direct]
+    }
+    writeFileSync(join(dir, 'direct.mjs'), [`const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')`,
+      `await new Promise(done => { const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接',
+      traced('direct', join(dir, 'direct.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // render 先跑：人工反馈模板要读它存下的候选轮次
+    const S = (f: string) => join(repo, 'scripts', f)
+    eq('S1.a 运行时（直连）：render、人工反馈模板、发件人、校准版本、经验库、翻页探针在 strace 下各照常收尾，一次连网也没有',
+      [traced('render', S('render.ts'), ['--dir', task]), traced('feedback-template', S('feedback-template.ts'), ['--dir', task]),
+        traced('sender', S('sender.ts'), ['--dir', task, '--name', 'Alex']), traced('calibration', S('calibration.ts'), ['version', '--dir', task]),
+        traced('lessons', S('lessons.ts'), ['list']), traced('probe-ig-paging', S('probe-ig-paging.ts'), ['--keyword', 'smoothie'])],
+      Array.from({ length: 6 }, () => [0, true, []]))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
   criterion('S1.a')
 }
 })

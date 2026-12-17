@@ -30,13 +30,15 @@ import { networkInterfaces } from 'node:os'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import {
-  API_KEY_PLACEHOLDER, OBSERVER_EXIT, OBSERVER_MARK, answer, scriptProblems, type ResponseScript, type ScriptResponse,
+  API_KEY_PLACEHOLDER, OBSERVER_EXIT, OBSERVER_MARK, answer, originOf, scriptProblems, type ResponseScript, type ScriptResponse,
 } from './observer-rule.js'
 import { BEAT_SOURCE } from '../lib/lock-beat-source.js'
 
 // 加载这一刻的写函数：入口后来换掉 fs 的，事件照样写得进
 const { openSync, writeSync, readFileSync, realpathSync } = fs
 const { getEnvironmentData, isMainThread, setEnvironmentData, threadId } = workerThreads
+// 加载这一刻 Request 取地址的读取器（ADR-280）：入口后来改了它，交给 fetch 的那个 Request 去哪儿照样读得准
+const requestUrl = Object.getOwnPropertyDescriptor(Request.prototype, 'url')!.get!, apply = Reflect.apply
 const raw = process.env.KOL_TEST_OBSERVER
 delete process.env.KOL_TEST_OBSERVER
 /** 主线程交给后起线程的那一份（运行 id、事件文件的描述符）用的键 */
@@ -134,17 +136,20 @@ if (!isMainThread) {
     return res
   }
   const observed = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    let url: URL, method: string
+    let url: URL, href: string, origin: string, method: string
     try {
-      url = new URL(input instanceof Request ? input.url : String(input))
+      // 地址只取一次，origin 用加载这一刻原装的 URL 算（ADR-280）：入口改了 URL 的原型也骗不过去
+      href = input instanceof Request ? apply(requestUrl, input, []) as string : String(input)
+      url = new URL(href); origin = originOf(href)
       method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     } catch { put({ kind: 'fault', reason: '请求的地址或方法读不出' }); return stop('请求的地址或方法读不出') }
     const seq = ++requests
-    const got = answer(script, used, method, url.href)
-    const event = { kind: 'request', seq, method, origin: url.origin, endpoint: url.pathname, query_keys: [...new Set(url.searchParams.keys())].sort() }
+    const got = answer(script, used, method, href)
+    const event = { kind: 'request', seq, method, origin, endpoint: url.pathname, query_keys: [...new Set(url.searchParams.keys())].sort() }
     if ('refused' in got) {
       put({ ...event, rule: got.rule, index: null, outcome: { refused: got.refused } })
-      return stop(`脚本外的请求（${got.refused}）：${method} ${url.pathname}`)
+      return stop(script.origin !== undefined && origin !== script.origin
+        ? `请求去了只许连的 ${script.origin} 以外的地方：${method} ${origin}${url.pathname}` : `脚本外的请求（${got.refused}）：${method} ${url.pathname}`)
     }
     used[got.rule] = got.index + 1
     const r = got.response

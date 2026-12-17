@@ -29,6 +29,11 @@ export interface ScriptRule { method?: string; endpoint: string; query?: Record<
  * 没写的不限（观察器自己的对照夹具用）。产品入口的脚本由运行器钉上这一个，调用方自己写了就当夹具失格不起（`observer-run.ts`）
  */
 export const TIKHUB_ORIGIN = 'https://api.tikhub.io'
+// 加载这一刻的 URL 与它取 origin 的读取器（ADR-280）：预加载在入口代码之前加载本文件，入口后来换掉全局的 URL 或改它原型上的 origin，
+// 这里比的仍是原装的那一份 —— 同 Node 自己内部用的 primordials 做法
+const PristineURL = URL, apply = Reflect.apply, originGetter = Object.getOwnPropertyDescriptor(URL.prototype, 'origin')!.get!
+/** 一个地址的 origin，用加载这一刻原装的 URL 算；解不出就抛，同 `new URL` */
+export const originOf = (href: string): string => apply(originGetter, new PristineURL(href), []) as string
 export interface ResponseScript { schema: typeof SCRIPT_SCHEMA; origin?: string; rules: ScriptRule[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -95,7 +100,7 @@ export type Answer = { rule: number; index: number; response: ScriptResponse } |
 export function answer(script: ResponseScript, used: readonly number[], method: string, url: string): Answer {
   const u = new URL(url)
   // 脚本写了 origin，别的 origin 的请求路径对得上也不答（ADR-279）：和没有规则命中一样，观察器叫停
-  if (script.origin !== undefined && u.origin !== script.origin) return { refused: 'unmatched', rule: null }
+  if (script.origin !== undefined && originOf(url) !== script.origin) return { refused: 'unmatched', rule: null }
   const hits = script.rules.flatMap((r, i) => methodOf(r) === method.toUpperCase() && r.endpoint === u.pathname
     && Object.entries(r.query ?? {}).every(([k, v]) => u.searchParams.get(k) === v) ? [i] : [])
   if (hits.length === 0) return { refused: 'unmatched', rule: null }
@@ -179,6 +184,8 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 
 /** 请求事件记的结局与脚本在那一条、那一个位置上写的对不对得上 */
 function scripted(script: ResponseScript, e: RequestEvent): boolean {
+  // 事件里记的去向也对一遍脚本（ADR-280，还 ADR-279「判的一侧不再核一遍事件里的 origin」）：去了只许连的那一处以外，只能是拒答
+  if (script.origin !== undefined && e.origin !== script.origin && !('refused' in e.outcome && e.outcome.refused === 'unmatched')) return false
   if ('refused' in e.outcome) return e.index === null && (e.outcome.refused === 'exhausted' ? e.rule !== null : e.rule === null)
   const r = e.rule === null || e.index === null ? undefined : script.rules[e.rule]?.responses[e.index]
   if (r === undefined) return false
@@ -219,6 +226,9 @@ export function judgeRun(f: RunFacts): Judged {
   const faults = events.filter((e): e is FaultEvent => e.kind === 'fault')
   if (faults.length) return fault('observer', faults.map(e => e.reason).join('；'), seen)
   const refused = requests.filter(e => 'refused' in e.outcome)
+  // 去了脚本只许连的那一家以外：原因第一句写明去了哪儿（ADR-280），读的人看得出是连错了地方，不只是「脚本外」
+  const elsewhere = [...new Set(refused.filter(e => f.script.origin !== undefined && e.origin !== f.script.origin).map(e => e.origin))]
+  if (elsewhere.length) return fault('observer', `请求去了只许连的 ${f.script.origin} 以外的地方：${elsewhere.join('、')}，观察器叫停了入口（脚本外的请求 ${refused.length} 次）`, seen)
   if (refused.length) return fault('observer', `脚本外的请求 ${refused.length} 次，观察器叫停了入口`, seen)
   if (f.signal !== null) return fault('signal', `入口被 ${f.signal} 打死`, seen)
   const closes = events.filter((e): e is CloseEvent => e.kind === 'close')
@@ -453,6 +463,97 @@ export function rwProblems(l: Layout, rw: readonly string[]): string[] {
       : inside.some(g => within(d, g)) ? [`可写目录 ${d} 落在只读照搬或盖住的 ${inside.find(g => within(d, g))} 里`] : [])
 }
 
-/** 布局的身份：认证时算一次，每次运行用的就是那一份。看布局与 bwrap 本身，不看每次运行自己的可写目录 */
-export const layoutId = (l: Layout, bwrap: { path: string; sha256: string; version: string }): string =>
-  createHash('sha256').update(JSON.stringify([bwrap, l, MASKED_FILES])).digest('hex')
+/** 布局的身份：认证时算一次，每次运行用的就是那一份。看布局、bwrap 与记连接的 strace 本身，不看每次运行自己的可写目录 */
+export const layoutId = (l: Layout, bwrap: { path: string; sha256: string; version: string }, strace?: { path: string; sha256: string; version: string }): string =>
+  createHash('sha256').update(JSON.stringify([bwrap, l, MASKED_FILES, ...(strace === undefined ? [] : [strace])])).digest('hex')
+
+// ── 操作系统那一层记下的连接（ADR-280）────────────────────────────────
+
+/**
+ * 起入口时套在 bwrap 外面的 strace 的参数（输出文件 `-o` 由运行器接在后面）。strace 是 Linux 上看进程系统调用的标准工具：
+ * 内核在每一次建套接字、连接、发包时停下来交给它记，入口怎么拿到连网的办法（fetch、`net`、Node 内部绑定、拆开拼的名字）都一样记得到。
+ * `-f` 连入口起的线程与子进程一起跟；`--seccomp-bpf` 只在下面这几个调用上停，不拖慢别的；`--kill-on-exit` 让 strace 被打死时
+ * 被跟的进程一起死，入口杀掉它也只会把这一跑变成信号故障；`-s` 放长字符串，入口路径不被截断。
+ */
+export const STRACE_ARGS = ['-f', '-q', '--seccomp-bpf', '--kill-on-exit', '-s', '4096', '-e', 'signal=none',
+  '-e', 'trace=execve,socket,connect,sendto,sendmsg,sendmmsg'] as const
+/** 不算连网的两种套接字：本机进程之间的（AF_UNIX）与问内核网卡的（AF_NETLINK）。bwrap 建沙箱、观察器查网卡用的就是这两种 */
+export const LOCAL_FAMILIES: readonly string[] = ['AF_UNIX', 'AF_NETLINK']
+const QUOTED = /"((?:[^"\\]|\\.)*)"/g
+/** strace 打的字符串字面量还原成原文：它把不可打印的与非 ASCII 的字节写成 `\NNN`、`\xNN`，引号与反斜杠前面加反斜杠 */
+export function straceString(s: string): string {
+  const bytes: number[] = []
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c !== '\\') { bytes.push(...Buffer.from(c, 'utf8')); continue }
+    const n = s[++i]
+    const oct = /^[0-7]{1,3}/.exec(s.slice(i)), hex = n === 'x' ? /^[0-9a-fA-F]{2}/.exec(s.slice(i + 1)) : null
+    if (oct) { bytes.push(parseInt(oct[0], 8)); i += oct[0].length - 1 }
+    else if (hex) { bytes.push(parseInt(hex[0], 16)); i += 2 }
+    else bytes.push(({ n: 10, t: 9, r: 13, v: 11, f: 12 } as Record<string, number>)[n] ?? n.charCodeAt(0))
+  }
+  return Buffer.from(bytes).toString('utf8')
+}
+/** strace 记录里一个地址结构写成人读得懂的那一串：IPv4、IPv6 带端口，别的写族名 */
+const where = (addr: string): string => {
+  const v4 = /sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]+)"\)/.exec(addr)
+  const v6 = /sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]+)"/.exec(addr)
+  return v4 ? `${v4[2]}:${v4[1]}` : v6 ? `[${v6[2]}]:${v6[1]}` : addr.split(',')[0].replace('sa_family=', '')
+}
+export interface Traced {
+  /** 第一个起的进程（套在 strace 里的那一个，即 bwrap）的进程号；记录里没有就是 `undefined` */
+  root: number | undefined
+  /** 记录里有没有成功起过这一份 node、参数里带着这个入口：没有就说明这一跑没被跟上，什么连接也不能算没有 */
+  entry: boolean
+  /** 连网的那几次：建了 AF_UNIX、AF_NETLINK 以外的套接字，或往这两种以外的地址连、发。写成「连 127.0.0.1:9」这样的一句，去重 */
+  direct: string[]
+}
+/**
+ * 读 strace 的记录（参数照 `STRACE_ARGS`）。每行开头是进程号，后面是一次系统调用：被打断的那半行（`<unfinished ...>`）参数已经全了，
+ * 接上的那半行（`<... resumed>`）不带参数、不看。判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`，不按主机名猜
+ */
+export function readTrace(log: string, node: string, target: string): Traced {
+  let root: number | undefined, entry = false
+  const direct = new Set<string>()
+  for (const line of log.split('\n')) {
+    const m = /^(\d+) +(execve|socket|connect|sendto|sendmsg|sendmmsg)\((.*)$/.exec(line)
+    if (!m) continue
+    const [, pid, call, rest] = m
+    if (call === 'execve') {
+      root ??= Number(pid)
+      const strings = [...rest.matchAll(QUOTED)].map(q => straceString(q[1]))
+      if (/\) = 0$/.test(rest) && strings[0] === node && strings.slice(2).includes(target)) entry = true
+    } else if (call === 'socket') {
+      const family = rest.split(',')[0].trim()
+      if (!LOCAL_FAMILIES.includes(family)) direct.add(`建了 ${family} 套接字`)
+    } else for (const a of rest.matchAll(/\{sa_family=([^,}]+)([^}]*)\}/g))
+      if (!LOCAL_FAMILIES.includes(a[1])) direct.add(`${call === 'connect' ? '连' : '发往'} ${where(a[0].slice(1))}`)
+  }
+  return { root, entry, direct: [...direct] }
+}
+
+/**
+ * 认证时断网里那个探针的 strace 记录该有的样子（ADR-280）：记录在、看得到探针起来、记下了它连受控目标那个端口的那一次。
+ * 少一样就是记连接的那一层在这套布局里看不见连接，认证不了。交回问题，空表就是成立
+ */
+export function traceCertProblems(t: Traced | undefined, port: string): string[] {
+  if (t === undefined) return ['strace 没交出断网里那个探针的记录：记连接的那一层没起来']
+  const out: string[] = []
+  if (!t.entry) out.push('strace 的记录里没有断网里那个探针起来的那一行')
+  if (!t.direct.includes(`连 127.0.0.1:${port}`)) out.push(`strace 没记下断网里那个探针连受控目标（127.0.0.1:${port}）的那一次：记连接的那一层看不见连接`)
+  return out
+}
+
+/**
+ * 把 strace 记下的那一份叠到一次观察上（ADR-280）。`t` 是 `undefined` 时这一跑没有记录（strace 没起来或没写出）。
+ * 入口真连了网：不管事件里怎么说，都判观察器故障，原因第一句写明连到了哪儿 —— 读的人一眼看得出是连了不该连的地方，
+ * 不是脚本或设施的毛病；原来已是故障的，原来那句接在后面。没有记录或记录里没有入口起来的那一行：原来判成立的也不算，
+ * 判观察器故障（这一跑连没连网说不清）；原来已是故障的照旧
+ */
+export function withTrace(j: Judged, t: Traced | undefined): Judged {
+  const before = j.outcome.kind === 'observed' ? '' : `；另有：${j.outcome.reason}`
+  if (t !== undefined && t.direct.length)
+    return { ...j, outcome: { kind: 'facility', cause: 'observer', reason: `入口绕过观察器连了网络（操作系统那一层记下的）：${t.direct.join('，')}${before}` } }
+  if (j.outcome.kind !== 'observed' || (t !== undefined && t.entry)) return j
+  return { ...j, outcome: { kind: 'facility', cause: 'observer', reason: t === undefined ? '记连接的那一层没有交出记录' : '记连接的那一层没看到入口进程起来' } }
+}

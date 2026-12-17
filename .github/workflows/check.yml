@@ -81,6 +81,13 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends bubblewrap
           command -v bwrap
           bwrap --version
+      # 装 strace：观察器起入口时套在 bwrap 外面，记入口真连了哪儿（ADR-280）；需求测试 s1-runtime-direct 那一组也要它。
+      # apt 的源上一步刚更新过；后两行打出装在哪、什么版本，读 CI 日志用。装不上这一跑就红在这一步
+      - name: 装 strace（记入口真连了哪儿要它）
+        run: |
+          sudo apt-get install -y -q --no-install-recommends strace
+          command -v strace
+          strace -V
       # 关掉非特权用户命名空间限制：装上 bwrap 之后，run 41937484646 里 G4-01 报
       # `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted` —— bwrap 找到了，在断网里给回环配地址被拒。
       # 推断是镜像打开了 kernel.apparmor_restrict_unprivileged_userns，非特权建的用户命名空间里没有配网卡的权限；
@@ -169,6 +176,13 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends bubblewrap
           command -v bwrap
           bwrap --version
+      # 装 strace：观察器起入口时套在 bwrap 外面，记入口真连了哪儿（ADR-280）；需求测试 s1-runtime-direct 那一组也要它。
+      # apt 的源上一步刚更新过；后两行打出装在哪、什么版本，读 CI 日志用。装不上这一跑就红在这一步
+      - name: 装 strace（记入口真连了哪儿要它）
+        run: |
+          sudo apt-get install -y -q --no-install-recommends strace
+          command -v strace
+          strace -V
       - name: 关掉用户命名空间限制（bwrap 断网要它）
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns
@@ -230,6 +244,13 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends bubblewrap
           command -v bwrap
           bwrap --version
+      # 装 strace：观察器起入口时套在 bwrap 外面，记入口真连了哪儿（ADR-280）；需求测试 s1-runtime-direct 那一组也要它。
+      # apt 的源上一步刚更新过；后两行打出装在哪、什么版本，读 CI 日志用。装不上这一跑就红在这一步
+      - name: 装 strace（记入口真连了哪儿要它）
+        run: |
+          sudo apt-get install -y -q --no-install-recommends strace
+          command -v strace
+          strace -V
       - name: 关掉用户命名空间限制（bwrap 断网要它）
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns
