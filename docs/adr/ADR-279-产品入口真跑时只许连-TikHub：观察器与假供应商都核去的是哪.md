@@ -5,10 +5,10 @@
 - 触发它的事实：ADR-278 那条 PR（#609）合入后，需求所有者 2026-12-17 10:59（UTC）在决策卡「现在就另开一条，做『真跑一遍只连取数接口』的检查吗？」上选「现在开」
 - 冲击的需求：S1（S1.a 多了运行时那一半的认领与负片；字面不变）
 - 决定人与时间：需求所有者，2026-12-17 10:59（UTC）
-- 结论：**采纳**。产品入口真跑时，请求只许去 `https://api.tikhub.io` 这一个 origin（协议、主机、端口三样都对上）。两处运行时的观察都核这一件：零请求观察器（ADR-70）给产品入口的响应脚本钉上这一个 origin，别家的请求路径对得上也不答、叫停入口；脚本自检的假供应商（`fake-fetch.ts`）见到去别家的请求，当场以 95 退出并写明去了哪儿。需求测试组 `s1-no-mail-sending-code` 加四条点名断言，配负片 M-S1-bf 到 M-S1-bi；观察器与假供应商自己这一道配负片 M-H279-a 到 M-H279-g（挂 `harness`）。它补上的只是「请求经 `fetch` 发出去」的那一种：把名字拆开拼、经 Node 内部绑定直接连网的，这三处都看不见（第二节），另挂一张扩范围的欠条（第五节）
+- 结论：**采纳**。产品入口真跑时，请求只许去 `https://api.tikhub.io` 这一个 origin（协议、主机、端口三样都对上）。两处运行时的观察都核这一件：零请求观察器（ADR-70）给产品入口的响应脚本钉上这一个 origin，别家的请求路径对得上也不答、叫停入口；脚本自检的假供应商（`fake-fetch.ts`）见到去别家的请求，当场以 95 退出并写明去了哪儿。需求测试新组 `s1-runtime-origin` 加四条点名断言，配负片 M-S1-bf 到 M-S1-bi；观察器与假供应商自己这一道配负片 M-H279-a 到 M-H279-g（挂 `harness`）。它补上的只是「请求经 `fetch` 发出去」的那一种：把名字拆开拼、经 Node 内部绑定直接连网的，这三处都看不见（第二节），另挂一张扩范围的欠条（第五节）
 - 同类：ADR-278（语法树那一半，本条补它第三节说看不出的两样里经 `fetch` 的那部分）；ADR-70（零请求观察器，本条只让它多核 origin，叫停的路不变；它对作者公开的协议里「命中不比 origin」那半句由本条改成：产品入口比，没写 origin 的脚本（对照夹具、冻结套件的对照用例 G4-04）照旧不比）
 - 理由：ADR-278 只读源码，对「照常写的」确切，对两样看不见：把名字拆开拼再取东西，和登记过的那一处 `fetch` 换了去向。真跑一遍看请求去了哪儿，不管代码怎么写，看到的都是真发出去的那一次。业界同样的做法是测试里的网络白名单（例如 nock 的 `disableNetConnect` 加 `enableNetConnect(host)`、Playwright 的路由拦截只放行一个主机）；这里不加新依赖，用仓库里已经有的两处拦截
-- 连带改动：`scripts/check/observer-rule.ts`（脚本可写 `origin`；`answer` 先核 origin；常量 `TIKHUB_ORIGIN`）；`scripts/check/observer-run.ts`（产品入口的脚本由运行器钉 origin，调用方自己写了判夹具失格；故障对照的脚本写明它自己那个 origin）；`scripts/check/observer-cert.ts`（认证用的阳性对照写明 origin）；`scripts/check/fake-fetch.ts`（去别家以 95 退出）；`scripts/check/selfcheck.ts`（calibration 那一组的对照脚本改连 TikHub 那个主机）；`scripts/check/product-outbound-rule.ts`（文件头一句注释）；`scripts/test.ts`（`h-observer-rule`、`h-observer-run`、`h-observer-spawn-run`、`s1-no-mail-sending-code` 各加断言）；`scripts/check/mutations.json` 新加十一条；`docs/requirements.json` S1 的 `adr` 加本条；ADR-278 末尾已还行；ADR-222 一张欠条下的续挂行；白话目录加一行、改 ADR-278 那一行；`docs/SYNC.md` 那一行补本条；`scripts/check/launches.json` 重写；观察器重新认证（第六节）
+- 连带改动：`scripts/check/observer-rule.ts`（脚本可写 `origin`；`answer` 先核 origin；常量 `TIKHUB_ORIGIN`）；`scripts/check/observer-run.ts`（产品入口的脚本由运行器钉 origin，调用方自己写了判夹具失格；故障对照的脚本写明它自己那个 origin）；`scripts/check/observer-cert.ts`（认证用的阳性对照写明 origin）；`scripts/check/fake-fetch.ts`（去别家以 95 退出）；`scripts/check/selfcheck.ts`（calibration 那一组的对照脚本改连 TikHub 那个主机）；`scripts/check/product-outbound-rule.ts`（文件头一句注释）；`scripts/test.ts`（`h-observer-rule`、`h-observer-run` 各加断言；新组 `h-observer-pin`、`s1-runtime-origin`：要起子进程的几条单放一组，不抬高别的组每条负片的启动数）；`scripts/check/mutations.json` 新加十一条；`docs/requirements.json` S1 的 `adr` 加本条；ADR-278 末尾已还行；ADR-222 一张欠条下的续挂行；白话目录加一行、改 ADR-278 那一行；`docs/SYNC.md` 那一行补本条；`scripts/check/launches.json` 重写；观察器重新认证（第六节）
 
 ## 要用到的事实，各找谁要
 
@@ -24,7 +24,7 @@
 
 **假供应商。** 脚本自检里每个产品入口都在它下面真跑。请求去了 TikHub 以外，当场以 95 退出，stderr 写一行「假供应商叫停：请求去了 TikHub 以外的地方（…）」。不回一个失败响应：那样产品可能当成网络错误吞掉、照样跑完。
 
-**需求测试里的点名版。** 自检里产品入口以 95 退出，变异测试把那一跑记成「整跑崩了」，不算哪条断言抓到的（ADR-70 的四态表）。所以 `s1-no-mail-sending-code` 另加点名的四条：取数客户端七路公开调用（两个平台的搜索、IG 话题、资料、近期作品）每一路都发了请求、去的都是 TikHub；取数客户端的方法照现状列全（七路是手写的，多一个方法这一条先红，逼着把它加进七路或写明它不发请求）；核 Instagram 翻页的探针在假供应商下真跑一次、照常收尾；假供应商自己对去别家（换主机、换协议、换端口）的请求以 95 叫停、对 TikHub 照常答。产品里登记过的 `fetch` 只有这两处（ADR-278 的 `DOORS`），所以负片钉的是这两处的地址常量与取数客户端发请求那一行的去向。
+**需求测试里的点名版。** 自检里产品入口以 95 退出，变异测试把那一跑记成「整跑崩了」，不算哪条断言抓到的（ADR-70 的四态表）。所以需求测试新组 `s1-runtime-origin` 另加点名的四条：取数客户端七路公开调用（两个平台的搜索、IG 话题、资料、近期作品）每一路都发了请求、去的都是 TikHub；取数客户端的方法照现状列全（七路是手写的，多一个方法这一条先红，逼着把它加进七路或写明它不发请求）；核 Instagram 翻页的探针在假供应商下真跑一次、照常收尾；假供应商自己对去别家（换主机、换协议、换端口）的请求以 95 叫停、对 TikHub 照常答。产品里登记过的 `fetch` 只有这两处（ADR-278 的 `DOORS`），所以负片钉的是这两处的地址常量与取数客户端发请求那一行的去向。
 
 ## 二、补上了什么，还看不见什么
 
