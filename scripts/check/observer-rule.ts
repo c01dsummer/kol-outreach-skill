@@ -24,7 +24,12 @@ export type ScriptResponse =
   | { status: number; headers?: Record<string, string>; body?: string; body_base64?: string; body_read?: 'fail' }
   | { connect: 'fail' }
 export interface ScriptRule { method?: string; endpoint: string; query?: Record<string, string>; responses: ScriptResponse[] }
-export interface ResponseScript { schema: typeof SCRIPT_SCHEMA; rules: ScriptRule[] }
+/**
+ * 产品入口真跑时只许连的那一个 origin（ADR-279，S1.a 运行时那一半）。脚本写了 `origin`，别的 origin 的请求一律当脚本外的请求叫停；
+ * 没写的不限（观察器自己的对照夹具用）。产品入口的脚本由运行器钉上这一个，调用方自己写了就当夹具失格不起（`observer-run.ts`）
+ */
+export const TIKHUB_ORIGIN = 'https://api.tikhub.io'
+export interface ResponseScript { schema: typeof SCRIPT_SCHEMA; origin?: string; rules: ScriptRule[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const strMap = (v: unknown): boolean => isObj(v) && Object.values(v).every(x => typeof x === 'string')
@@ -60,7 +65,9 @@ function overlap(a: Record<string, unknown>, b: Record<string, unknown>): boolea
 /** 一份响应脚本哪里不合格，空数组才能用。歧义（两条规则能命中同一个请求）在这里就拦下，运行时不会有 */
 export function scriptProblems(value: unknown): string[] {
   if (!isObj(value)) return ['脚本不是对象']
-  const out = extra(value, ['schema', 'rules'], '脚本')
+  const out = extra(value, ['schema', 'origin', 'rules'], '脚本')
+  if (value.origin !== undefined && (typeof value.origin !== 'string' || !URL.canParse(value.origin) || new URL(value.origin).origin !== value.origin))
+    out.push('origin 要写成一个 origin（协议加主机，不带路径）')
   if (value.schema !== SCRIPT_SCHEMA) out.push(`schema 不是 ${SCRIPT_SCHEMA}`)
   if (!Array.isArray(value.rules)) return [...out, 'rules 不是数组']
   const rules = value.rules as unknown[]
@@ -87,6 +94,8 @@ export type Answer = { rule: number; index: number; response: ScriptResponse } |
 /** 一个请求由脚本里哪一条、第几个响应来答。`used` 是每条规则已答过几次，由调用方保管、答了才加一 */
 export function answer(script: ResponseScript, used: readonly number[], method: string, url: string): Answer {
   const u = new URL(url)
+  // 脚本写了 origin，别的 origin 的请求路径对得上也不答（ADR-279）：和没有规则命中一样，观察器叫停
+  if (script.origin !== undefined && u.origin !== script.origin) return { refused: 'unmatched', rule: null }
   const hits = script.rules.flatMap((r, i) => methodOf(r) === method.toUpperCase() && r.endpoint === u.pathname
     && Object.entries(r.query ?? {}).every(([k, v]) => u.searchParams.get(k) === v) ? [i] : [])
   if (hits.length === 0) return { refused: 'unmatched', rule: null }

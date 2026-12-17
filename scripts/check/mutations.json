@@ -45141,6 +45141,151 @@
       ]
     },
     {
+      "id": "M-S1-bf",
+      "req": "S1.a",
+      "why": "取数客户端的地址换成别家 —— 每一次取数都连到 TikHub 以外",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "const BASE = 'https://api.tikhub.io'",
+      "replace": "const BASE = 'https://api.tikhub.io.example.invalid'",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：取数客户端七路公开调用每一路都发了请求，去的都是 TikHub 那一个 origin"
+      ]
+    },
+    {
+      "id": "M-S1-bg",
+      "req": "S1.a",
+      "why": "取数客户端发出请求那一处换了去向，地址常量不动 —— 照常写的那一处登记过、个数也对，只有真跑才看得见连去了别处",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "res = await fetch(url, { headers: { Authorization: `Bearer ${this.key}` } })",
+      "replace": "res = await fetch(String(url).replace('api.tikhub.io', 'mail.example.invalid'), { headers: { Authorization: `Bearer ${this.key}` } })",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：取数客户端七路公开调用每一路都发了请求，去的都是 TikHub 那一个 origin"
+      ]
+    },
+    {
+      "id": "M-S1-bh",
+      "req": "S1.a",
+      "why": "核 Instagram 翻页的探针换成连别家 —— 它的请求去了 TikHub 以外",
+      "file": "scripts/probe-ig-paging.ts",
+      "find": "const BASE = 'https://api.tikhub.io'",
+      "replace": "const BASE = 'https://api.tikhub.io.example.invalid'",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：核 Instagram 翻页的探针在假供应商下真跑一次，照常收尾，没有一次请求去 TikHub 以外"
+      ]
+    },
+    {
+      "id": "M-H279-a",
+      "req": "harness",
+      "why": "观察器的脚本写了只许连的那一处，路径对得上的别家请求照样答 —— 产品入口连了别处也看不见",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (script.origin !== undefined && u.origin !== script.origin) return { refused: 'unmatched', rule: null }",
+      "replace": "if (false && script.origin !== undefined && u.origin !== script.origin) return { refused: 'unmatched', rule: null }",
+      "by": "test",
+      "kills": [
+        "观察器脚本：写了 origin 只答这一个 origin，路径、方法、查询都对得上的别家请求也不答；没写的不限"
+      ]
+    },
+    {
+      "id": "M-H279-b",
+      "req": "harness",
+      "why": "观察器的脚本里只许连的那一处写成什么样都照收 —— 带了路径的那种永远对不上，产品入口的请求一律被叫停却说不出为什么",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (value.origin !== undefined && (typeof value.origin !== 'string'",
+      "replace": "if (false && value.origin !== undefined && (typeof value.origin !== 'string'",
+      "by": "test",
+      "kills": [
+        "观察器脚本：origin 不是字符串、解析不了、带了路径或结尾斜杠，各报一处；写成一个 origin 的不报"
+      ]
+    },
+    {
+      "id": "M-H279-c",
+      "req": "harness",
+      "why": "观察器只许产品入口连的那一处不再是取数接口那一家",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "export const TIKHUB_ORIGIN = 'https://api.tikhub.io'",
+      "replace": "export const TIKHUB_ORIGIN = 'https://api.tikhub.io.example.invalid'",
+      "by": "test",
+      "kills": [
+        "观察器只许连的 origin 就是 TikHub 那一个",
+        "观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉"
+      ]
+    },
+    {
+      "id": "M-H279-d",
+      "req": "harness",
+      "why": "调用方给产品入口的脚本自己写了只许连的那一处也照用 —— 产品入口能被放去连别处",
+      "file": "scripts/check/observer-run.ts",
+      "find": "if (o.entry !== 'control' && o.script.origin !== undefined) return refuse(",
+      "replace": "if (false && o.entry !== 'control' && o.script.origin !== undefined) return refuse(",
+      "by": "test",
+      "kills": [
+        "观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin"
+      ]
+    },
+    {
+      "id": "M-H279-e",
+      "req": "harness",
+      "why": "运行器不再给产品入口钉上只许连的那一处 —— 产品入口连了别处、路径对得上也照答",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const script: ResponseScript = o.entry === 'control' ? o.script : { ...o.script, origin: TIKHUB_ORIGIN }",
+      "replace": "const script: ResponseScript = o.script",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉"
+      ]
+    },
+    {
+      "id": "M-H279-f",
+      "req": "harness",
+      "why": "自检的假供应商见到去别处的请求也照答 —— 产品入口在自检里连了别处也没人红",
+      "file": "scripts/check/fake-fetch.ts",
+      "find": "  if (origin !== ONLY_ORIGIN) {\n",
+      "replace": "  if (false) {\n",
+      "by": "test",
+      "kills": [
+        "假供应商：去 TikHub 的请求照常答；路径一样、去别处的（换主机、换协议、换端口）以 95 退出并写明，不答"
+      ]
+    },
+    {
+      "id": "M-H279-g",
+      "req": "harness",
+      "why": "运行器只给不发请求的那个产品入口钉上只许连的那一处，真发请求的三个入口照调用方给的来 —— 它们连了别处、路径对得上也照答",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const script: ResponseScript = o.entry === 'control' ? o.script : { ...o.script, origin: TIKHUB_ORIGIN }",
+      "replace": "const script: ResponseScript = o.entry !== 'render' ? o.script : { ...o.script, origin: TIKHUB_ORIGIN }",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉"
+      ]
+    },
+    {
+      "id": "M-S1-bi",
+      "req": "S1.a",
+      "why": "取数客户端多了一个方法，没有哪一路调用走到它 —— 它往哪儿连，真跑那一条看不见",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  async recentPosts(handle: string, platform: Platform): Promise<PublicPostSample> {",
+      "replace": "  async ping(): Promise<number> { return (await this.get('/api/v1/ping', {})).code }\n  async recentPosts(handle: string, platform: Platform): Promise<PublicPostSample> {",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：取数客户端的方法照现状列全（上面七路走到的五个公开方法，加它们转手调的私有方法），多一个少一个都要来改这一条"
+      ]
+    },
+    {
+      "id": "M-S1-bj",
+      "req": "S1.a",
+      "why": "取数客户端多了一个写成字段的方法，没有哪一路调用走到它 —— 它往哪儿连，真跑那一条看不见",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  private interval = INTERVAL_MS\n",
+      "replace": "  private interval = INTERVAL_MS\n  ping = async (): Promise<unknown> => this.get('/api/v1/ping', {})\n",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：取数客户端的方法照现状列全（上面七路走到的五个公开方法，加它们转手调的私有方法），多一个少一个都要来改这一条"
+      ]
+    },
+    {
       "id": "M-H277-a",
       "req": "harness",
       "why": "自检豁免说某个测试组真起这个入口，那个组这一跑根本没起过它，照样不报",

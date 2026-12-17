@@ -16,7 +16,7 @@ import { constants, homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
-  CONTRACT_RECORDS, ENTRIES, MASKED_FILES, REPO_PATHS, SYSTEM_PATHS, ghDirs, judgeRun, layoutId, netcutProblems, observerEnv, rwProblems, scriptProblems, sandboxArgs,
+  CONTRACT_RECORDS, ENTRIES, TIKHUB_ORIGIN, MASKED_FILES, REPO_PATHS, SYSTEM_PATHS, ghDirs, judgeRun, layoutId, netcutProblems, observerEnv, rwProblems, scriptProblems, sandboxArgs,
   sandboxModulePath, type ApiKey, type Layout, type Observation, type ObserverEntry, type PathFact, type ProbeReport, type ResponseScript,
 } from './observer-rule.js'
 
@@ -184,6 +184,10 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   if (o.entry !== 'control' && !(ENTRIES as readonly string[]).includes(o.entry)) return refuse(o, 'fixture', `认不得的入口 ${String(o.entry)}`)
   const bad = scriptProblems(o.script)
   if (bad.length) return refuse(o, 'fixture', `响应脚本不合格：${bad.join('；')}`)
+  // 产品入口真跑时只许连 TikHub（ADR-279）：调用方不许给产品入口的脚本写 origin，运行器自己钉上 TikHub 那一个；
+  // 只有观察器的对照夹具（control）照调用方给的来
+  if (o.entry !== 'control' && o.script.origin !== undefined) return refuse(o, 'fixture', `产品入口 ${o.entry} 的响应脚本不许写 origin（运行器只答 TikHub）`)
+  const script: ResponseScript = o.entry === 'control' ? o.script : { ...o.script, origin: TIKHUB_ORIGIN }
   if (!isAbsolute(o.cwd) || !existsSync(o.cwd)) return refuse(o, 'fixture', `当前目录 ${o.cwd} 不是存在的绝对路径`)
   if (!isAbsolute(o.evidenceDir) || existsSync(o.evidenceDir) || !existsSync(dirname(o.evidenceDir)))
     return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 不是绝对路径、已经存在，或它的上一级不存在`)
@@ -194,7 +198,7 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   mkdirSync(o.evidenceDir)
   const dir = o.evidenceDir, run = randomBytes(16).toString('hex'), apiKey = o.apiKey ?? 'placeholder'
   const scriptFile = join(dir, 'script.json'), events = join(dir, 'events.jsonl'), empty = join(dir, 'empty')
-  const scriptText = JSON.stringify(o.script)
+  const scriptText = JSON.stringify(script)
   writeFileSync(scriptFile, scriptText); writeFileSync(empty, '')
   if (o.entry === 'control') { writeFileSync(join(dir, 'control.mjs'), CONTROL); writeFileSync(join(dir, 'control-thread.mjs'), CONTROL_THREAD) }
   if (knob === 'channel-taken') writeFileSync(events, '')
@@ -209,7 +213,7 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
   writeFileSync(join(dir, 'argv.json'), json({ file: o.isolation.bwrap, argv, cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
-  const judged = judgeRun({ run, target: realpathSync(target), script: o.script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
+  const judged = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
     execArgv: EXEC_ARGV, apiKey, launcher: r.pid, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
     stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined })
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
@@ -228,7 +232,7 @@ export const runObserved = (o: RunOptions): ObservedRun => launch(o)
  */
 export type FaultControl = 'unmatched' | 'close-channel' | 'channel-taken' | 'kill' | 'no-preload' | 'worker' | 'unguarded' | 'child' | 'swallow'
 export function runFaultControl(o: { isolation: Isolation; cwd: string; evidenceDir: string; fault: FaultControl }): ObservedRun {
-  const script: ResponseScript = { schema: 'kol-test-observer-script/v1', rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] }
+  const script: ResponseScript = { schema: 'kol-test-observer-script/v1', origin: 'https://observer-control.invalid', rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] }
   const url = `https://observer-control.invalid/observer-control${o.fault === 'unmatched' ? '-unscripted' : ''}`
   const mode = o.fault === 'unmatched' || o.fault === 'channel-taken' || o.fault === 'no-preload' ? 'fetch' : o.fault
   return launch({ isolation: o.isolation, entry: 'control', args: [mode, url], cwd: o.cwd, script, evidenceDir: o.evidenceDir },

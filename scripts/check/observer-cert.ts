@@ -105,7 +105,7 @@ const CONTROLS: Record<ObserverEntry, { positive: Control & { entry?: 'control' 
   },
   render: {
     positive: { entry: 'control', args: () => ['fetch', 'https://observer-control.invalid/observer-control'],
-      script: script([{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }]), exit: 0, requests: [{ status: 200 }],
+      script: { ...script([{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }]), origin: 'https://observer-control.invalid' }, exit: 0, requests: [{ status: 200 }],
       stdout: v => v?.status === 200 && v.body === 'ok' },
     zero: { files: taskDir(), args: cwd => ['--dir', join(cwd, 'task')], script: script([]), exit: 0, requests: [], stdout: v => typeof v?.csv === 'string' },
   },

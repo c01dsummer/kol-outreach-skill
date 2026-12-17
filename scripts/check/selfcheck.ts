@@ -13130,7 +13130,8 @@ group('calibration-version-entry', [], () => {
   const parsed = (text: string): Record<string, any> => { const v = summaryOf(text); return v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {} }
   const out = (r: Run) => parsed(r.stdout)
   const why = (r: Run) => `退出=${r.status}，stdout=${JSON.stringify(r.stdout)}，stderr=${stderrTail(r.stderr)}`
-  const control = join(base, 'control.mjs'); writeFileSync(control, `await fetch('https://example.invalid/calver-control')\n`)
+  // 假供应商只答 TikHub（ADR-279），对照脚本也连 TikHub 那个主机
+  const control = join(base, 'control.mjs'); writeFileSync(control, `await fetch('https://api.tikhub.io/calver-control')\n`)
   const c = call('calibration version 请求观察器对照运行', control, [], base, 0)
   if (c.ok) named('calibration version 请求观察器阳性：同一接线下对照脚本的一次 fetch 确实记进账本', c.requests === 1,
     `${SELFCHECK_FIXTURE_MARK} 账本 ${c.requests} 行；${stderrTail(c.stderr)}`)
