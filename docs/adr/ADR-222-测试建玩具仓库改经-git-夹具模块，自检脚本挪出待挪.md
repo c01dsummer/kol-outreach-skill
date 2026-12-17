@@ -87,14 +87,14 @@
 
 > ⚠️ 欠条「observer-cert-entry 在那台机器上为什么红」：承接 ADR-221 第 95 行原样 —— 自检组 `observer-cert-entry` 在 PR #426 作者的本机上红、红在哪一条、为什么，没人核；本条把那组里问本仓库提交号那一句改经 git 入口，本机这一组是绿的 · 来源：ADR-221 第 95 行（本条清点重挂） · 档：登记 · 重启条件：下次有改动碰到 `selfcheck.ts` 的 `observer-cert-entry` 组、`observer-cert.ts`、`observer-run.ts` 的 `certifyIsolation` 或 `observer-rule.ts` 的 `sandboxArgs`，或同一缺口再被点名，先到为准
 
-> ⚠️ 续挂：ADR-222「observer-cert-entry 在那台机器上为什么红」 · 在 ADR-279 那条改动上响了：它改了 `observer-cert.ts` 里 render 那条阳性对照的脚本（写明 origin），不动认证怎么判 · 到 2027-01-17 · 因为那台机器为什么红要在那台机器上查，这条改动查不了
-
 > ⚠️ 欠条「只给测试用的模块按名字认」：同类第 5 次（ADR-71、ADR-77、ADR-180、ADR-192、ADR-222），通用句未进 process/ · 来源：PR #516 CodeRabbit 第二轮同类候选 · 档：登记 · 重启条件：需求所有者定了要搬，或下一条同类合入
 
 ## 后来
 
 - 需求测试挪走了：建玩具仓库改经 git 夹具，三张白名单一项没加（`git mv`、`git rm` 改成文件接口加 `git add -A`）；换替身另起只给测试用的模块 `child-process-stand-in.ts`，`TEST_ONLY_MODULES` 加到三个名字；「待挪」清空。见 ADR-223。
 
-> ⚠️ 已重挂：ADR-222「只给测试用的模块按名字认」 · ADR-231 同类再添一例，现行的是 ADR-231「只给测试用的模块按名字认」
+> ⚠️ 已重挂：ADR-222 第 90 行 · ADR-231 同类再添一例，现行的是 ADR-231「只给测试用的模块按名字认」
 
 > ⚠️ 已还：ADR-222 第 84 行 · 还在本块所在 PR（ADR-265）：其余看不见的通道改由 CI 上拆进程跑与单进程跑的结果逐行对照从后果一侧核（ADR-134 第三节丙）；记当前目录的回调与收尾判定挪进 `share-rule.ts`，`syncBuiltinESMExports` 那一行有了断言，三样都有变异
+
+> ⚠️ 续挂：ADR-222「observer-cert-entry 在那台机器上为什么红」 · 在 ADR-279 那条改动上响了：它改了 `observer-cert.ts` 里 render 那条阳性对照的脚本（写明 origin），不动认证怎么判 · 到 2027-01-17 · 因为那台机器为什么红要在那台机器上查，这条改动查不了

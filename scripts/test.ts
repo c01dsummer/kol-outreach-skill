@@ -32587,10 +32587,14 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
       ...Object.entries(new TikHub('k', fundedBudget())).filter(([, v]) => typeof v === 'function').map(([k]) => k)].sort(),
     ['get', 'profile', 'profileInstagram', 'profileTikTok', 'recentInstagramPosts', 'recentPosts', 'recentTikTokPosts', 'search',
       'searchInstagramReels', 'searchInstagramUsers', 'searchTikTok'].sort())
+  // 假供应商每答一次在账本里记一行：探针没发请求就收尾的话，「没去别家」什么也没证明，所以另核账本至少一行
+  const probeDir = mkdtempSync(join(tmpdir(), 'kol-s1rt-')), probeLedger = join(probeDir, 'ledger.tsv')
   const igProbe = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, join(repo, 'scripts', 'probe-ig-paging.ts'), '--keyword', 'smoothie'],
-    { encoding: 'utf8', timeout: 60_000, cwd: repo, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
+    { encoding: 'utf8', timeout: 60_000, cwd: repo, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1', FAKE_FETCH_LEDGER: probeLedger } })
+  const answered = existsSync(probeLedger) ? rf(probeLedger, 'utf8').split('\n').filter(Boolean).length : 0
+  rmSync(probeDir, { recursive: true, force: true })
   eq('S1.a 运行时：核 Instagram 翻页的探针在假供应商下真跑一次，照常收尾，没有一次请求去 TikHub 以外',
-    [igProbe.status, igProbe.stderr.includes('假供应商叫停')], [0, false])
+    [igProbe.status, igProbe.stderr.includes('假供应商叫停'), answered > 0], [0, false, true])
   criterion('S1.a')
 }
 })
