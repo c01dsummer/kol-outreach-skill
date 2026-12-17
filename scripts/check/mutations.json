@@ -45003,6 +45003,30 @@
       "kills": [
         "豁免核查：账本 —— 上一组没说跑完又说开跑，当场抛错；说了跑完再开跑照常"
       ]
+    },
+    {
+      "id": "M-H277-ba",
+      "req": "harness",
+      "why": "账本交出去的「每组起过哪些入口」是一张空表，这一跑记下的全丢了",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    launched,\n    labelGroups,\n",
+      "replace": "    ...{ launched: new Map<string, Set<string>>() },\n    labelGroups,\n",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记"
+      ]
+    },
+    {
+      "id": "M-H277-bb",
+      "req": "harness",
+      "why": "账本交出去的「每句断言在哪些组」是一张空表，这一跑记下的全丢了",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    launched,\n    labelGroups,\n",
+      "replace": "    launched,\n    ...{ labelGroups: new Map<string, Set<string>>() },\n",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 断言只记到当时在跑的那一组，同一句在两组里都记，不在任何组里的不记"
+      ]
     }
   ],
   "exemptions": [
