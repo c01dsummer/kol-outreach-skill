@@ -29237,7 +29237,7 @@ await group('h-observer-pin', async () => {
     const cwd = join(dir, 'cwd')
     mkdirSync(cwd)
     const scriptOf = (at: string): unknown => { try { return JSON.parse(rf(join(at, 'script.json'), 'utf8')).origin } catch { return '没写脚本' } }
-    // 对照夹具不带参数会照它自己的样子跑完；四个产品入口都不带参数，各自很快以输入问题退出 —— 这里只读起之前落盘的那份脚本
+    // 对照夹具照常发一次请求跑完；四个产品入口都不带参数，各自很快以输入问题退出 —— 这里只读起之前落盘的那份脚本
     const control = join(dir, 'run-control')
     runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/observer-control'], cwd, evidenceDir: control,
       timeoutMs: 60_000, script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } })
@@ -32564,7 +32564,7 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
   eq('假供应商：去 TikHub 的请求照常答；路径一样、去别处的（换主机、换协议、换端口）以 95 退出并写明，不答',
     ['https://api.tikhub.io', 'https://api.tikhub.io.example.invalid', 'http://api.tikhub.io', 'https://api.tikhub.io:8443'].map(toyFetch),
     [[0, 'answered 200', false], [95, '', true], [95, '', true], [95, '', true]])
-  // 产品里登记过的两处 fetch（上面 DOORS 那两处）各真走一遍，记下请求去了哪个 origin：取数客户端的每个公开方法（含 IG 话题那一路），
+  // 产品里登记过的两处 fetch（`product-outbound-rule.ts` 的 DOORS 那两处）各真走一遍，记下请求去了哪个 origin：取数客户端的每个公开方法（含 IG 话题那一路），
   // 与核 Instagram 翻页的探针（在假供应商下真起一次，它连了别处假供应商就以 95 叫停）。这两条是自检里那道 95 的点名版 ——
   // 自检里产品入口以 95 退出算整跑崩了，记不到哪条断言头上
   const origins: string[] = []
@@ -32582,7 +32582,9 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
   eq('S1.a 运行时：取数客户端七路公开调用每一路都发了请求，去的都是 TikHub 那一个 origin', [...new Set(origins)], ['https://api.tikhub.io'])
   // 上面七路是手写的：取数客户端多一个方法时这一条先红，逼着把它加进上面那张、或写明它不发请求，不让新方法悄悄落在七路之外
   eq('S1.a 运行时：取数客户端的方法照现状列全（上面七路走到的五个公开方法，加它们转手调的私有方法），多一个少一个都要来改这一条',
-    Object.getOwnPropertyNames(TikHub.prototype).filter(n => n !== 'constructor').sort(),
+    [...Object.getOwnPropertyNames(TikHub.prototype).filter(n => n !== 'constructor'),
+      // 写成类字段的箭头函数不在原型上，在每个实例自己身上：一并列出
+      ...Object.entries(new TikHub('k', fundedBudget())).filter(([, v]) => typeof v === 'function').map(([k]) => k)].sort(),
     ['get', 'profile', 'profileInstagram', 'profileTikTok', 'recentInstagramPosts', 'recentPosts', 'recentTikTokPosts', 'search',
       'searchInstagramReels', 'searchInstagramUsers', 'searchTikTok'].sort())
   const igProbe = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, join(repo, 'scripts', 'probe-ig-paging.ts'), '--keyword', 'smoothie'],

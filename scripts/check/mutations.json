@@ -45274,6 +45274,18 @@
       ]
     },
     {
+      "id": "M-S1-bj",
+      "req": "S1.a",
+      "why": "取数客户端多了一个写成字段的方法，没有哪一路调用走到它 —— 它往哪儿连，真跑那一条看不见",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  private interval = INTERVAL_MS\n",
+      "replace": "  private interval = INTERVAL_MS\n  ping = async (): Promise<unknown> => this.get('/api/v1/ping', {})\n",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时：取数客户端的方法照现状列全（上面七路走到的五个公开方法，加它们转手调的私有方法），多一个少一个都要来改这一条"
+      ]
+    },
+    {
       "id": "M-H277-a",
       "req": "harness",
       "why": "自检豁免说某个测试组真起这个入口，那个组这一跑根本没起过它，照样不报",
