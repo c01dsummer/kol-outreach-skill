@@ -436,8 +436,17 @@ const observe = (kind: string, url: string, extra: Record<string, unknown> = {})
   appendFileSync(costEvents, `${JSON.stringify({ kind, endpoint: parsed.pathname,
     query: Object.fromEntries(parsed.searchParams), task, task_error, ...extra })}\n`)
 }
+// 产品只许连 TikHub（S1.a 运行时那一半，ADR-279）：自检里每个入口真跑时，请求去了别的 origin 就当场以 95 退出，
+// stderr 写明去了哪儿。不回一个失败响应 —— 那样产品可能把它当网络错误吞掉、照样跑完，自检就看不见。
+// 写成字面量而不从观察器那边导入：这份预加载会被拷进预制树单独加载（prebuilt.ts），不能多依赖一个文件
+const ONLY_ORIGIN = 'https://api.tikhub.io'
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input)
+  const origin = URL.canParse(url) ? new URL(url).origin : url
+  if (origin !== ONLY_ORIGIN) {
+    console.error(`假供应商叫停：请求去了 TikHub 以外的地方（${origin}），产品只许连 ${ONLY_ORIGIN}`)
+    process.exit(95)
+  }
   observe('fetch', url)
   let response: Response
   try { response = await fakeFetch(input) }

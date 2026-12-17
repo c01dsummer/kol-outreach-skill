@@ -141,7 +141,7 @@ import {
 } from './check/verifier-rule.js'
 import {
   API_KEY_PLACEHOLDER, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
-  scriptProblems, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
+  scriptProblems, TIKHUB_ORIGIN, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
 } from './check/observer-rule.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
 import { scoreCreator, tierOf, passesFollowerGate } from './lib/score.js'
@@ -28873,6 +28873,15 @@ await group('h-observer-rule', () => {
       answer(SC, [], 'GET', 'https://h.invalid/b?k=1'), answer(SC, [], 'POST', 'https://h.invalid/a'), answer(SC, [], 'PUT', 'https://h.invalid/a')],
     [{ rule: 0, index: 0, response: { status: 200, body: 'x' } }, { rule: 0, index: 1, response: { status: 402 } }, { refused: 'exhausted', rule: 0 },
       { refused: 'unmatched', rule: null }, { refused: 'unmatched', rule: null }, { rule: 1, index: 0, response: { connect: 'fail' } }, { refused: 'unmatched', rule: null }])
+  const PINNED = { ...SC, origin: 'https://h.invalid' } as ResponseScript
+  eq('观察器脚本：写了 origin 只答这一个 origin，路径、方法、查询都对得上的别家请求也不答；没写的不限',
+    [answer(PINNED, [], 'GET', U), answer(PINNED, [], 'GET', 'https://other.invalid/a?k=1&s=2'), answer(PINNED, [], 'GET', 'http://h.invalid/a?k=1&s=2'),
+      answer(PINNED, [], 'GET', 'https://h.invalid:8443/a?k=1&s=2'), answer(SC, [], 'GET', 'https://other.invalid/a?k=1&s=2')],
+    [{ rule: 0, index: 0, response: { status: 200, body: 'x' } }, { refused: 'unmatched', rule: null }, { refused: 'unmatched', rule: null },
+      { refused: 'unmatched', rule: null }, { rule: 0, index: 0, response: { status: 200, body: 'x' } }])
+  eq('观察器脚本：origin 不是字符串、解析不了、带了路径或结尾斜杠，各报一处；写成一个 origin 的不报',
+    [1, 'nope', 'https://h.invalid/a', 'https://h.invalid/', 'https://h.invalid'].map(origin => scriptProblems({ ...SC, origin }).length), [1, 1, 1, 1, 0])
+  eq('观察器只许连的 origin 就是 TikHub 那一个', TIKHUB_ORIGIN, 'https://api.tikhub.io')
   eq('观察器事件：空文件、最后一行没写完、不是 JSON、认不得的种类都报，不当成没有',
     [readEvents('').problems, readEvents('{"kind":"close","run":"r","pid":1,"requests":0}').problems, readEvents('x\n').problems, readEvents('{"kind":"zzz","run":"r","pid":1}\n').problems],
     [['事件文件是空的'], ['事件文件最后一行没写完'], ['第 1 行不是 JSON'], ['第 1 行认不得']])
@@ -29061,6 +29070,9 @@ await group('h-observer-run', async () => {
     eq('观察器运行器：当前目录盖住仓库根时判夹具失格、不起入口', [go({ cwd: repo }).outcome.kind, existsSync(join(dir, 'ev'))], ['fixture', false])
     eq('观察器运行器：响应脚本不合格、入口认不得、证据目录已存在，各判夹具失格',
       [go({ script: { schema: 'x', rules: [] } }), go({ entry: 'zzz' }), go({ evidenceDir: dir })].map(x => x.outcome.kind), ['fixture', 'fixture', 'fixture'])
+    eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
+      [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
+        .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
     const cert = certifyIsolation({ evidenceDir: join(dir, 'iso'), bwrap: join(dir, 'no-such-bwrap') })
     eq('观察器运行器：bwrap 读不出时认证不成立，交回原因，不起任何探针', [cert.certified, cert.problems.length, existsSync(join(dir, 'iso', 'probe.mjs'))], [false, 1, false])
     // node_modules 是指向别处的软链（worktree、变异的 worker 目录都这样建）：照这个建法另搭一棵只有运行器与判定的树，不靠本仓库
@@ -29207,6 +29219,13 @@ await group('h-observer-spawn-run', async () => {
     eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
       [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
       ['signal 超时被杀', 'SIGKILL', true, true])
+    // 产品入口（这里起 render，不带参数，它自己很快以输入问题退出）：入口读到的那份脚本由运行器钉上 TikHub；对照夹具照调用方给的，不钉
+    const rendered = join(dir, 'run-render')
+    runObserved({ isolation: cert.isolation, entry: 'render', args: [], cwd, evidenceDir: rendered, timeoutMs: 60_000,
+      script: { schema: SCRIPT_SCHEMA, rules: [] } })
+    eq('观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉',
+      [parse(evText('script.json')).origin, (() => { try { return parse(rf(join(rendered, 'script.json'), 'utf8')).origin } catch { return '没写脚本' } })()],
+      [undefined, 'https://api.tikhub.io'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -32390,7 +32409,7 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
 }
 })
 
-await group('s1-no-mail-sending-code', () => {
+await group('s1-no-mail-sending-code', async () => {
 suite('S1', '产品代码里没有发信的口：只引白名单里的模块，往外连的每一处都登记过')
 {
   // ADR-278：发信得往外连 —— 经联网的内建模块（SMTP 要 net、tls）、发信的第三方包，或全局 fetch 调发信服务的接口。
@@ -32501,6 +32520,39 @@ suite('S1', '产品代码里没有发信的口：只引白名单里的模块，�
       x6: 'tsx scripts/check/b.ts && node -e 1', x7: 'npm run a && node -e 1', x8: 'tsc --noEmit && tsx scripts/send.ts', x9: 'tsx scripts/test.ts; node -e 1' } })),
     { entries: ['scripts/a.ts'], unknown: ['x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7', 'x8', 'x9'] })
   eq('登记的每一处都写着理由', Object.values(DOORS).flatMap(d => Object.values(d)).every(d => d.why.length > 0 && d.count > 0), true)
+  // ADR-279：运行时那一半。脚本自检让每个产品入口都在假供应商下真跑一遍；假供应商见到去 TikHub 以外的请求就当场以 95 退出，
+  // 那一跑的断言就红。这里起两个最小的玩具确认假供应商自己这一道真的在：去 TikHub 的照常答，去别处的（同一条路径）以 95 叫停
+  const fakeFetch = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
+  const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
+  const toyFetch = (origin: string) => {
+    const r = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, '--input-type=module', '-e',
+      `const r = await fetch(${JSON.stringify(`${origin}/api/v1/tiktok/web/fetch_user_profile?uniqueId=x`)}); console.log('answered', r.status)`],
+      { encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } })
+    return [r.status, r.stdout.trim(), r.stderr.includes('假供应商叫停：请求去了 TikHub 以外的地方')]
+  }
+  eq('假供应商：去 TikHub 的请求照常答；路径一样、去别处的（换主机、换协议、换端口）以 95 退出并写明，不答',
+    ['https://api.tikhub.io', 'https://api.tikhub.io.example.invalid', 'http://api.tikhub.io', 'https://api.tikhub.io:8443'].map(toyFetch),
+    [[0, 'answered 200', false], [95, '', true], [95, '', true], [95, '', true]])
+  // 产品里登记过的两处 fetch（上面 DOORS 那两处）各真走一遍，记下请求去了哪个 origin：取数客户端的每个公开方法（含 IG 话题那一路），
+  // 与核 Instagram 翻页的探针（在假供应商下真起一次，它连了别处假供应商就以 95 叫停）。这两条是自检里那道 95 的点名版 ——
+  // 自检里产品入口以 95 退出算整跑崩了，记不到哪条断言头上
+  const origins: string[] = []
+  const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout
+  globalThis.setTimeout = ((fn: () => void) => { fn(); return 0 }) as unknown as typeof setTimeout
+  globalThis.fetch = (async (input: RequestInfo | URL) => { origins.push(new URL(String(input)).origin); return new Response('{}', { status: 200 }) }) as typeof fetch
+  try {
+    const calls: ((api: TikHub) => Promise<unknown>)[] = [
+      api => api.search({ keyword: 'k', dimension: 'category', platform: 'tiktok' }, 'US', 0),
+      api => api.search({ keyword: 'k', dimension: 'category', platform: 'instagram' }, 'US', 0),
+      api => api.search({ keyword: 'k', dimension: 'category', platform: 'instagram', ig_route: 'hashtag' }, 'US', 0),
+      api => api.profile('u', 'tiktok'), api => api.profile('u', 'instagram'), api => api.recentPosts('u', 'tiktok'), api => api.recentPosts('u', 'instagram')]
+    for (const call of calls) { const before = origins.length; try { await call(new TikHub('k', fundedBudget())) } catch {} if (origins.length === before) origins.push('这一路没发请求') }
+  } finally { globalThis.fetch = realFetch; globalThis.setTimeout = realTimeout }
+  eq('S1.a 运行时：取数客户端七路公开调用每一路都发了请求，去的都是 TikHub 那一个 origin', [...new Set(origins)], ['https://api.tikhub.io'])
+  const igProbe = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, join(repo, 'scripts', 'probe-ig-paging.ts'), '--keyword', 'smoothie'],
+    { encoding: 'utf8', timeout: 60_000, cwd: repo, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
+  eq('S1.a 运行时：核 Instagram 翻页的探针在假供应商下真跑一次，照常收尾，没有一次请求去 TikHub 以外',
+    [igProbe.status, igProbe.stderr.includes('假供应商叫停')], [0, false])
   criterion('S1.a')
 }
 })
