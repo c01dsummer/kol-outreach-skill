@@ -32736,7 +32736,9 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
   eq('S1.a 运行时（直连）：这台机器上有 strace 与 bwrap（Linux 上装这两样；没有就看不见直连、或入口够得着记录，这一组不能算过）',
     [strace !== undefined, bwrap !== undefined], [true, true])
   if (strace === undefined || bwrap === undefined) return
-  const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, fake = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
+  // tsx 交回的是解开软链的真实路径；变异那一步的副本里 node_modules 是软链，沙箱只挂副本里那一处，要换回沙箱里的地址（与观察器同一个做法）
+  const tsx = pathToFileURL(sandboxModulePath(repo, realpathSync(join(repo, 'node_modules')), createRequire(import.meta.url).resolve('tsx'))).href
+  const fake = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
   // 记录放在另一个临时目录：沙箱里那一处盖成空的，入口读不着也改不着（另起用户命名空间，也碰不着 strace 打开着的文件）
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-'))), logs = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-log-'))), task = join(dir, 'task')
   try {
