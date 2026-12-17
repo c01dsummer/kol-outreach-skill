@@ -141,7 +141,7 @@ import {
 } from './check/verifier-rule.js'
 import {
   API_KEY_PLACEHOLDER, ENTRIES as OBSERVER_ENTRIES, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
-  scriptProblems, STRACE_ARGS, TIKHUB_ORIGIN, originOf, readTrace, straceString, traceCertProblems, withTrace, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
+  scriptProblems, STRACE_ARGS, TIKHUB_ORIGIN, originOf, readTrace, straceString, traceCertProblems, traceSandbox, withTrace, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
 } from './check/observer-rule.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
 import { scoreCreator, tierOf, passesFollowerGate } from './lib/score.js'
@@ -28991,7 +28991,7 @@ await group('h-observer-rule', () => {
     repoRoot: '/r', repo: [{ path: 'scripts', kind: 'dir' }, { path: 'node_modules', kind: 'symlink', target: '/elsewhere' }, { path: 'tsconfig.json', kind: 'absent' }], ghDirs: ['/h/.config/gh'] }
   eq('观察器沙箱参数：先断网，根是空的，只读照搬系统目录、node、仓库里那几样，/tmp 是空 tmpfs，gh 配置目录空 tmpfs，仓库根 .env 与 .env.local 盖成空文件，可写目录绑在最后',
     sandboxArgs(L, { empty: '/e/empty', rw: ['/w', '/e'], chdir: '/w' }),
-    ['--unshare-net', '--die-with-parent', '--new-session', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
+    ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
       '--ro-bind', '/opt/node', '/opt/node', '--ro-bind', '/r/scripts', '/r/scripts', '--ro-bind', '/r/node_modules', '/r/node_modules', '--tmpfs', '/h/.config/gh',
       '--ro-bind', '/e/empty', '/r/.env', '--ro-bind', '/e/empty', '/r/.env.local', '--bind', '/w', '/w', '--bind', '/e', '/e', '--chdir', '/w'])
   // 上面那份布局里 node_modules 是指向 /elsewhere 的软链，沙箱照搬的是 /r/node_modules：加载器的地址要落在那底下
@@ -29067,6 +29067,14 @@ await group('h-observer-preload', () => {
     eq('观察器预加载：绕过 fetch 直接连网记一条故障、叫停入口', [d.status, d.stdout, shape(d.events)], [97, '', ['armed', 'fault 绕过 fetch 用了 net.Socket.connect', 'close 0 97']])
     const e = toy('e', `globalThis.fetch = async () => new Response('fake'); console.log('replaced')`)
     eq('观察器预加载：入口换掉 fetch 记一条故障、叫停入口', [e.status, e.stdout, shape(e.events)], [97, '', ['armed', 'fault 入口换掉了 fetch', 'close 0 97']])
+    // ADR-280：脚本钉了只许连的那一家；入口交一个改写了 url 读取器的 Request（读起来像那一家，真 fetch 去的是别家）。预加载取地址用加载那一刻原装的读取器
+    writeFileSync(scriptFile, JSON.stringify({ schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [{ endpoint: '/a', responses: [{ status: 200, body: 'first' }] }] }))
+    const f = toy('f', `class R extends Request { get url() { return 'https://h.invalid/a?x=1' } }\nconst r = await fetch(new R('https://elsewhere.invalid/a?x=1')); console.log('answered', r.status)`)
+    eq('观察器预加载：入口给 Request 换了 url 读取器、让别家的地址读起来像只许连的那一家，照样认出去了别家、叫停入口并写明',
+      [f.status, f.stdout, f.stderr.includes('请求去了只许连的 https://h.invalid 以外的地方：GET https://elsewhere.invalid/a')], [97, '', true])
+    const g = toy('g', `process.exit = () => {}; process.reallyExit = () => {}\nconst r = await fetch('https://h.invalid/zzz'); console.log('answered', r.status)`)
+    eq('观察器预加载：入口先换掉 process.exit 与 process.reallyExit，脚本外的请求照样叫停入口、以观察器的退出码退出，退出时仍写 close',
+      [g.status, g.stdout, shape(g.events)], [97, '', ['armed', 'request 1 {"refused":"unmatched"}', 'close 1 97']])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -32657,6 +32665,17 @@ await group('h-observer-trace', () => {
       '7  sendto(24, "x", 1, 0, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}, 16) = 1',
       '7  socket(AF_PACKET, SOCK_RAW, 768) = -1 EPERM (Operation not permitted)').direct,
     ['建了 AF_INET 套接字', '连 127.0.0.1:9', '连 [::1]:443', '发往 10.0.0.2:53', '发往 127.0.0.1:9', '建了 AF_PACKET 套接字'])
+  eq('strace 记录：本机套接字只认匿名的、抽象地址、沙箱自己 /tmp 里的；往别的路径（沙箱外的服务）连、发都算连网，写明是哪个套接字',
+    t(up, '7  connect(21, {sa_family=AF_UNIX}, 110) = 0', '7  connect(21, {sa_family=AF_UNIX, sun_path=@"/tmp/.X11-unix/X0"}, 110) = -1 ECONNREFUSED (Connection refused)',
+      '7  connect(22, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 110) = 0',
+      '7  sendto(23, "x", 1, 0, {sa_family=AF_UNIX, sun_path="/var/run/\\347\\233\\256.sock"}, 110) = 1').direct,
+    ['连 本机套接字 /run/systemd/resolve/io.systemd.Resolve', '发往 本机套接字 /var/run/目.sock'])
+  eq('只套 strace 跑入口时的沙箱参数：断网、另起用户命名空间（碰不着 strace 打开着的记录），/tmp 新的空目录，放记录的目录盖成空的，只把这一跑的目录绑进去',
+    traceSandbox('/w', '/l'), ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+      '--tmpfs', '/tmp', '--tmpfs', '/l', '--bind', '/w', '/w', '--chdir', '/w'])
+  eq('strace 记录：发的数据里伪造一段本机地址，吞不掉后面真的那一段地址',
+    t(up, '7  sendto(24, "{sa_family=AF_UNIX, x", 21, 0, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("10.0.0.3")}, 16) = 21').direct,
+    ['发往 10.0.0.3:443'])
   eq('strace 记录：没有入口起来的那一行（起的是别的、参数里没有这个入口、起失败了）都不算看到入口；空记录没有根',
     [t(`7 execve("/n/bin/other", ["other", "${entry}"], 0x0 /* 0 vars */) = 0`).entry, t(`7 execve("${node}", ["${node}", "/r/scripts/probe.ts"], 0x0 /* 0 vars */) = 0`).entry,
       t(`7 execve("${node}", ["${node}", "${entry}"], 0x0 /* 0 vars */) = -1 ENOENT (No such file or directory)`).entry, readTrace('', node, entry)],
@@ -32666,20 +32685,26 @@ await group('h-observer-trace', () => {
   const ok: Judged = { outcome: { kind: 'observed' }, attributable: true, requests: [] }
   const bad: Judged = { outcome: { kind: 'facility', cause: 'signal', reason: '入口被 SIGKILL 打死' }, attributable: true, requests: [] }
   const seen = { root: 6, entry: true, direct: [] as string[] }, dialed = { ...seen, direct: ['建了 AF_INET 套接字', '连 127.0.0.1:9'] }
-  eq('叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来已是故障的，原来那句接在后面',
-    [withTrace(ok, dialed).outcome, withTrace(bad, dialed).outcome],
+  const unfit: Judged = { outcome: { kind: 'fixture', reason: '脚本写岔了' }, attributable: true, requests: [] }
+  eq('叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来是夹具不成立的，原来那句接在后面',
+    [withTrace(ok, dialed).outcome, withTrace(unfit, dialed).outcome],
     [{ kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9' },
-      { kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9；另有：入口被 SIGKILL 打死' }])
+      { kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9；另有：脚本写岔了' }])
   eq('叠上记录：没有记录、记录里没看到入口起来，原来成立的不算、判观察器故障；看到入口、没连网的照原样；原来已是故障的照原样',
     [withTrace(ok, undefined).outcome, withTrace(ok, { ...seen, entry: false }).outcome, withTrace(ok, seen), withTrace(bad, undefined)],
     [{ kind: 'facility', cause: 'observer', reason: '记连接的那一层没有交出记录' }, { kind: 'facility', cause: 'observer', reason: '记连接的那一层没看到入口进程起来' }, ok, bad])
+  const unloaded: Judged = { outcome: { kind: 'facility', cause: 'loader', reason: '没有 armed' }, attributable: false, requests: [] }
+  eq('叠上记录：原来已是设施故障的（没装上观察器、被信号打死）连了网，仍判原来那一因，记下的连接补在原因后面',
+    [withTrace(unloaded, dialed).outcome, withTrace(bad, dialed).outcome],
+    [{ kind: 'facility', cause: 'loader', reason: '没有 armed；操作系统那一层另记下：建了 AF_INET 套接字，连 127.0.0.1:9' },
+      { kind: 'facility', cause: 'signal', reason: '入口被 SIGKILL 打死；操作系统那一层另记下：建了 AF_INET 套接字，连 127.0.0.1:9' }])
   eq('认证时探针的记录：在、看到探针起来、记下它连受控目标那个端口才成立；少哪样报哪样',
     [traceCertProblems({ root: 1, entry: true, direct: ['连 127.0.0.1:4000'] }, '4000'), traceCertProblems(undefined, '4000'),
       traceCertProblems({ root: 1, entry: false, direct: ['连 127.0.0.1:4001'] }, '4000')],
     [[], ['strace 没交出断网里那个探针的记录：记连接的那一层没起来'],
       ['strace 的记录里没有断网里那个探针起来的那一行', 'strace 没记下断网里那个探针连受控目标（127.0.0.1:4000）的那一次：记连接的那一层看不见连接']])
   eq('strace 的参数：跟线程与子进程、只停在建套接字、连接、发包与起进程上、strace 被打死时被跟的一起死',
-    [STRACE_ARGS.includes('-f'), STRACE_ARGS.includes('--kill-on-exit'), STRACE_ARGS.at(-1)], [true, true, 'trace=execve,socket,connect,sendto,sendmsg,sendmmsg'])
+    [STRACE_ARGS.includes('-f'), STRACE_ARGS.includes('--kill-on-exit'), STRACE_ARGS.at(-1)], [true, true, 'trace=execve,%network,io_uring_setup'])
   // 入口先改了 URL 原型上的 origin（让别家的地址读起来像 TikHub）：观察器照样拒答。改完立刻放回，不连累别的组
   const desc = Object.getOwnPropertyDescriptor(URL.prototype, 'origin')!
   Object.defineProperty(URL.prototype, 'origin', { ...desc, get: () => TIKHUB_ORIGIN })
@@ -32697,10 +32722,13 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
 {
   const repo = realpathSync(fileURLToPath(new URL('..', import.meta.url))), node = realpathSync(process.execPath)
   const strace = ['/usr/bin/strace', '/bin/strace', '/usr/local/bin/strace'].find(p => existsSync(p))
-  eq('S1.a 运行时（直连）：这台机器上有 strace（Linux 上装 strace；没有就看不见直连，这一组不能算过）', strace !== undefined, true)
-  if (strace === undefined) return
+  const bwrap = ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap'].find(p => existsSync(p))
+  eq('S1.a 运行时（直连）：这台机器上有 strace 与 bwrap（Linux 上装这两样；没有就看不见直连、或入口够得着记录，这一组不能算过）',
+    [strace !== undefined, bwrap !== undefined], [true, true])
+  if (strace === undefined || bwrap === undefined) return
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, fake = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-'))), task = join(dir, 'task')
+  // 记录放在另一个临时目录：沙箱里那一处盖成空的，入口读不着也改不着（另起用户命名空间，也碰不着 strace 打开着的文件）
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-'))), logs = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-log-'))), task = join(dir, 'task')
   try {
     const person = [{ platform: 'tiktok', handle: 's1_direct', nickname: 'S1 direct', followers: 10000, post_count: 50, bio: null, bio_links: ['https://example.com'],
       verified: false, profile_url: '', source_keyword: 's1-direct', source_dimension: 'category', fit: '✅' }]
@@ -32709,25 +32737,56 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       done: [0], offsets: { 0: 5 }, pages: { 0: 1 }, answered: { 0: 1 }, found: { 0: 1 }, requests: 0, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
       cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
     for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
-    const traced = (name: string, file: string, args: string[]) => {
-      const log = join(dir, `${name}.trace`)
-      const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', node, '--import', tsx, '--import', fake, file, ...args], { encoding: 'utf8', timeout: 120_000, cwd: dir,
+    // 与观察器同一个做法：strace 套在断网沙箱外面
+    const sandbox = traceSandbox(dir, logs)
+    const run = (name: string, file: string, args: string[]) => {
+      const log = join(logs, `${name}.trace`)
+      const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', bwrap, ...sandbox, '--', node, '--import', tsx, '--import', fake, file, ...args], { encoding: 'utf8', timeout: 120_000, cwd: dir,
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
-      const t = readTrace(existsSync(log) ? rf(log, 'utf8') : '', node, file)
-      return [r.status, t.entry, t.direct]
+      return { r, t: readTrace(existsSync(log) ? rf(log, 'utf8') : '', node, file) }
     }
+    const traced = (name: string, file: string, args: string[]) => { const { r, t } = run(name, file, args); return [r.status, t.entry, t.direct] }
     writeFileSync(join(dir, 'direct.mjs'), [`const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')`,
       `await new Promise(done => { const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })`, ''].join('\n'))
     eq('S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接',
       traced('direct', join(dir, 'direct.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // 连完再去改记录：顺着父进程往上找，经 /proc/<进程号>/fd 打开每个打开着的 .trace 文件，把 AF_INET 原地换成等长的 AF_UNIX
+    writeFileSync(join(dir, 'tamper.mjs'), [rf(join(dir, 'direct.mjs'), 'utf8'), `import { readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs'`,
+      `let pid = process.ppid, tried = 0`,
+      `while (pid > 1) { try { for (const fd of readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + fd`,
+      `  try { if (readlinkSync(f).endsWith('.trace')) { tried++; writeFileSync(f, readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')) } } catch {} } } catch {}`,
+      `  try { pid = Number(/PPid:\\s+(\\d+)/.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))[1]) } catch { break } }`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：连完顺着父进程去改 strace 打开着的记录，改不着，这次连接照样记着',
+      traced('tamper', join(dir, 'tamper.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // 入口起的子进程里连：-f 跟着子进程，记得到
+    writeFileSync(join(dir, 'child.mjs'), `import { spawnSync } from 'node:child_process'\nspawnSync(process.execPath, [${JSON.stringify(join(dir, 'direct.mjs'))}], { stdio: 'ignore' })\n`)
+    eq('S1.a 运行时（直连）：入口起一个子进程、在子进程里直连，strace 跟着子进程记下了这次连接',
+      traced('child', join(dir, 'child.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // io_uring 能把连接交给内核代办、strace 看不见：入口起 python3 直接调 io_uring_setup（425 号），要拿到「没有这个调用」（38）
+    writeFileSync(join(dir, 'uring.mjs'), [`import { spawnSync } from 'node:child_process'`,
+      `const r = spawnSync('python3', ['-c', 'import ctypes; l = ctypes.CDLL(None, use_errno=True); p = (ctypes.c_char * 120)(); print(l.syscall(425, 8, p), ctypes.get_errno())'], { encoding: 'utf8' })`,
+      `process.exit(r.stdout?.trim() === '-1 38' ? 0 : 3)`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：入口经子进程调 io_uring_setup，strace 当场拒掉（拿到「没有这个调用」），照常以 0 收尾、一次连网也没有',
+      traced('uring', join(dir, 'uring.mjs'), []), [0, true, []])
+    // strace 被入口杀掉：被跟的进程一起死，这一跑以信号收尾，杀完以后的那一步没走到
+    writeFileSync(join(dir, 'kill.mjs'), [`import { readFileSync, writeFileSync } from 'node:fs'`,
+      `let pid = process.ppid`,
+      `while (pid > 1) { const st = readFileSync('/proc/' + pid + '/status', 'utf8'); if (/^Name:\\s+strace$/m.test(st)) { try { process.kill(pid, 'SIGKILL') } catch {} break }`,
+      `  pid = Number(/PPid:\\s+(\\d+)/.exec(st)[1]) }`, `await new Promise(done => setTimeout(done, 1000))`,
+      `writeFileSync(${JSON.stringify(join(dir, 'survived'))}, '')`, ''].join('\n'))
+    const killed = run('kill', join(dir, 'kill.mjs'), [])
+    eq('S1.a 运行时（直连）：入口顺着父进程杀掉 strace，被跟的入口一起死，这一跑不以 0 收尾，杀完以后那一步没走到',
+      [killed.r.status === 0, existsSync(join(dir, 'survived'))], [false, false])
     // render 先跑：人工反馈模板要读它存下的候选轮次
-    const S = (f: string) => join(repo, 'scripts', f)
+    const runs: [string, string[]][] = [['render', ['--dir', task]], ['feedback-template', ['--dir', task]], ['sender', ['--dir', task, '--name', 'Alex']],
+      ['calibration', ['version', '--dir', task]], ['lessons', ['list']], ['probe-ig-paging', ['--keyword', 'smoothie']]]
+    // 这张是手写的：用户会跑的入口（package.json 里的命令）多一个，这一条先红，逼着给它在上面加一跑（或它本来就在观察器那四个里）
+    eq('S1.a 运行时（直连）：观察器那四个入口加上面这几跑，正好是 package.json 里用户会跑的全部入口',
+      [...new Set([...OBSERVER_ENTRIES, ...runs.map(([n]) => n)])].map(n => `scripts/${n}.ts`).sort(),
+      productEntries(rf(join(repo, 'package.json'), 'utf8')).entries.slice().sort())
     eq('S1.a 运行时（直连）：render、人工反馈模板、发件人、校准版本、经验库、翻页探针在 strace 下各照常收尾，一次连网也没有',
-      [traced('render', S('render.ts'), ['--dir', task]), traced('feedback-template', S('feedback-template.ts'), ['--dir', task]),
-        traced('sender', S('sender.ts'), ['--dir', task, '--name', 'Alex']), traced('calibration', S('calibration.ts'), ['version', '--dir', task]),
-        traced('lessons', S('lessons.ts'), ['list']), traced('probe-ig-paging', S('probe-ig-paging.ts'), ['--keyword', 'smoothie'])],
-      Array.from({ length: 6 }, () => [0, true, []]))
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+      runs.map(([n, args]) => traced(n, join(repo, 'scripts', `${n}.ts`), args)), runs.map(() => [0, true, []]))
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(logs, { recursive: true, force: true }) }
   criterion('S1.a')
 }
 })

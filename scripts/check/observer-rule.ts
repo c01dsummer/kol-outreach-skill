@@ -440,7 +440,7 @@ export function sandboxModulePath(repoRoot: string, modulesReal: string, resolve
  * 可写的只有 `rw` 那几个目录；`--tmpfs /tmp` 排在仓库与它们前面，落在 /tmp 底下的也照样挂得上。
  */
 export function sandboxArgs(l: Layout, run: { empty: string; rw: readonly string[]; chdir: string }): string[] {
-  return ['--unshare-net', '--die-with-parent', '--new-session',
+  return ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session',
     ...l.system.flatMap(p => p.kind === 'symlink' ? ['--symlink', p.target!, p.path] : p.kind === 'dir' ? ['--ro-bind', p.path, p.path] : []),
     '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--ro-bind', l.node, l.node,
     ...l.repo.flatMap(p => p.kind === 'absent' ? [] : ['--ro-bind', posix.join(l.repoRoot, p.path), posix.join(l.repoRoot, p.path)]),
@@ -472,12 +472,18 @@ export const layoutId = (l: Layout, bwrap: { path: string; sha256: string; versi
 /**
  * 起入口时套在 bwrap 外面的 strace 的参数（输出文件 `-o` 由运行器接在后面）。strace 是 Linux 上看进程系统调用的标准工具：
  * 内核在每一次建套接字、连接、发包时停下来交给它记，入口怎么拿到连网的办法（fetch、`net`、Node 内部绑定、拆开拼的名字）都一样记得到。
- * `-f` 连入口起的线程与子进程一起跟；`--seccomp-bpf` 只在下面这几个调用上停，不拖慢别的；`--kill-on-exit` 让 strace 被打死时
+ * 跟哪些调用用 strace 自己维护的那一类 `%network`（所有网络相关的系统调用，不在这里手写一张名单），外加起进程的 `execve`。
+ * `-f` 连入口起的线程与子进程一起跟；`--seccomp-bpf` 只在这几类调用上停，不拖慢别的；`--kill-on-exit` 让 strace 被打死时
  * 被跟的进程一起死，入口杀掉它也只会把这一跑变成信号故障；`-s` 放长字符串，入口路径不被截断。
+ * 另有一条路不经网络那一类调用：io_uring（内核的批量提交接口）能把连接交给内核代办，strace 看不见那一次连接。
+ * 所以 `io_uring_setup` 一律由 strace 当场拒掉（`inject`，让它返回「没有这个调用」），记录里也留一行
  */
 export const STRACE_ARGS = ['-f', '-q', '--seccomp-bpf', '--kill-on-exit', '-s', '4096', '-e', 'signal=none',
-  '-e', 'trace=execve,socket,connect,sendto,sendmsg,sendmmsg'] as const
-/** 不算连网的两种套接字：本机进程之间的（AF_UNIX）与问内核网卡的（AF_NETLINK）。bwrap 建沙箱、观察器查网卡用的就是这两种 */
+  '-e', 'inject=io_uring_setup:error=ENOSYS', '-e', 'trace=execve,%network,io_uring_setup'] as const
+/**
+ * 不算连网的两种套接字：本机进程之间的（AF_UNIX）与问内核网卡的（AF_NETLINK）。bwrap 建沙箱、观察器查网卡用的就是这两种。
+ * AF_UNIX 往有路径的地址连、发时另看路径（`unixLocal`）：只有沙箱自己的 `/tmp` 里的才算本机
+ */
 export const LOCAL_FAMILIES: readonly string[] = ['AF_UNIX', 'AF_NETLINK']
 const QUOTED = /"((?:[^"\\]|\\.)*)"/g
 /** strace 打的字符串字面量还原成原文：它把不可打印的与非 ASCII 的字节写成 `\NNN`、`\xNN`，引号与反斜杠前面加反斜杠 */
@@ -496,6 +502,8 @@ export function straceString(s: string): string {
 }
 /** strace 记录里一个地址结构写成人读得懂的那一串：IPv4、IPv6 带端口，别的写族名 */
 const where = (addr: string): string => {
+  const unix = /sun_path=(@?)"((?:[^"\\]|\\.)*)"/.exec(addr)
+  if (unix) return `本机套接字 ${unix[1]}${straceString(unix[2])}`
   const v4 = /sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]+)"\)/.exec(addr)
   const v6 = /sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]+)"/.exec(addr)
   return v4 ? `${v4[2]}:${v4[1]}` : v6 ? `[${v6[2]}]:${v6[1]}` : addr.split(',')[0].replace('sa_family=', '')
@@ -505,12 +513,31 @@ export interface Traced {
   root: number | undefined
   /** 记录里有没有成功起过这一份 node、参数里带着这个入口：没有就说明这一跑没被跟上，什么连接也不能算没有 */
   entry: boolean
-  /** 连网的那几次：建了 AF_UNIX、AF_NETLINK 以外的套接字，或往这两种以外的地址连、发。写成「连 127.0.0.1:9」这样的一句，去重 */
+  /**
+   * 连网的那几次：建了 AF_UNIX、AF_NETLINK 以外的套接字，或往这两种以外的地址连、发，或往沙箱 `/tmp` 以外的本机套接字连、发。
+   * 写成「连 127.0.0.1:9」这样的一句，去重
+   */
   direct: string[]
 }
 /**
+ * 不经观察器、只套 strace 跑一个入口时的沙箱参数（`s1-runtime-direct` 用）：与观察器同一个做法，断网、另起用户命名空间
+ * （沙箱里的进程碰不着 strace 打开着的记录），/tmp 是新的空目录，`hidden`（放记录的目录）盖成空的，只把这一跑的 `dir` 绑进去可写
+ */
+export const traceSandbox = (dir: string, hidden: string): string[] => ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session',
+  '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', hidden, '--bind', dir, dir, '--chdir', dir]
+/**
+ * AF_UNIX 地址算不算没出沙箱：没有路径（匿名的）、抽象地址（`@` 开头，跟着网络命名空间走，断网的沙箱里只有自己的）、
+ * 沙箱自己的 `/tmp`（每一跑新挂的空目录）里的才算。别的路径（`/run` 下面的服务这一类）是沙箱外的进程在听，可能替入口连网
+ */
+export const unixLocal = (addr: string): boolean => {
+  const path = /sun_path=(@?)"((?:[^"\\]|\\.)*)"/.exec(addr)
+  return path === null || path[1] === '@' || straceString(path[2]).startsWith('/tmp/')
+}
+/**
  * 读 strace 的记录（参数照 `STRACE_ARGS`）。每行开头是进程号，后面是一次系统调用：被打断的那半行（`<unfinished ...>`）参数已经全了，
- * 接上的那半行（`<... resumed>`）不带参数、不看。判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`，不按主机名猜
+ * 接上的那半行（`<... resumed>`）不带参数、不看。判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`，不按主机名猜。
+ * 兜底的是建套接字那一行（要往外连先得建一个非本机的套接字）；连、发那几行写明连到了哪儿。发的数据排在地址前面，
+ * 认地址时不跨 `{`：数据里伪造的一段地址吞不掉后面真的那一段，每一段都看
  */
 export function readTrace(log: string, node: string, target: string): Traced {
   let root: number | undefined, entry = false
@@ -526,8 +553,9 @@ export function readTrace(log: string, node: string, target: string): Traced {
     } else if (call === 'socket') {
       const family = rest.split(',')[0].trim()
       if (!LOCAL_FAMILIES.includes(family)) direct.add(`建了 ${family} 套接字`)
-    } else for (const a of rest.matchAll(/\{sa_family=([^,}]+)([^}]*)\}/g))
-      if (!LOCAL_FAMILIES.includes(a[1])) direct.add(`${call === 'connect' ? '连' : '发往'} ${where(a[0].slice(1))}`)
+    } else for (const a of rest.matchAll(/\{sa_family=([^,{}]+)([^{}]*)\}/g))
+      if (!LOCAL_FAMILIES.includes(a[1]) || (a[1] === 'AF_UNIX' && !unixLocal(a[2])))
+        direct.add(`${call === 'connect' ? '连' : '发往'} ${where(a[0].slice(1))}`)
   }
   return { root, entry, direct: [...direct] }
 }
@@ -547,11 +575,14 @@ export function traceCertProblems(t: Traced | undefined, port: string): string[]
 /**
  * 把 strace 记下的那一份叠到一次观察上（ADR-280）。`t` 是 `undefined` 时这一跑没有记录（strace 没起来或没写出）。
  * 入口真连了网：不管事件里怎么说，都判观察器故障，原因第一句写明连到了哪儿 —— 读的人一眼看得出是连了不该连的地方，
- * 不是脚本或设施的毛病；原来已是故障的，原来那句接在后面。没有记录或记录里没有入口起来的那一行：原来判成立的也不算，
- * 判观察器故障（这一跑连没连网说不清）；原来已是故障的照旧
+ * 不是脚本或设施的毛病。原来已是设施故障的，保留原来那一因，连到了哪儿补在原因后面；原来是夹具不成立的，原来那句接在后面。
+ * 没有记录或记录里没有入口起来的那一行：原来判成立的也不算，判观察器故障（这一跑连没连网说不清）；原来已是故障的照旧
  */
 export function withTrace(j: Judged, t: Traced | undefined): Judged {
   const before = j.outcome.kind === 'observed' ? '' : `；另有：${j.outcome.reason}`
+  // 原来已是故障的（没装上观察器、被信号打死……），最早坏的那一样仍是那一因；操作系统那一层记下的连接只补进原因
+  if (t !== undefined && t.direct.length && j.outcome.kind === 'facility')
+    return { ...j, outcome: { ...j.outcome, reason: `${j.outcome.reason}；操作系统那一层另记下：${t.direct.join('，')}` } }
   if (t !== undefined && t.direct.length)
     return { ...j, outcome: { kind: 'facility', cause: 'observer', reason: `入口绕过观察器连了网络（操作系统那一层记下的）：${t.direct.join('，')}${before}` } }
   if (j.outcome.kind !== 'observed' || (t !== undefined && t.entry)) return j

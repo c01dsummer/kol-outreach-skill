@@ -147,6 +147,8 @@ const FAULTS: [FaultControl, FacilityCause, string, (r: ObservedRun) => boolean]
   // ADR-280：预加载拦不到的那条路，由 strace 记下；入口照常以 0 收尾，原因第一句写明连到了哪儿
   ['direct', 'observer', '入口把名字拆开拼、经 Node 内部绑定直连、吞掉失败：操作系统那一层记下这次连接，原因写明连到了哪儿，判观察器故障',
     r => r.status === 0 && reason(r).startsWith('入口绕过观察器连了网络（操作系统那一层记下的）：') && reason(r).includes('连 127.0.0.1:9')],
+  ['tamper', 'observer', '照 direct 直连完，再顺着父进程去改 strace 打开着的记录：沙箱另起了用户命名空间，改不着，这次连接照样记着，判观察器故障',
+    r => r.status === 0 && reason(r).startsWith('入口绕过观察器连了网络（操作系统那一层记下的）：') && reason(r).includes('连 127.0.0.1:9')],
   ['elsewhere', 'observer', '脚本照产品入口那样只许连 TikHub，请求路径对得上、去的是别家：观察器叫停入口，原因第一句写明去了别家的哪儿，判观察器故障',
     r => r.status === 97 && reason(r).startsWith('请求去了只许连的 https://api.tikhub.io 以外的地方：https://observer-control.invalid')],
 ]

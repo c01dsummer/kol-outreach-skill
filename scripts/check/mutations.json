@@ -26426,8 +26426,8 @@
       "req": "harness",
       "why": "沙箱参数里没有断网：入口与宿主共用网络",
       "file": "scripts/check/observer-rule.ts",
-      "find": "return ['--unshare-net', '--die-with-parent', '--new-session',",
-      "replace": "return ['--die-with-parent', '--new-session',",
+      "find": "return ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session',",
+      "replace": "return ['--unshare-user', '--die-with-parent', '--new-session',",
       "by": "test",
       "kills": ["观察器沙箱参数：先断网，根是空的，只读照搬系统目录、node、仓库里那几样，/tmp 是空 tmpfs，gh 配置目录空 tmpfs，仓库根 .env 与 .env.local 盖成空文件，可写目录绑在最后"]
     },
@@ -26709,7 +26709,7 @@
       "find": "'--', NODE, ...execArgv, target, ...o.args]",
       "replace": "'--', NODE, ...execArgv, target]",
       "by": "test",
-      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-cb",
@@ -26759,7 +26759,7 @@
       "find": "writeFileSync(join(dir, 'stdout.txt'), stdout)",
       "replace": "writeFileSync(join(dir, 'stdout.txt'), stderr)",
       "by": "test",
-      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-cg",
@@ -26769,7 +26769,7 @@
       "find": "...(env.TIKHUB_API_KEY === undefined ? {} :",
       "replace": "...(true ? {} :",
       "by": "test",
-      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-ch",
@@ -26779,7 +26779,7 @@
       "find": "writeFileSync(join(dir, 'result.json'), json({ run, entry",
       "replace": "writeFileSync(join(dir, 'result.json'), json({ run: '', entry",
       "by": "test",
-      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-ci",
@@ -45279,8 +45279,8 @@
       "req": "harness",
       "why": "读 strace 记录时不看连、发往的地址 —— 连了别处也不算",
       "file": "scripts/check/observer-rule.ts",
-      "find": "if (!LOCAL_FAMILIES.includes(a[1])) direct.add(",
-      "replace": "if (false) direct.add(",
+      "find": "if (!LOCAL_FAMILIES.includes(a[1]) || (a[1] === 'AF_UNIX' && !unixLocal(a[2])))",
+      "replace": "if (false)",
       "by": "test",
       "kills": [
         "strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重",
@@ -45321,7 +45321,7 @@
       "replace": "if (false)",
       "by": "test",
       "kills": [
-        "叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来已是故障的，原来那句接在后面"
+        "叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来是夹具不成立的，原来那句接在后面"
       ]
     },
     {
@@ -45407,6 +45407,127 @@
       "by": "test",
       "kills": [
         "观察器判定：脚本只许连一处，事件里却记着去了别处的请求被答了（预加载比错了），判观察器故障、请求序号或结局对不上"
+      ]
+    },
+    {
+      "id": "M-H280-m",
+      "req": "harness",
+      "why": "原来已是设施故障的那一跑一连网就改判观察器故障 —— 最早坏的那一因被盖掉，认证里「没装上观察器」那一项判不准",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "if (t !== undefined && t.direct.length && j.outcome.kind === 'facility')",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "叠上记录：原来已是设施故障的（没装上观察器、被信号打死）连了网，仍判原来那一因，记下的连接补在原因后面"
+      ]
+    },
+    {
+      "id": "M-H280-n",
+      "req": "harness",
+      "why": "strace 不再拒掉 io_uring_setup —— 入口能把连接交给内核代办，strace 一行也记不到",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "'-e', 'inject=io_uring_setup:error=ENOSYS', ",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "S1.a 运行时（直连）：入口经子进程调 io_uring_setup，strace 当场拒掉（拿到「没有这个调用」），照常以 0 收尾、一次连网也没有"
+      ]
+    },
+    {
+      "id": "M-H280-o",
+      "req": "harness",
+      "why": "strace 不跟入口起的线程与子进程 —— 在子进程里连网记不到",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "export const STRACE_ARGS = ['-f', '-q',",
+      "replace": "export const STRACE_ARGS = ['-q',",
+      "by": "test",
+      "kills": [
+        "strace 的参数：跟线程与子进程、只停在建套接字、连接、发包与起进程上、strace 被打死时被跟的一起死",
+        "S1.a 运行时（直连）：入口起一个子进程、在子进程里直连，strace 跟着子进程记下了这次连接"
+      ]
+    },
+    {
+      "id": "M-H280-p",
+      "req": "harness",
+      "why": "strace 被打死时被跟的入口不跟着死 —— 入口杀掉 strace 就能接着连网、没人记（今天沙箱的 --die-with-parent 也会带走入口，实跑那一条因此不红，只有参数这一条守它）",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "'--seccomp-bpf', '--kill-on-exit', ",
+      "replace": "'--seccomp-bpf', ",
+      "by": "test",
+      "kills": [
+        "strace 的参数：跟线程与子进程、只停在建套接字、连接、发包与起进程上、strace 被打死时被跟的一起死"
+      ]
+    },
+    {
+      "id": "M-H280-q",
+      "req": "harness",
+      "why": "观察器沙箱不另起用户命名空间 —— 以 root 跑时入口经 /proc 改得着 strace 的记录",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "return ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session',",
+      "replace": "return ['--unshare-net', '--die-with-parent', '--new-session',",
+      "by": "test",
+      "kills": [
+        "观察器沙箱参数：先断网，根是空的，只读照搬系统目录、node、仓库里那几样，/tmp 是空 tmpfs，gh 配置目录空 tmpfs，仓库根 .env 与 .env.local 盖成空文件，可写目录绑在最后"
+      ]
+    },
+    {
+      "id": "M-H280-r",
+      "req": "harness",
+      "why": "只套 strace 跑入口时沙箱不另起用户命名空间 —— 以 root 跑时入口改得着记录",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "export const traceSandbox = (dir: string, hidden: string): string[] => ['--unshare-net', '--unshare-user',",
+      "replace": "export const traceSandbox = (dir: string, hidden: string): string[] => ['--unshare-net',",
+      "by": "test",
+      "kills": [
+        "只套 strace 跑入口时的沙箱参数：断网、另起用户命名空间（碰不着 strace 打开着的记录），/tmp 新的空目录，放记录的目录盖成空的，只把这一跑的目录绑进去"
+      ]
+    },
+    {
+      "id": "M-H280-s",
+      "req": "harness",
+      "why": "本机套接字一律不算连网 —— 经沙箱外的服务（/run 下面那一类）代连看不见",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "return path === null || path[1] === '@' || straceString(path[2]).startsWith('/tmp/')",
+      "replace": "return true",
+      "by": "test",
+      "kills": [
+        "strace 记录：本机套接字只认匿名的、抽象地址、沙箱自己 /tmp 里的；往别的路径（沙箱外的服务）连、发都算连网，写明是哪个套接字"
+      ]
+    },
+    {
+      "id": "M-H280-t",
+      "req": "harness",
+      "why": "认地址时跨过 `{` —— 发的数据里伪造一段本机地址就吞掉后面真的那一段",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "rest.matchAll(/\\{sa_family=([^,{}]+)([^{}]*)\\}/g)",
+      "replace": "rest.matchAll(/\\{sa_family=([^,}]+)([^}]*)\\}/g)",
+      "by": "test",
+      "kills": [
+        "strace 记录：发的数据里伪造一段本机地址，吞不掉后面真的那一段地址"
+      ]
+    },
+    {
+      "id": "M-H280-u",
+      "req": "harness",
+      "why": "预加载取 Request 的地址用入口改得着的读取器 —— 别家的地址读起来像只许连的那一家就答了",
+      "file": "scripts/check/observer-preload.ts",
+      "find": "href = input instanceof Request ? apply(requestUrl, input, []) as string : String(input)",
+      "replace": "href = input instanceof Request ? input.url : String(input)",
+      "by": "test",
+      "kills": [
+        "观察器预加载：入口给 Request 换了 url 读取器、让别家的地址读起来像只许连的那一家，照样认出去了别家、叫停入口并写明"
+      ]
+    },
+    {
+      "id": "M-H280-v",
+      "req": "harness",
+      "why": "观察器叫停用入口改得着的 process.exit —— 入口先换掉它，脚本外的请求叫停不了",
+      "file": "scripts/check/observer-preload.ts",
+      "find": "  try { apply(exit, process, [OBSERVER_EXIT]) } catch { /* \u4e0b\u9762\u515c\u5e95 */ }\n  return apply(reallyExit, process, [OBSERVER_EXIT]) as never",
+      "replace": "  return process.exit(OBSERVER_EXIT)",
+      "by": "test",
+      "kills": [
+        "观察器预加载：入口先换掉 process.exit 与 process.reallyExit，脚本外的请求照样叫停入口、以观察器的退出码退出，退出时仍写 close"
       ]
     },
     {

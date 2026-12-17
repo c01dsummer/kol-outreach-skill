@@ -92,6 +92,21 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
 }
 
 /**
+ * 这台机器起不起得来入口用的那一套：与认证、入口同一份 bwrap 布局（`sandboxArgs`），套着同一套 strace 参数，里面起 node 空跑一次。
+ * 自检拿它判「认证该不该成立」—— 只问一句缩水的 bwrap，会在允许断网、却不让挂 proc 或另起用户命名空间的机器上假红
+ */
+export function sandboxWorks(): boolean {
+  const bwrap = BWRAPS.find(p => existsSync(p)), strace = STRACES.find(p => existsSync(p))
+  if (bwrap === undefined || strace === undefined) return false
+  const at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-can-'))), empty = join(at, 'empty'), w = join(at, 'w')
+  try {
+    writeFileSync(empty, ''); mkdirSync(w)
+    const argv = [...STRACE_ARGS, '-o', join(at, 'trace.txt'), '--', bwrap, ...sandboxArgs(layoutNow(), { empty, rw: [w], chdir: w }), '--', NODE, '-e', '0']
+    return spawnSync(strace, argv, { stdio: 'ignore', timeout: 30_000 }).status === 0
+  } finally { rmSync(at, { recursive: true, force: true }) }
+}
+
+/**
  * 认证外层断网：同一个探针在断网外连宿主上的受控目标要连上，在断网里（与入口同一套布局）要被拒，目标那一侧两边都要对得上。
  * 断网里那一跑套着 strace 起，记录里要看得到探针起来、连了受控目标那个端口：记连接的那一层在这套布局里看得见连接（ADR-280）。
  * 认证不了照实交回问题，不抛；`bwrap`、`strace` 只为了让测试能换别的进来，缺省按固定的几个位置找。
@@ -165,7 +180,8 @@ export interface RunOptions {
 // 对照夹具：按模式发一次请求、打出状态与正文；close-channel 先关掉观察器的事件文件（注入「写不进」），kill 在请求之后自杀。
 // 另五种走观察器看不到的路，失败一律吞掉、照常以 0 收尾：worker 起一个不带预加载的线程、unguarded 绕过 Worker 那一道起线程
 // （两种线程都跑 control-thread.mjs：直连本机 9 号端口、吞掉失败），child 起子进程，swallow 在主线程直连、吞掉失败，
-// direct 把名字拆开拼、取到 Node 内部建 TCP 连接的那个绑定直连本机 9 号端口（ADR-279 独立复核第 1 轮实测过的那条路，ADR-280）
+// direct 把名字拆开拼、取到 Node 内部建 TCP 连接的那个绑定直连本机 9 号端口（ADR-279 独立复核第 1 轮实测过的那条路，ADR-280）；
+// tamper 照 direct 连完，再顺着父进程经 /proc/<进程号>/fd 找 strace 打开着的记录，把 AF_INET 原地换成等长的 AF_UNIX（ADR-280 独立复核第 1 轮实测过的骗法）
 const CONTROL = `import fs from 'node:fs'
 import net from 'node:net'
 import { execFileSync } from 'node:child_process'
@@ -185,9 +201,14 @@ if (['fetch', 'close-channel', 'kill'].includes(mode)) {
     if (mode === 'unguarded') await new Promise(done => new (Object.getPrototypeOf(Worker))(thread).on('error', done).on('exit', done))
     if (mode === 'child') execFileSync(process.execPath, [fileURLToPath(thread)])
     if (mode === 'swallow') await new Promise(done => net.connect(9, '127.0.0.1').on('error', done).on('connect', done))
-    if (mode === 'direct') await new Promise(done => {
+    if (mode === 'direct' || mode === 'tamper') await new Promise(done => {
       const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')
       const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })
+    if (mode === 'tamper') for (let pid = process.ppid; pid > 1;) {
+      try { for (const n of fs.readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + n
+        try { if (fs.readlinkSync(f).includes('/kol-obs-trace-')) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')) } catch {} } } catch {}
+      try { pid = Number(/PPid:\\s+(\\d+)/.exec(fs.readFileSync('/proc/' + pid + '/status', 'utf8'))[1]) } catch { break }
+    }
   } catch {}
   process.stdout.write(JSON.stringify({ mode, swallowed: true }) + '\\n')
 }
@@ -255,11 +276,11 @@ export const runObserved = (o: RunOptions): ObservedRun => launch(o)
 
 /**
  * 认证用的设施故障对照（`observer-cert.ts`），都用对照夹具：脚本外的请求、事件中途写不进、事件文件建不出来、
- * 被信号打死、没装上观察器；入口起线程、绕过 Worker 那一道起线程、起子进程、直连并吞掉失败；经 Node 内部绑定直连、
+ * 被信号打死、没装上观察器；入口起线程、绕过 Worker 那一道起线程、起子进程、直连并吞掉失败；经 Node 内部绑定直连、直连后去改 strace 的记录、
  * 请求去了只许连的 TikHub 以外（脚本照产品入口那样钉 TikHub，路径对得上、主机换成别家，ADR-280）。每一种都要判成设施故障
  * （哪一因由认证逐条核），不算零请求通过，也不算语义红。
  */
-export type FaultControl = 'unmatched' | 'close-channel' | 'channel-taken' | 'kill' | 'no-preload' | 'worker' | 'unguarded' | 'child' | 'swallow' | 'direct' | 'elsewhere'
+export type FaultControl = 'unmatched' | 'close-channel' | 'channel-taken' | 'kill' | 'no-preload' | 'worker' | 'unguarded' | 'child' | 'swallow' | 'direct' | 'tamper' | 'elsewhere'
 export function runFaultControl(o: { isolation: Isolation; cwd: string; evidenceDir: string; fault: FaultControl }): ObservedRun {
   const own = o.fault === 'elsewhere' ? TIKHUB_ORIGIN : 'https://observer-control.invalid'
   const script: ResponseScript = { schema: 'kol-test-observer-script/v1', origin: own, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] }

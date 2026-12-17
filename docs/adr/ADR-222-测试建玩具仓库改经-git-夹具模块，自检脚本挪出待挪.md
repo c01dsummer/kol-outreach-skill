@@ -99,4 +99,4 @@
 
 > ⚠️ 续挂：ADR-222「observer-cert-entry 在那台机器上为什么红」 · 在 ADR-279 那条改动上响了：它改了 `observer-cert.ts` 里 render 那条阳性对照的脚本（写明 origin），不动认证怎么判 · 到 2027-01-17 · 因为那台机器为什么红要在那台机器上查，这条改动查不了
 
-> ⚠️ 续挂：ADR-222「observer-cert-entry 在那台机器上为什么红」 · 在 ADR-280 那条改动上响了：它给 `observer-cert.ts` 加了两条设施故障对照（经内部绑定直连、去了只许连的那一家以外），不动认证怎么判 · 到 2027-01-17 · 因为那台机器为什么红要在那台机器上查，本条查不了
+> ⚠️ 已还：ADR-222「观察器认证探针与认证用的沙箱参数不同」 · 还在 ADR-280：自检 `observer-cert-entry` 改问 `sandboxWorks`，用的就是认证与入口那一份 bwrap 布局、套着同一套 strace，空跑一次 node

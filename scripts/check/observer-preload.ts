@@ -46,10 +46,15 @@ const HANDOFF = 'kol-test-observer'
 
 let fd: number | undefined
 let run = ''
+// 加载那一刻的退出函数（ADR-280）：入口后来换掉 process.exit 或它最后调的 process.reallyExit，叫停照样退得出去
+type Exits = { exit: (code: number) => never; reallyExit: (code: number) => never }
+const { exit, reallyExit } = process as unknown as Exits
 /** 叫停。主线程里整个入口进程退出；别的线程里只结束那个线程 —— 故障已经记在事件里，判的一侧照样判观察器故障 */
 function stop(why: string): never {
   try { writeSync(2, `${OBSERVER_MARK} ${why}\n`) } catch { /* 照样叫停 */ }
-  process.exit(OBSERVER_EXIT)
+  // 走原装的 exit（退出时的回调照常跑，close 那一行写得进去）；它最后调的 reallyExit 被换掉、返回了，直接调原装的那一个
+  try { apply(exit, process, [OBSERVER_EXIT]) } catch { /* 下面兜底 */ }
+  return apply(reallyExit, process, [OBSERVER_EXIT]) as never
 }
 /** 写一行事件；写不进去就叫停 —— 不能让一次没记下的请求被答出去 */
 function put(event: Record<string, unknown>): void {
