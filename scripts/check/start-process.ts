@@ -61,6 +61,7 @@ interface ExecFileSync {
  * 抛错时看错误上的 `pid`；`spawn` 等 Node 发出 `spawn` 事件。
  * 分两步是为了让发起时的上下文（比如当时在跑哪一组）不被异步的那一下带到别处去。
  * 被上面三条拦下的、程序名不是字符串的，都起不成，回调不会被叫。
+ * 旁听者自己出错不改调用方拿到的结果、不挡别的旁听者：各自接住，留到这一下之后再抛（`later`）。
  */
 export type LaunchWatcher = (file: string, args: readonly string[]) => () => void
 const watchers = new Set<LaunchWatcher>()
@@ -74,14 +75,20 @@ function announce(file: unknown, rest: readonly unknown[]): (() => void)[] {
   if (typeof file !== 'string' || watchers.size === 0) return []
   const [args] = rest
   const argv = Array.isArray(args) ? args.filter((a): a is string => typeof a === 'string') : []
-  return [...watchers].map(w => w(file, argv))
+  return [...watchers].flatMap(w => {
+    try { return [w(file, argv)] } catch (e) { later(e); return [] }
+  })
 }
+// 旁听者出的错不许改掉调用方拿到的东西（结果、抛出的错），也不许挡住别的旁听者：各自接住，留到这一下之后再抛 —— 不吞，测试照样整跑红
+const later = (e: unknown): void => { queueMicrotask(() => { throw e }) }
 /** 起成了没有：Node 还回的结果（或抛出的错误）上带着大于 0 的 `pid` */
 const started = (r: unknown): boolean => {
   const pid = typeof r === 'object' && r !== null ? (r as { pid?: unknown }).pid : undefined
   return typeof pid === 'number' && pid > 0
 }
-const tell = (done: readonly (() => void)[]): void => { for (const d of done) d() }
+const tell = (done: readonly (() => void)[]): void => {
+  for (const d of done) { try { d() } catch (e) { later(e) } }
+}
 
 export const spawn: Spawn = ((file: unknown, ...rest: unknown[]) => {
   const done = announce(file, rest)

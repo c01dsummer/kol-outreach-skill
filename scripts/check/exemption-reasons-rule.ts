@@ -260,10 +260,12 @@ export interface CatalogExemption {
 export function catalogExemptionFaults(
   exemptions: readonly CatalogExemption[],
   facts: {
-    /** 现行需求与判据的编号（作废的不在里面） */
-    readonly live: ReadonlySet<string>
-    /** 两份覆盖记录里认领过的需求号与判据号 */
+    /** 现行判据的编号（作废的不在里面；只有判据号，没有需求号 —— `covered_by` 点的是判据） */
+    readonly liveCriteria: ReadonlySet<string>
+    /** 两份覆盖记录里认领过的需求号与判据号：整条豁免的判据被认领了没有，按需求号认领的也算 */
     readonly claimed: ReadonlySet<string>
+    /** 只算按判据号认领的：接手另一半的判据要有它自己的认领，按需求号的整条认领不算 */
+    readonly criterionClaimed: ReadonlySet<string>
     /** 变异目录里全部变异记在谁名下 */
     readonly mutations: readonly { readonly req: string }[]
   },
@@ -279,9 +281,9 @@ export function catalogExemptionFaults(
       continue
     }
     for (const id of e.covered_by as string[]) {
-      if (!facts.live.has(id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可需求登记表里没有这一条（或已作废）`)
+      if (!facts.liveCriteria.has(id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）`)
       else {
-        if (!facts.claimed.has(id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可这一跑没有测试认领 ${id}`)
+        if (!facts.criterionClaimed.has(id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可这一跑没有测试认领 ${id}`)
         if (!facts.mutations.some(m => m.req === id)) faults.push(`${e.req}：豁免说另一半由 ${id} 接手，可 ${id} 名下没有一条变异`)
       }
     }

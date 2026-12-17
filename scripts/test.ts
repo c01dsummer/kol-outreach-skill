@@ -32523,9 +32523,10 @@ await group('h-exemption-reasons-rule', async () => {
       ['scripts/a.ts：这一跑自检已经起过它，豁免用不上了'], ['scripts/a.ts：它已经是检查链里的一步，豁免用不上了']])
 
   // ── 变异目录里验收判据的显式豁免 ──
-  const live = new Set(['X1', 'X1.a', 'X1.b', 'X1.c', 'X2.a'])
+  const liveCriteria = new Set(['X1.a', 'X1.b', 'X1.c', 'X2.a'])
+  // claimed 里带点的是判据号，不带点的是按需求号的整条认领
   const cat = (exemptions: Parameters<typeof catalogExemptionFaults>[0], claimed: string[] = ['X1.b', 'X1.c'], muts = ['X1.b', 'X1.c']) =>
-    catalogExemptionFaults(exemptions, { live, claimed: new Set(claimed), mutations: muts.map(req => ({ req })) })
+    catalogExemptionFaults(exemptions, { liveCriteria, claimed: new Set(claimed), criterionClaimed: new Set(claimed.filter(c => c.includes('.'))), mutations: muts.map(req => ({ req })) })
   eq('豁免核查：整条豁免的判据没有认领、点名接手的判据都还在且有认领有负片，就不报',
     [cat([{ req: 'X1.a', scope: '整条' }]), cat([{ req: 'X1.a', scope: '整条（玩具）', covered_by: ['X1.b', 'X1.c'] }])], [[], []])
   eq('豁免核查：整条豁免的判据这一跑被认领了就报；只豁免一部分的、没写范围的被认领了不报',
@@ -32533,11 +32534,14 @@ await group('h-exemption-reasons-rule', async () => {
     [['X1.a：豁免说整条没有判定能认领，可这一跑有测试认领了它 —— 撤掉豁免，或撤掉那条认领'], [], []])
   eq('豁免核查：点名接手的判据不在现行登记表里、没有认领、名下没有变异，各报各的',
     [cat([{ req: 'X1.a', scope: '一半', covered_by: ['X9.z'] }]), cat([{ req: 'X1.a', scope: '一半', covered_by: ['X2.a'] }], ['X1.b'], ['X1.b'])],
-    [['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条（或已作废）'],
+    [['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）'],
       ['X1.a：豁免说另一半由 X2.a 接手，可这一跑没有测试认领 X2.a', 'X1.a：豁免说另一半由 X2.a 接手，可 X2.a 名下没有一条变异']])
+  eq('豁免核查：covered_by 点的是需求号不算，哪怕那条需求有整条认领、有变异',
+    cat([{ req: 'X1.a', scope: '一半', covered_by: ['X2'] }], ['X1.b', 'X2'], ['X1.b', 'X2']),
+    ['X1.a：豁免说另一半由 X2 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）'])
   eq('豁免核查：目录里第二条豁免才错、covered_by 里第二个编号才错，也报',
     cat([{ req: 'X1.c', scope: '一半', covered_by: ['X1.b'] }, { req: 'X1.a', scope: '一半', covered_by: ['X1.b', 'X9.z'] }]),
-    ['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条（或已作废）'])
+    ['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）'])
   eq('豁免核查：covered_by 不是一组非空的编号就报',
     [cat([{ req: 'X1.a', covered_by: 'X1.b' }]), cat([{ req: 'X1.a', covered_by: [] }]), cat([{ req: 'X1.a', covered_by: ['X1.b', 3] }])],
     [['X1.a：covered_by 要写成一组判据编号'], ['X1.a：covered_by 要写成一组判据编号'], ['X1.a：covered_by 要写成一组判据编号']])
@@ -32549,8 +32553,9 @@ await group('h-exemption-reasons-rule', async () => {
       feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], criteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
       feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b'])),
       feed({ exemptions: [{ req: 'X1', why: 'w', scope: '整条' }], covered: ['X1'] }).exemptionFaults(new Set(['X1'])).length,
-      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a']))],
-    [1, 1, [], 1, ['X1.a：豁免说另一半由 X1.b 接手，可需求登记表里没有这一条（或已作废）']])
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a'])),
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], covered: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b']))],
+    [1, 1, [], 1, ['X1.a：豁免说另一半由 X1.b 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）'], ['X1.a：豁免说另一半由 X1.b 接手，可这一跑没有测试认领 X1.b']])
 })
 
 // 起进程的旁听单独一组：这几条要真起进程，和不起进程的判定断言分开，免得每条判定的变异都陪着起一遍（启动乘条数上限，ADR-145）
@@ -32578,6 +32583,21 @@ await group('h-exemption-reasons-watch', async () => {
     heard, [`发起时:${node}:-e 0`, `发起时:${node}:-e process.exit(3)`, `发起时:${node}:-e 2`, `发起时:${node}:-e 1`])
   startSpawnSync(process.execPath, ['-e', '0'])
   eq('豁免核查：停止旁听以后不再报', heard.length, 4)
+
+  // 旁听者自己出错：调用方照样拿到 Node 的结果，别的旁听者照样听到，错留到这一下之后再抛（这里接住看）
+  const thrownLater: string[] = []
+  const onLater = (e: unknown): void => { thrownLater.push(String(e)) }
+  process.on('uncaughtException', onLater)
+  const heardGood: string[] = []
+  const stops = [watchLaunches(() => { throw new Error('旁听者发起时出错') }), watchLaunches(() => () => { throw new Error('旁听者起成时出错') }),
+    watchLaunches(file => () => { heardGood.push(basename(file)) })]
+  // 调用方那一下抛了什么也收成字符串去比：不让它冒出这一组，更不让上面接错的那个监听把它吞掉
+  let status: number | null | string = -1
+  try { status = startSpawnSync(process.execPath, ['-e', '0']).status } catch (e) { status = String(e) } finally { for (const s of stops) s() }
+  await new Promise<void>(done => setImmediate(done))
+  process.off('uncaughtException', onLater)
+  eq('豁免核查：旁听者出错不改调用方拿到的结果、不挡别的旁听者，错在这一下之后照样抛出来',
+    [status, heardGood, thrownLater], [0, [node], ['Error: 旁听者发起时出错', 'Error: 旁听者起成时出错']])
 })
 
 if (seenGroups.size !== GROUPS.length) {

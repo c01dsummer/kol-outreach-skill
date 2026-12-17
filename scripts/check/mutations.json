@@ -44589,7 +44589,7 @@
       "req": "harness",
       "why": "豁免说接手另一半的判据已经从登记表里拿掉或作废，说法却只是没认领没负片，看不出是判据没了",
       "file": "scripts/check/exemption-reasons-rule.ts",
-      "find": "      if (!facts.live.has(id)) faults.push",
+      "find": "      if (!facts.liveCriteria.has(id)) faults.push",
       "replace": "      if (false) faults.push",
       "by": "test",
       "kills": [
@@ -44601,7 +44601,7 @@
       "req": "harness",
       "why": "豁免说接手另一半的判据这一跑没有任何测试认领，照样不报",
       "file": "scripts/check/exemption-reasons-rule.ts",
-      "find": "        if (!facts.claimed.has(id)) faults.push",
+      "find": "        if (!facts.criterionClaimed.has(id)) faults.push",
       "replace": "        if (false) faults.push",
       "by": "test",
       "kills": [
@@ -44947,10 +44947,10 @@
     {
       "id": "M-H277-av",
       "req": "harness",
-      "why": "审计不只认登记表里现行的编号，被认领过的作废判据也当成还在",
+      "why": "按需求号的整条认领也算成接手另一半的那条判据有认领",
       "file": "scripts/check/audit-rule.ts",
-      "find": "      live, claimed:",
-      "replace": "      live: new Set([...live, ...s.criteria, ...s.entryCriteria]), claimed:",
+      "find": "criterionClaimed: new Set([...s.criteria, ...s.entryCriteria])",
+      "replace": "criterionClaimed: new Set([...s.covered, ...s.criteria, ...s.entryCriteria])",
       "by": "test",
       "kills": [
         "豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」"
@@ -45026,6 +45026,54 @@
       "by": "test",
       "kills": [
         "豁免核查：账本 —— 断言只记到当时在跑的那一组，同一句在两组里都记，不在任何组里的不记"
+      ]
+    },
+    {
+      "id": "M-H277-bc",
+      "req": "harness",
+      "why": "接手另一半的判据只要所属需求有整条认领就算有认领，那条判据自己没人认领也不报",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "facts.criterionClaimed.has(id)",
+      "replace": "facts.claimed.has(id)",
+      "by": "test",
+      "kills": [
+        "豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」"
+      ]
+    },
+    {
+      "id": "M-H277-be",
+      "req": "harness",
+      "why": "起成以后旁听者出错，调用方拿到的成了那个错，后面的旁听者也听不到",
+      "file": "scripts/check/start-process.ts",
+      "find": "  for (const d of done) { try { d() } catch (e) { later(e) } }",
+      "replace": "  for (const d of done) d()",
+      "by": "test",
+      "kills": [
+        "豁免核查：旁听者出错不改调用方拿到的结果、不挡别的旁听者，错在这一下之后照样抛出来"
+      ]
+    },
+    {
+      "id": "M-H277-bf",
+      "req": "harness",
+      "why": "发起时旁听者出错，进程根本不起，调用方拿到的成了那个错",
+      "file": "scripts/check/start-process.ts",
+      "find": "    try { return [w(file, argv)] } catch (e) { later(e); return [] }",
+      "replace": "    return [w(file, argv)]",
+      "by": "test",
+      "kills": [
+        "豁免核查：旁听者出错不改调用方拿到的结果、不挡别的旁听者，错在这一下之后照样抛出来"
+      ]
+    },
+    {
+      "id": "M-H277-bg",
+      "req": "harness",
+      "why": "旁听者出的错被悄悄吞掉，测试照样绿",
+      "file": "scripts/check/start-process.ts",
+      "find": "const later = (e: unknown): void => { queueMicrotask(() => { throw e }) }",
+      "replace": "const later = (e: unknown): void => { }",
+      "by": "test",
+      "kills": [
+        "豁免核查：旁听者出错不改调用方拿到的结果、不挡别的旁听者，错在这一下之后照样抛出来"
       ]
     }
   ],
