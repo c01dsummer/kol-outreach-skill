@@ -82,7 +82,7 @@ const toolOf = (given: string) => {
 }
 /**
  * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里，读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
- * 记录这一步自己出错时不抛，`lost` 写明为什么：临时目录建不出来时命令没起（没有 `r`）；命令跑完以后读回、抄存出错时 `r` 照常交回
+ * 记录这一步自己出错时不抛，`lost` 写明为什么：临时目录建不出来、起 strace 那一下抛出时命令没起（没有 `r`）；命令跑完以后读回、抄存出错时 `r` 照常交回
  * —— 入口已经跑过、改过文件，调用方要把这一跑判成设施故障，不能连结果一起丢掉
  */
 const traced = (strace: string, file: string, argv: readonly string[], evidence: string, opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
@@ -90,7 +90,8 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
   try { at = mkdtempSync(join(tmpdir(), 'kol-obs-trace-')) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
   const log = join(at, 'trace.txt')
   try {
-    const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts)
+    let r: SpawnSyncReturns<string>
+    try { r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
     try {
       const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
       writeFileSync(evidence, text ?? '')
