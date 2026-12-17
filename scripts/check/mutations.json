@@ -45075,6 +45075,18 @@
       "kills": [
         "豁免核查：旁听者出错不改调用方拿到的结果、不挡别的旁听者，错在这一下之后照样抛出来"
       ]
+    },
+    {
+      "id": "M-H277-bh",
+      "req": "harness",
+      "why": "审计把需求号也当成 covered_by 能点的判据，点一条有整条认领的需求就蒙过去",
+      "file": "scripts/check/audit-rule.ts",
+      "find": "liveCriteria: new Set(reqs.flatMap(r => r.accept.map(c => c.id))),",
+      "replace": "liveCriteria: new Set(reqs.flatMap(r => [r.id, ...r.accept.map(c => c.id)])),",
+      "by": "test",
+      "kills": [
+        "豁免核查：审计从需求登记表里只取判据号给 covered_by 点，需求号不算，哪怕它有整条认领、有变异"
+      ]
     }
   ],
   "exemptions": [

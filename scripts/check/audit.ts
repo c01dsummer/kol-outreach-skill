@@ -275,9 +275,7 @@ for (const [f, why] of Object.entries(JUDGMENT_EXEMPT)) {
 }
 
 // 豁免理由里能核的那一件（ADR-277）：整条豁免的判据被认领了、点名接手另一半的判据不在或没认领没负片，都是硬失败
-// covered_by 点的是判据，只给现行判据的编号
-const liveCriteria = new Set(reqs.flatMap(r => r.accept.map(c => c.id)))
-const exemptionFaults = book.exemptionFaults(liveCriteria)
+const exemptionFaults = book.exemptionFaults(reqs)
 if (exemptionFaults.length) {
   console.log(`\n  ✗ 显式豁免的理由对不上 ${exemptionFaults.length} 处：`)
   for (const f of exemptionFaults) console.log(`    ${f}`)

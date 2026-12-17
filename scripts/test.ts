@@ -32548,14 +32548,19 @@ await group('h-exemption-reasons-rule', async () => {
 
   // 审计那一头怎么喂：认领取两份覆盖记录的并集（自检认领的也算），负片按整份变异目录数
   const feed = (src: Partial<Parameters<typeof auditBook>[0]>) => auditBook({ mutations: [{ req: 'X1.b', file: 'f' }], exemptions: [], covered: [], criteria: [], entryCriteria: [], corpus: new Map(), ...src })
+  // 需求登记表的样子：X1 下有判据 X1.a、X1.b；审计入口把现行需求原样交进来
+  const reqsOf = (...ids: string[]) => [{ id: 'X1', accept: ids.map(id => ({ id })) }]
   eq('豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」',
-    [feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], entryCriteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
-      feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], criteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
-      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b'])),
-      feed({ exemptions: [{ req: 'X1', why: 'w', scope: '整条' }], covered: ['X1'] }).exemptionFaults(new Set(['X1'])).length,
-      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a'])),
-      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], covered: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b']))],
+    [feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], entryCriteria: ['X1.a'] }).exemptionFaults(reqsOf('X1.a')).length,
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], criteria: ['X1.a'] }).exemptionFaults(reqsOf('X1.a')).length,
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(reqsOf('X1.a', 'X1.b')),
+      feed({ exemptions: [{ req: 'X1', why: 'w', scope: '整条' }], covered: ['X1'] }).exemptionFaults(reqsOf()).length,
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(reqsOf('X1.a')),
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], covered: ['X1.b'] }).exemptionFaults(reqsOf('X1.a', 'X1.b'))],
     [1, 1, [], 1, ['X1.a：豁免说另一半由 X1.b 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）'], ['X1.a：豁免说另一半由 X1.b 接手，可这一跑没有测试认领 X1.b']])
+  eq('豁免核查：审计从需求登记表里只取判据号给 covered_by 点，需求号不算，哪怕它有整条认领、有变异',
+    feed({ mutations: [{ req: 'X1', file: 'f' }], exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1'] }], covered: ['X1'] }).exemptionFaults(reqsOf('X1.a')),
+    ['X1.a：豁免说另一半由 X1 接手，可需求登记表里没有这一条判据（已作废，或写成了需求号）'])
 })
 
 // 起进程的旁听单独一组：这几条要真起进程，和不起进程的判定断言分开，免得每条判定的变异都陪着起一遍（启动乘条数上限，ADR-145）

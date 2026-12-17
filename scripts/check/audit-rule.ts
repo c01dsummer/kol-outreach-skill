@@ -228,9 +228,10 @@ export interface AuditBook {
   readonly exemptionLines: () => string[]
   /**
    * 豁免理由里能核的那一件核不过的，每条一句（ADR-277）：整条豁免的判据被认领了；`covered_by` 点的判据不在、没认领、没负片。
-   * `live` 是现行需求与判据的编号，由入口照需求登记表交进来；认领取两份覆盖记录的并集
+   * `reqs` 是需求登记表里现行的需求，由入口原样交进来；`covered_by` 能点的只取其中的判据号（需求号不算）。
+   * 「整条豁免的判据被认领了」认领取两份覆盖记录的并集；「接手另一半的判据有认领」只算按判据号的
    */
-  readonly exemptionFaults: (liveCriteria: ReadonlySet<string>) => string[]
+  readonly exemptionFaults: (reqs: readonly { readonly id: string; readonly accept: readonly { readonly id: string }[] }[]) => string[]
   /** 验收判据那一行汇总 */
   readonly coverageLine: (all: readonly { id: string }[], redline: readonly { id: string }[]) => string
   /** 红线那一行汇总：几条、有测试、有变异、显式豁免各几条 */
@@ -264,8 +265,8 @@ export function auditBook(s: AuditSources): AuditBook {
   return {
     evidence, refs,
     naked: modules => unguarded(modules, [...s.mutations]),
-    exemptionFaults: liveCriteria => catalogExemptionFaults(s.exemptions, {
-      liveCriteria, claimed: new Set([...s.covered, ...s.criteria, ...s.entryCriteria]),
+    exemptionFaults: reqs => catalogExemptionFaults(s.exemptions, {
+      liveCriteria: new Set(reqs.flatMap(r => r.accept.map(c => c.id))), claimed: new Set([...s.covered, ...s.criteria, ...s.entryCriteria]),
       criterionClaimed: new Set([...s.criteria, ...s.entryCriteria]), mutations: s.mutations,
     }),
     exemptionLines: () => [...exemptIds].map(([id, why]) =>
