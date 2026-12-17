@@ -493,7 +493,7 @@ const seenGroups = new Set<string>()
 const executedGroups = new Set<string>()
 // 这一跑的账本（ADR-277）：每组真起过哪个入口、每条断言落在哪组，交给核自检具名豁免的那一组。记账在判定文件里，这里只接线
 const [, [TSX_CLI_PATH]] = tsxCommand([])
-const ledgerOfRun = runLedger({ root: process.cwd(), execPath: process.execPath, tsxCli: TSX_CLI_PATH, cwdNow: () => process.cwd() })
+const ledgerOfRun = runLedger({ root: process.cwd(), execPath: process.execPath, tsxCli: TSX_CLI_PATH })
 watchLaunches(ledgerOfRun.watcher)
 const group = async (id: string, run: () => void | Promise<void>): Promise<void> => {
   const spec = GROUPS[seenGroups.size]
@@ -32444,57 +32444,56 @@ await group('h-exemption-reasons-rule', async () => {
     ['乙', '甲', '丙'])
 
   // ── 认入口：只认本仓库起 tsx 的那一种写法，tsx 的第一个位置参数就是入口 ──
-  const ent = (file: string, args: string[], cwd = '/r') => launchedEntry({ root: '/r', execPath: '/n/node', tsxCli: '/n/tsx/cli.mjs', file, args, cwd })
-  eq('豁免核查：认入口 —— tsx 的第一个位置参数，绝对路径或按工作目录解析的相对路径，都换成相对仓库根的写法',
-    [ent('/n/node', ['/n/tsx/cli.mjs', '/r/scripts/check/x.ts', '--list']), ent('/n/node', ['/n/tsx/cli.mjs', 'check/x.ts'], '/r/scripts'), ent('/n/node', ['/n/tsx/cli.mjs', '../r/scripts/x.ts'], '/r')],
-    ['scripts/check/x.ts', 'scripts/check/x.ts', 'scripts/x.ts'])
+  const ent = (file: string, args: string[], root = '/r') => launchedEntry({ root, execPath: '/n/node', tsxCli: '/n/tsx/cli.mjs', file, args })
+  eq('豁免核查：认入口 —— tsx 的第一个位置参数写成绝对路径，换成相对仓库根的写法',
+    [ent('/n/node', ['/n/tsx/cli.mjs', '/r/scripts/check/x.ts', '--list']), ent('/n/node', ['/n/tsx/cli.mjs', '/r/scripts/../scripts/x.ts'])],
+    ['scripts/check/x.ts', 'scripts/x.ts'])
   eq('豁免核查：认入口 —— 路径只是别处的一个参数（入口是另一个文件）、不是经 tsx 起的、tsx 后面先跟选项、落在仓库外、就是仓库根，都不认',
     [ent('/n/node', ['-e', '0', '/r/scripts/check/x.ts']), ent('/n/node', ['/n/tsx/cli.mjs', '/r/scripts/a.ts', '/r/scripts/check/x.ts']),
       ent('/bin/sh', ['/n/tsx/cli.mjs', '/r/scripts/check/x.ts']), ent('/n/node', ['--import', '/n/tsx/cli.mjs', '/r/scripts/check/x.ts']),
       ent('/n/node', ['/n/tsx/cli.mjs', '--tsconfig', '/r/scripts/check/x.ts']), ent('/n/node', ['/n/tsx/cli.mjs', '/q/scripts/check/x.ts']),
-      ent('/n/node', ['/n/tsx/cli.mjs', '/r']), ent('/n/node', ['/n/tsx/cli.mjs'])],
-    [undefined, 'scripts/a.ts', undefined, undefined, undefined, undefined, undefined, undefined])
-  eq('豁免核查：认入口 —— 玩具目录里同名的相对路径按那个目录解析，不算仓库里的那个',
-    ent('/n/node', ['/n/tsx/cli.mjs', 'scripts/check/x.ts'], '/tmp/toy'), undefined)
+      ent('/n/node', ['/n/tsx/cli.mjs', '/r']), ent('/n/node', ['/n/tsx/cli.mjs']), ent('/n/node', ['/r/scripts/a.ts', '/r/scripts/check/x.ts'])],
+    [undefined, 'scripts/a.ts', undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  // 仓库根取此刻的当前目录：相对路径若被认，按当前目录一解析正好落在仓库里
+  eq('豁免核查：认入口 —— 相对路径写的入口一律不认，哪怕按当前目录解析正好落在仓库里',
+    [ent('/n/node', ['/n/tsx/cli.mjs', 'scripts/check/x.ts'], process.cwd()), ent('/n/node', ['/n/tsx/cli.mjs', './scripts/x.ts'], process.cwd())], [undefined, undefined])
 
   // ── 这一跑的账本：记到发起那一刻的组、起成了才记、断言只记到当时的组 ──
-  let here = '/r'
-  const book = () => runLedger({ root: '/r', execPath: '/n/node', tsxCli: '/n/tsx/cli.mjs', cwdNow: () => here })
+  const book = () => runLedger({ root: '/r', execPath: '/n/node', tsxCli: '/n/tsx/cli.mjs' })
   const plain = (m: ReadonlyMap<string, ReadonlySet<string>>) => Object.fromEntries([...m].map(([k, v]) => [k, [...v].sort()]))
   const viaTsx = (entry: string) => ['/n/tsx/cli.mjs', entry]
+  // 账本自己抛的错收成字符串去比：「跑完」那一下失灵时这几条各自红，不让整组半路停下
+  const orError = <T>(f: () => T): T | string => { try { return f() } catch (e) { return String(e) } }
+  eq('豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记',
+    orError(() => {
+      const b = book()
+      b.enter('甲')
+      const doneA = b.watcher('/n/node', viaTsx('/r/scripts/a.ts'))
+      const beforeStart = plain(b.launched)
+      b.leave(); b.enter('乙')
+      doneA()
+      b.watcher('/n/node', viaTsx('/r/scripts/b.ts'))()
+      b.leave()
+      b.watcher('/n/node', viaTsx('/r/scripts/c.ts'))()
+      return [beforeStart, plain(b.launched)]
+    }), [{}, { 甲: ['scripts/a.ts'], 乙: ['scripts/b.ts'] }])
   {
     const b = book()
     b.enter('甲')
-    const doneA = b.watcher('/n/node', viaTsx('/r/scripts/a.ts'), undefined)
-    const beforeStart = plain(b.launched)
-    b.leave(); b.enter('乙')
-    doneA()
-    b.watcher('/n/node', viaTsx('/r/scripts/b.ts'), undefined)()
+    const nested = orError(() => { b.enter('乙') })
     b.leave()
-    b.watcher('/n/node', viaTsx('/r/scripts/c.ts'), undefined)()
-    eq('豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记',
-      [beforeStart, plain(b.launched)], [{}, { 甲: ['scripts/a.ts'], 乙: ['scripts/b.ts'] }])
+    const again = orError(() => { b.enter('乙'); b.leave(); return 'ok' })
+    eq('豁免核查：账本 —— 上一组没说跑完又说开跑，当场抛错；说了跑完再开跑照常',
+      [nested, again], ['Error: 账本：甲 还没说跑完，乙 就开跑了 —— 需求测试的接线漏了「跑完」那一下', 'ok'])
   }
-  {
-    const b = book()
-    b.enter('甲')
-    here = '/r/scripts'
-    b.watcher('/n/node', viaTsx('x.ts'), 'check')()
-    here = '/r'
-    b.watcher('/n/node', viaTsx('scripts/y.ts'), new URL('file:///r/'))()
-    b.watcher('/n/node', viaTsx('scripts/z.ts'), new URL('https://example.invalid/r/'))()
-    b.leave()
-    eq('豁免核查：账本 —— 工作目录是相对路径时按发起那一刻的当前目录解析，写成 file: 地址的照认，别的地址不记',
-      plain(b.launched), { 甲: ['scripts/check/x.ts', 'scripts/y.ts'] })
-  }
-  {
-    const b = book()
-    b.enter('甲'); b.asserted('一'); b.leave()
-    b.asserted('二')
-    b.enter('乙'); b.asserted('一'); b.asserted('三'); b.leave()
-    eq('豁免核查：账本 —— 断言只记到当时在跑的那一组，同一句在两组里都记，不在任何组里的不记',
-      plain(b.labelGroups), { 一: ['乙', '甲'], 三: ['乙'] })
-  }
+  eq('豁免核查：账本 —— 断言只记到当时在跑的那一组，同一句在两组里都记，不在任何组里的不记',
+    orError(() => {
+      const b = book()
+      b.enter('甲'); b.asserted('一'); b.leave()
+      b.asserted('二')
+      b.enter('乙'); b.asserted('一'); b.asserted('三'); b.leave()
+      return plain(b.labelGroups)
+    }), { 一: ['乙', '甲'], 三: ['乙'] })
 
   // ── 一张表里不止一条：错的那条不在第一位也要报 ──
   const two = selfcheckExemptionFaults({
@@ -32555,7 +32554,7 @@ await group('h-exemption-reasons-rule', async () => {
   // ── 通用启动函数的旁听：真起成了才报，报的是发起那一刻的上下文 ──
   const heard: string[] = []
   let context = '发起时'
-  const stop = watchLaunches((file, args, cwd) => { const at = context; return () => { heard.push(`${at}:${basename(file)}:${args.join(' ')}:${String(cwd ?? '-')}`) } })
+  const stop = watchLaunches((file, args) => { const at = context; return () => { heard.push(`${at}:${basename(file)}:${args.join(' ')}`) } })
   try {
     startSpawnSync(process.execPath, ['-e', '0'], { cwd: '/' })
     try { startSpawnSync('/kol-no-such-program-277', ['x']) } catch { /* 起不来 */ }
@@ -32566,11 +32565,13 @@ await group('h-exemption-reasons-rule', async () => {
     context = '起成了以后'
     await new Promise<void>(done => child.once('close', () => done()))
     const missing = startSpawn('/kol-no-such-program-277', ['z'])
-    await new Promise<void>(done => missing.once('error', () => done()))
+    // 等到它的 close：起不来的也会先 error、再 close，等 close 才看得出「等进程结束才报」那种错法
+    missing.on('error', () => { /* 起不来 */ })
+    await new Promise<void>(done => missing.once('close', () => done()))
   } finally { stop() }
   const node = basename(process.execPath)
-  eq('豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报',
-    heard, [`发起时:${node}:-e 0:/`, `发起时:${node}:-e process.exit(3):-`, `发起时:${node}:-e 2:-`, `发起时:${node}:-e 1:-`])
+  eq('豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报（异步的等到它 close 也不报）',
+    heard, [`发起时:${node}:-e 0`, `发起时:${node}:-e process.exit(3)`, `发起时:${node}:-e 2`, `发起时:${node}:-e 1`])
   startSpawnSync(process.execPath, ['-e', '0'])
   eq('豁免核查：停止旁听以后不再报', heard.length, 4)
 })

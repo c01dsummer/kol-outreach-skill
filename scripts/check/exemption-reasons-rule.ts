@@ -19,8 +19,7 @@
  *
  * 判定都是纯函数，不起进程、不读文件；事实由需求测试与审计各自交进来。
  */
-import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { isAbsolute, relative, sep } from 'node:path'
 import { wholeScope } from './attribution-rule.js'
 
 /** 自检一条具名豁免：理由给人读，`launchedBy` / `guardedBy` 给机器核，两样至少写一样 */
@@ -105,7 +104,8 @@ export function exemptionGroups(table: Readonly<Record<string, SelfcheckExemptio
  * 第二个参数是 tsx 要跑的那个文件 —— tsx 的用法就是「tsx 文件 参数…」，第一个不以 `-` 开头的位置参数是入口。
  * 别的写法（`node -e …`、`node --import … 文件`、经别的程序转一手）一律不认：从命令行里别处出现的路径推「跑了它」是猜，
  * 漏认往红那边错（核查报「没起过」），不会把没跑的记成跑了。
- * 相对路径按这个进程的工作目录解析：没给 `cwd` 时就是发起那一刻父进程的当前目录（Node 的规矩），由调用方交进来。
+ * **入口只认绝对路径**：相对路径落在哪个目录，要从子进程的工作目录、发起那一刻的当前目录一路推算，推错了就把别处的同名文件
+ * 记成仓库里那个（复核连着三轮落在这里，ADR-277 第二节）。相对路径一律不认，漏认往红那边错；需求测试起入口本来都写绝对路径。
  */
 export function launchedEntry(launch: {
   /** 仓库根（绝对路径），测试开跑时取一次 */
@@ -115,14 +115,13 @@ export function launchedEntry(launch: {
   readonly tsxCli: string
   readonly file: string
   readonly args: readonly string[]
-  /** 子进程的工作目录（绝对路径） */
-  readonly cwd: string
 }): string | undefined {
-  const { root, execPath, tsxCli, file, args, cwd } = launch
+  const { root, execPath, tsxCli, file, args } = launch
   if (file !== execPath || args[0] !== tsxCli) return undefined
   const entry = args[1]
-  if (entry === undefined || entry.startsWith('-')) return undefined
-  const rel = relative(root, resolve(cwd, entry))
+  // 选项（`--tsconfig` 之类）也不是绝对路径，一并不认
+  if (entry === undefined || !isAbsolute(entry)) return undefined
+  const rel = relative(root, entry)
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
   return rel.split(sep).join('/')
 }
@@ -133,15 +132,16 @@ export function launchedEntry(launch: {
  * 记账全在这里、有负片；需求测试那一侧只剩接线。
  *
  * - 起进程：发起那一刻在跑哪一组、起的是哪个入口（`launchedEntry`），当场定下；进程真起成了（通用启动函数叫回调）才记到那一组名下。
- *   不在任何一组里发起的、认不出入口的，不记。工作目录是相对路径时按发起那一刻的当前目录解析（Node 的规矩），写成 URL 的只认 `file:`。
+ *   不在任何一组里发起的、认不出入口的，不记。
  * - 断言：只记到当时在跑的那一组名下；不在任何一组里的不记。
+ * - 上一组没说跑完就又说开跑，当场抛错：接线漏了「跑完」那一下，后面起的进程、做的断言会记到上一组名下，宁可整跑红。
  */
 export interface RunLedger {
   enter(group: string): void
   leave(): void
   asserted(label: string): void
   /** 交给 `start-process.ts` 的 `watchLaunches` */
-  readonly watcher: (file: string, args: readonly string[], cwd: string | URL | undefined) => () => void
+  readonly watcher: (file: string, args: readonly string[]) => () => void
   readonly launched: ReadonlyMap<string, ReadonlySet<string>>
   readonly labelGroups: ReadonlyMap<string, ReadonlySet<string>>
 }
@@ -150,8 +150,6 @@ export function runLedger(env: {
   readonly root: string
   readonly execPath: string
   readonly tsxCli: string
-  /** 此刻的当前目录（需求测试里有几组会临时换） */
-  readonly cwdNow: () => string
 }): RunLedger {
   let current: string | undefined
   const launched = new Map<string, Set<string>>()
@@ -162,16 +160,16 @@ export function runLedger(env: {
     m.set(k, set)
   }
   return {
-    enter: group => { current = group },
+    enter: group => {
+      if (current !== undefined) throw new Error(`账本：${current} 还没说跑完，${group} 就开跑了 —— 需求测试的接线漏了「跑完」那一下`)
+      current = group
+    },
     leave: () => { current = undefined },
     asserted: label => { if (current !== undefined) add(labelGroups, label, current) },
-    watcher: (file, args, cwd) => {
+    watcher: (file, args) => {
       const group = current
-      const dir = cwd === undefined ? env.cwdNow()
-        : typeof cwd === 'string' ? resolve(env.cwdNow(), cwd)
-        : cwd.protocol === 'file:' ? fileURLToPath(cwd) : undefined
-      const entry = group === undefined || dir === undefined ? undefined
-        : launchedEntry({ root: env.root, execPath: env.execPath, tsxCli: env.tsxCli, file, args, cwd: dir })
+      const entry = group === undefined ? undefined
+        : launchedEntry({ root: env.root, execPath: env.execPath, tsxCli: env.tsxCli, file, args })
       return () => { if (group !== undefined && entry !== undefined) add(launched, group, entry) }
     },
     launched,

@@ -56,13 +56,13 @@ interface ExecFileSync {
 /**
  * 起进程的旁听（ADR-277）：需求测试拿它记下「这一组真起过哪个脚本」，核自检具名豁免里「由哪个测试组真起」那一句。
  *
- * 旁听者在**发起的那一刻**被叫一次（拿到程序、参数、工作目录），交回一个「起成了」的回调；进程真起成了才叫那个回调：
+ * 旁听者在**发起的那一刻**被叫一次（拿到程序与参数），交回一个「起成了」的回调；进程真起成了才叫那个回调：
  * `spawnSync` 看 Node 还回的结果上的 `pid` 是不是大于 0（Node 起不来时给 0）；`execFileSync` 正常返回就是起成了跑完了，
  * 抛错时看错误上的 `pid`；`spawn` 等 Node 发出 `spawn` 事件。
  * 分两步是为了让发起时的上下文（比如当时在跑哪一组）不被异步的那一下带到别处去。
  * 被上面三条拦下的、程序名不是字符串的，都起不成，回调不会被叫。
  */
-export type LaunchWatcher = (file: string, args: readonly string[], cwd: string | URL | undefined) => () => void
+export type LaunchWatcher = (file: string, args: readonly string[]) => () => void
 const watchers = new Set<LaunchWatcher>()
 /** 开始旁听，交回停止旁听的函数 */
 export function watchLaunches(watcher: LaunchWatcher): () => void {
@@ -72,10 +72,9 @@ export function watchLaunches(watcher: LaunchWatcher): () => void {
 // 发起时叫一遍旁听者，交回起成了要叫的那几个回调。写法不对的参数随后由 `checked` 拦下、起不成，这里只照原样转述
 function announce(file: unknown, rest: readonly unknown[]): (() => void)[] {
   if (typeof file !== 'string' || watchers.size === 0) return []
-  const [args, options] = rest
+  const [args] = rest
   const argv = Array.isArray(args) ? args.filter((a): a is string => typeof a === 'string') : []
-  const cwd = typeof options === 'object' && options !== null ? (options as { cwd?: string | URL }).cwd : undefined
-  return [...watchers].map(w => w(file, argv, cwd))
+  return [...watchers].map(w => w(file, argv))
 }
 /** 起成了没有：Node 还回的结果（或抛出的错误）上带着大于 0 的 `pid` */
 const started = (r: unknown): boolean => {
