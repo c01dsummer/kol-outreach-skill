@@ -51,7 +51,7 @@ import { TEXT_LIMIT, changedFiles, closedKeys, entryKey, entryTexts, nameKey, na
 import { TICKET_PATTERN, grepOutput, judgeRefs, ledgerOf, parseRefs, refsArgs, refsLines } from './check/ticket-refs-rule.js'
 import { type Registry as LaunchRegistry, baselineFromFacts, goneFromWorktree, isScanned as launchScanned, judgeUse, launchSites, parseRegistry, testOnlyMentions, useLines } from './check/child-process-use-rule.js'
 import { execFileSync as startExecFileSync, spawn as startSpawn, spawnSync as startSpawnSync, watchLaunches } from './check/start-process.js'
-import { SELFCHECK_EXEMPT, catalogExemptionFaults, exemptionGroups, launchedEntry, selfcheckExemptionFaults, staleExemptions, type SelfcheckExemption, type TestFacts } from './check/exemption-reasons-rule.js'
+import { SELFCHECK_EXEMPT, catalogExemptionFaults, exemptionGroups, launchedEntry, runLedger, selfcheckExemptionFaults, staleExemptions, type SelfcheckExemption, type TestFacts } from './check/exemption-reasons-rule.js'
 import { QUESTIONS as gitQuestions, askGit, gitOrThrow, gitText, questionOf, runGit, runGitAsync } from './check/git-entry.js'
 import { fixtureCheck, fixtureEnv, fixtureGit, fixtureGitOrThrow, toyRepoAt, withToyRepo } from './check/git-fixture.js'
 import { NOTED_APIS, namedBinding, noteSpawns } from './check/selfcheck-spawn-notes.js'
@@ -491,24 +491,10 @@ const selectedGroups = wanted(GROUPS, onlyIds)
 const fullRun = selectedGroups === undefined
 const seenGroups = new Set<string>()
 const executedGroups = new Set<string>()
-/*
- * 这一跑的两样事实，交给最后一组核自检具名豁免（ADR-277）：每一组真起过哪些仓库里的入口、每条断言落在哪几组。
- * 真起过 = 经通用启动函数、用本仓库起 tsx 的那种写法发起，Node 真把进程起成了；入口是哪个文件由 `launchedEntry` 认（只认 tsx 的第一个位置参数）。
- * 发起那一刻在跑哪一组就记在哪一组：异步起的进程等起成了再记，记的仍是发起时那一组。仓库根开跑时取一次（有几组会临时换当前目录）。
- */
-const REPO_ROOT = process.cwd()
+// 这一跑的账本（ADR-277）：每组真起过哪个入口、每条断言落在哪组，交给核自检具名豁免的那一组。记账在判定文件里，这里只接线
 const [, [TSX_CLI_PATH]] = tsxCommand([])
-let currentGroup: string | undefined
-const launchedByGroup = new Map<string, Set<string>>()
-const labelGroups = new Map<string, Set<string>>()
-const addTo = (m: Map<string, Set<string>>, k: string, v: string): void => { (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v) }
-watchLaunches((file, args, cwd) => {
-  const g = currentGroup
-  // 工作目录写成 URL 而不是 file: 的，Node 起不来；这里认不出就不记
-  const dir = cwd === undefined ? process.cwd() : typeof cwd === 'string' ? resolve(cwd) : cwd.protocol === 'file:' ? fileURLToPath(cwd) : undefined
-  const entry = dir === undefined ? undefined : launchedEntry({ root: REPO_ROOT, execPath: process.execPath, tsxCli: TSX_CLI_PATH, file, args, cwd: dir })
-  return () => { if (g !== undefined && entry !== undefined) addTo(launchedByGroup, g, entry) }
-})
+const ledgerOfRun = runLedger({ root: process.cwd(), execPath: process.execPath, tsxCli: TSX_CLI_PATH, cwdNow: () => process.cwd() })
+watchLaunches(ledgerOfRun.watcher)
 const group = async (id: string, run: () => void | Promise<void>): Promise<void> => {
   const spec = GROUPS[seenGroups.size]
   if (spec?.id !== id) throw new Error(`需求测试组登记与执行顺序不一致：${id}`)
@@ -518,8 +504,8 @@ const group = async (id: string, run: () => void | Promise<void>): Promise<void>
     if (!executedGroups.has(need)) throw new Error(`需求测试组 ${id} 的依赖 ${need} 尚未执行`)
   }
   const before = assertionCount
-  currentGroup = id
-  try { await run() } finally { currentGroup = undefined }
+  ledgerOfRun.enter(id)
+  try { await run() } finally { ledgerOfRun.leave() }
   if (assertionCount === before) throw new Error(`需求测试组 ${id} 没有执行断言，不能报告通过`)
   executedGroups.add(id)
 }
@@ -543,7 +529,7 @@ const startHash = ownsClaims ? fingerprint(claimInputs()) : ''
 const suite = (req: string, name: string) => { cur = req; covered.add(req); console.log(`\n[${req}] ${name}`) }
 const eq = (label: string, got: unknown, want: unknown) => {
   assertionCount++
-  if (currentGroup !== undefined) addTo(labelGroups, label, currentGroup)
+  ledgerOfRun.asserted(label)
   const ok = JSON.stringify(got) === JSON.stringify(want)
   if (!ok) { fail++; console.log(`  ✗ ${label}\n     got=${JSON.stringify(got)}\n     want=${JSON.stringify(want)}`) }
   else console.log(`  ✓ ${label}`)
@@ -32410,7 +32396,7 @@ await group('h-exemption-reasons', async () => {
   // ── 真跑出来的事实核真的表 ──
   const read = readCatalog(rf(MUTATION_CATALOG, 'utf8'))
   const mutations = read.ok ? read.mutations as unknown as TestFacts['mutations'] : []
-  const facts: TestFacts = { groups: new Set(GROUPS.map(g => g.id)), launched: launchedByGroup, labelGroups, mutations }
+  const facts: TestFacts = { groups: new Set(GROUPS.map(g => g.id)), launched: ledgerOfRun.launched, labelGroups: ledgerOfRun.labelGroups, mutations }
   eq('豁免核查：自检的每条具名豁免，点名的组这一跑真起过那个入口、点名守着的组里有一条改那个判定文件的变异要红的断言', selfcheckExemptionFaults(SELFCHECK_EXEMPT, facts), [])
   eq('豁免核查：审计「不算判定模块」那张表只放自检塞进每个子进程的那份假响应', Object.keys(JUDGMENT_EXEMPT), [`scripts/${SELFCHECK_PRELOAD}`])
 })
@@ -32471,10 +32457,66 @@ await group('h-exemption-reasons-rule', async () => {
   eq('豁免核查：认入口 —— 玩具目录里同名的相对路径按那个目录解析，不算仓库里的那个',
     ent('/n/node', ['/n/tsx/cli.mjs', 'scripts/check/x.ts'], '/tmp/toy'), undefined)
 
+  // ── 这一跑的账本：记到发起那一刻的组、起成了才记、断言只记到当时的组 ──
+  let here = '/r'
+  const book = () => runLedger({ root: '/r', execPath: '/n/node', tsxCli: '/n/tsx/cli.mjs', cwdNow: () => here })
+  const plain = (m: ReadonlyMap<string, ReadonlySet<string>>) => Object.fromEntries([...m].map(([k, v]) => [k, [...v].sort()]))
+  const viaTsx = (entry: string) => ['/n/tsx/cli.mjs', entry]
+  {
+    const b = book()
+    b.enter('甲')
+    const doneA = b.watcher('/n/node', viaTsx('/r/scripts/a.ts'), undefined)
+    const beforeStart = plain(b.launched)
+    b.leave(); b.enter('乙')
+    doneA()
+    b.watcher('/n/node', viaTsx('/r/scripts/b.ts'), undefined)()
+    b.leave()
+    b.watcher('/n/node', viaTsx('/r/scripts/c.ts'), undefined)()
+    eq('豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记',
+      [beforeStart, plain(b.launched)], [{}, { 甲: ['scripts/a.ts'], 乙: ['scripts/b.ts'] }])
+  }
+  {
+    const b = book()
+    b.enter('甲')
+    here = '/r/scripts'
+    b.watcher('/n/node', viaTsx('x.ts'), 'check')()
+    here = '/r'
+    b.watcher('/n/node', viaTsx('scripts/y.ts'), new URL('file:///r/'))()
+    b.watcher('/n/node', viaTsx('scripts/z.ts'), new URL('https://example.invalid/r/'))()
+    b.leave()
+    eq('豁免核查：账本 —— 工作目录是相对路径时按发起那一刻的当前目录解析，写成 file: 地址的照认，别的地址不记',
+      plain(b.launched), { 甲: ['scripts/check/x.ts', 'scripts/y.ts'] })
+  }
+  {
+    const b = book()
+    b.enter('甲'); b.asserted('一'); b.leave()
+    b.asserted('二')
+    b.enter('乙'); b.asserted('一'); b.asserted('三'); b.leave()
+    eq('豁免核查：账本 —— 断言只记到当时在跑的那一组，同一句在两组里都记，不在任何组里的不记',
+      plain(b.labelGroups), { 一: ['乙', '甲'], 三: ['乙'] })
+  }
+
+  // ── 一张表里不止一条：错的那条不在第一位也要报 ──
+  const two = selfcheckExemptionFaults({
+    'scripts/x.ts': { why: '甲起', launchedBy: ['甲'] },
+    'scripts/y.ts': { why: '乙起', launchedBy: ['乙'], guardedBy: { group: '乙', module: 'scripts/check/a-rule.ts' } },
+  }, toy({ 甲: ['scripts/x.ts'] }))
+  eq('豁免核查：表里第二条才错也报；起与守两栏都写时两栏都核',
+    two, ['scripts/y.ts：豁免说需求测试组 乙 真起它，这一跑 乙 没起过它', 'scripts/y.ts：豁免说判定由需求测试组 乙 守，可变异目录里没有一条改 scripts/check/a-rule.ts、要红的断言全在这个组里的变异'])
+  eq('豁免核查：变异点名要红的断言这一跑哪一组都没有，不算守着；写明由需求测试来红的算',
+    [selfcheckExemptionFaults({ 'scripts/x.ts': { why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/e-rule.ts' } } },
+      { ...toy(), mutations: [{ id: 'M-e', file: 'scripts/check/e-rule.ts', kills: ['哪组都没有的断言'] }] }).length,
+      selfcheckExemptionFaults({ 'scripts/x.ts': { why: '甲守', guardedBy: { group: '甲', module: 'scripts/check/e-rule.ts' } } },
+      { ...toy(), mutations: [{ id: 'M-e', file: 'scripts/check/e-rule.ts', by: 'test', kills: ['甲组的断言'] }] }).length],
+    [1, 0])
+
   // ── 用不上的豁免 ──
   const staleOf = (covered: string[] = [], byChain: string[] = [], executables = ['scripts/a.ts', 'scripts/b.ts']) =>
     staleExemptions(['scripts/a.ts'], { executables: new Set(executables), covered: new Set(covered), byChain: new Set(byChain) })
   eq('豁免核查：豁免的文件还是可执行文件、这一跑没起过、不在检查链里，就不算用不上', staleOf(), [])
+  eq('豁免核查：用不上的豁免排在第二条也报',
+    staleExemptions(['scripts/b.ts', 'scripts/a.ts'], { executables: new Set(['scripts/b.ts']), covered: new Set(), byChain: new Set() }),
+    ['scripts/a.ts：豁免的文件已经不是可执行文件（删了，或第一行不再是 #!），这条豁免不压着任何东西'])
   eq('豁免核查：豁免的文件不在了（或不再是可执行文件）、这一跑已经起过、已经是检查链里的一步，各报各的',
     [staleOf([], [], ['scripts/b.ts']), staleOf(['scripts/a.ts']), staleOf([], ['scripts/a.ts'])],
     [['scripts/a.ts：豁免的文件已经不是可执行文件（删了，或第一行不再是 #!），这条豁免不压着任何东西'],
@@ -32493,6 +32535,9 @@ await group('h-exemption-reasons-rule', async () => {
     [cat([{ req: 'X1.a', scope: '一半', covered_by: ['X9.z'] }]), cat([{ req: 'X1.a', scope: '一半', covered_by: ['X2.a'] }], ['X1.b'], ['X1.b'])],
     [['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条（或已作废）'],
       ['X1.a：豁免说另一半由 X2.a 接手，可这一跑没有测试认领 X2.a', 'X1.a：豁免说另一半由 X2.a 接手，可 X2.a 名下没有一条变异']])
+  eq('豁免核查：目录里第二条豁免才错、covered_by 里第二个编号才错，也报',
+    cat([{ req: 'X1.c', scope: '一半', covered_by: ['X1.b'] }, { req: 'X1.a', scope: '一半', covered_by: ['X1.b', 'X9.z'] }]),
+    ['X1.a：豁免说另一半由 X9.z 接手，可需求登记表里没有这一条（或已作废）'])
   eq('豁免核查：covered_by 不是一组非空的编号就报',
     [cat([{ req: 'X1.a', covered_by: 'X1.b' }]), cat([{ req: 'X1.a', covered_by: [] }]), cat([{ req: 'X1.a', covered_by: ['X1.b', 3] }])],
     [['X1.a：covered_by 要写成一组判据编号'], ['X1.a：covered_by 要写成一组判据编号'], ['X1.a：covered_by 要写成一组判据编号']])
@@ -32502,8 +32547,10 @@ await group('h-exemption-reasons-rule', async () => {
   eq('豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」',
     [feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], entryCriteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
       feed({ exemptions: [{ req: 'X1.a', why: 'w', scope: '整条' }], criteria: ['X1.a'] }).exemptionFaults(new Set(['X1.a'])).length,
-      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b']))],
-    [1, 1, []])
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a', 'X1.b'])),
+      feed({ exemptions: [{ req: 'X1', why: 'w', scope: '整条' }], covered: ['X1'] }).exemptionFaults(new Set(['X1'])).length,
+      feed({ exemptions: [{ req: 'X1.a', why: 'w', covered_by: ['X1.b'] }], entryCriteria: ['X1.b'] }).exemptionFaults(new Set(['X1.a']))],
+    [1, 1, [], 1, ['X1.a：豁免说另一半由 X1.b 接手，可需求登记表里没有这一条（或已作废）']])
 
   // ── 通用启动函数的旁听：真起成了才报，报的是发起那一刻的上下文 ──
   const heard: string[] = []

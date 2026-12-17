@@ -62,7 +62,7 @@ import {
   selfcheckSummary,
 } from './verifier-rule.js'
 
-// 具名豁免挪到判定文件里：每条除了理由，还写出由哪个需求测试组起、由哪个组守，需求测试最后一组照着核（ADR-277）
+// 具名豁免挪到判定文件里：每条除了理由，还写出由哪个需求测试组起、由哪个组守，需求测试组 h-exemption-reasons 照着核；豁免用不上了（文件没了、自检起过了、进了检查链）自检自己报红（ADR-277）
 const EXEMPT = SELFCHECK_EXEMPT
 
 /**

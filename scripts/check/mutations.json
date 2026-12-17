@@ -44847,6 +44847,186 @@
       "kills": [
         "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
       ]
+    },
+    {
+      "id": "M-H277-ai",
+      "req": "harness",
+      "why": "进程还没起成就记成某一组起过它，起不来的也算",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "      return () => { if (group !== undefined && entry !== undefined) add(launched, group, entry) }",
+      "replace": "      if (group !== undefined && entry !== undefined) add(launched, group, entry)\n      return () => { }",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记"
+      ]
+    },
+    {
+      "id": "M-H277-aj",
+      "req": "harness",
+      "why": "起成那一刻在跑哪一组就记到哪一组：甲组起的入口记到乙组名下",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "      return () => { if (group !== undefined && entry !== undefined) add(launched, group, entry) }",
+      "replace": "      return () => { if (current !== undefined && entry !== undefined) add(launched, current, entry) }",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记"
+      ]
+    },
+    {
+      "id": "M-H277-ak",
+      "req": "harness",
+      "why": "一组跑完以后再起的进程、再做的断言，照样记到刚跑完的那一组名下",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    leave: () => { current = undefined },",
+      "replace": "    leave: () => { },",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 起成了才记，记在发起那一刻的组名下（起成时已换到别的组也一样），各组只记自己起的，不在任何组里起的不记"
+      ]
+    },
+    {
+      "id": "M-H277-al",
+      "req": "harness",
+      "why": "工作目录写成相对路径时按仓库根解析，不按发起那一刻的当前目录",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "typeof cwd === 'string' ? resolve(env.cwdNow(), cwd)",
+      "replace": "typeof cwd === 'string' ? resolve(env.root, cwd)",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 工作目录是相对路径时按发起那一刻的当前目录解析，写成 file: 地址的照认，别的地址不记"
+      ]
+    },
+    {
+      "id": "M-H277-am",
+      "req": "harness",
+      "why": "工作目录写成不是 file: 的地址时也当成一个目录去认入口",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "cwd.protocol === 'file:' ? fileURLToPath(cwd) : undefined",
+      "replace": "decodeURIComponent(cwd.pathname)",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 工作目录是相对路径时按发起那一刻的当前目录解析，写成 file: 地址的照认，别的地址不记"
+      ]
+    },
+    {
+      "id": "M-H277-an",
+      "req": "harness",
+      "why": "不在任何组里的断言也记一笔",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    asserted: label => { if (current !== undefined) add(labelGroups, label, current) },",
+      "replace": "    asserted: label => { add(labelGroups, label, current ?? '') },",
+      "by": "test",
+      "kills": [
+        "豁免核查：账本 —— 断言只记到当时在跑的那一组，同一句在两组里都记，不在任何组里的不记"
+      ]
+    },
+    {
+      "id": "M-H277-ao",
+      "req": "harness",
+      "why": "自检豁免只核表里第一条，后面的说错了也不报",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  for (const [file, e] of Object.entries(table)) {",
+      "replace": "  for (const [file, e] of Object.entries(table).slice(0, 1)) {",
+      "by": "test",
+      "kills": [
+        "豁免核查：表里第二条才错也报；起与守两栏都写时两栏都核"
+      ]
+    },
+    {
+      "id": "M-H277-ap",
+      "req": "harness",
+      "why": "一条豁免起与守两栏都写时只核起的那栏，守的那栏说错了不报",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    if (guard === undefined) continue",
+      "replace": "    if (guard === undefined || launchedBy.length > 0) continue",
+      "by": "test",
+      "kills": [
+        "豁免核查：表里第二条才错也报；起与守两栏都写时两栏都核"
+      ]
+    },
+    {
+      "id": "M-H277-aq",
+      "req": "harness",
+      "why": "变异点名要红的断言这一跑根本不存在，也算成点名的组守着",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "(m.kills ?? []).every(k => facts.labelGroups.get(k)?.has(guard.group) ?? false)",
+      "replace": "(m.kills ?? []).every(k => facts.labelGroups.get(k)?.has(guard.group) ?? true)",
+      "by": "test",
+      "kills": [
+        "豁免核查：变异点名要红的断言这一跑哪一组都没有，不算守着；写明由需求测试来红的算"
+      ]
+    },
+    {
+      "id": "M-H277-ar",
+      "req": "harness",
+      "why": "用不上的豁免只查第一条",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  return exempt.flatMap(f =>",
+      "replace": "  return exempt.slice(0, 1).flatMap(f =>",
+      "by": "test",
+      "kills": [
+        "豁免核查：用不上的豁免排在第二条也报"
+      ]
+    },
+    {
+      "id": "M-H277-as",
+      "req": "harness",
+      "why": "变异目录的显式豁免只核第一条",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  for (const e of exemptions) {",
+      "replace": "  for (const e of exemptions.slice(0, 1)) {",
+      "by": "test",
+      "kills": [
+        "豁免核查：目录里第二条豁免才错、covered_by 里第二个编号才错，也报"
+      ]
+    },
+    {
+      "id": "M-H277-at",
+      "req": "harness",
+      "why": "covered_by 只核点名的第一条判据",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    for (const id of e.covered_by as string[]) {",
+      "replace": "    for (const id of (e.covered_by as string[]).slice(0, 1)) {",
+      "by": "test",
+      "kills": [
+        "豁免核查：目录里第二条豁免才错、covered_by 里第二个编号才错，也报"
+      ]
+    },
+    {
+      "id": "M-H277-au",
+      "req": "harness",
+      "why": "按需求号记的认领不算被认领：整条豁免的需求被测试认领了也不报矛盾",
+      "file": "scripts/check/audit-rule.ts",
+      "find": "claimed: new Set([...s.covered, ...s.criteria, ...s.entryCriteria])",
+      "replace": "claimed: new Set([...s.criteria, ...s.entryCriteria])",
+      "by": "test",
+      "kills": [
+        "豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」"
+      ]
+    },
+    {
+      "id": "M-H277-av",
+      "req": "harness",
+      "why": "审计不只认登记表里现行的编号，被认领过的作废判据也当成还在",
+      "file": "scripts/check/audit-rule.ts",
+      "find": "      live, claimed:",
+      "replace": "      live: new Set([...live, ...s.criteria, ...s.entryCriteria]), claimed:",
+      "by": "test",
+      "kills": [
+        "豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」"
+      ]
+    },
+    {
+      "id": "M-H277-aw",
+      "req": "harness",
+      "why": "异步起进程时等起成了才问旁听者：发起那一刻的上下文丢了",
+      "file": "scripts/check/start-process.ts",
+      "find": "  if (done.length > 0 && child instanceof EventEmitter) child.once('spawn', () => tell(done))",
+      "replace": "  if (child instanceof EventEmitter) child.once('spawn', () => tell(announce(file, rest)))",
+      "by": "test",
+      "kills": [
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
+      ]
     }
   ],
   "exemptions": [
@@ -44914,8 +45094,7 @@
       "req": "D31.q",
       "scope": "整条（不为攒经验主动索要复评表或回填）",
       "why": "索不索要发生在对话里，命令与报告都看不到；报告只在已有分歧时出一句提示（D31.p），那是给用户看的、不是向用户要东西。",
-      "mitigation": "semantic-fit.md「复评经验」一节写明不主动要复评表或回填；与 S3、memory.md「不要主动追问上批结果」一段同一条规矩。见 ADR-230。",
-      "covered_by": ["D31.p"]
+      "mitigation": "semantic-fit.md「复评经验」一节写明不主动要复评表或回填；与 S3、memory.md「不要主动追问上批结果」一段同一条规矩。见 ADR-230。"
     },
     {
       "req": "D31.x",

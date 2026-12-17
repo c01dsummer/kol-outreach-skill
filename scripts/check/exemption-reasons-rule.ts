@@ -7,10 +7,10 @@
  *
  * | 表 | 理由里能核的那一件 | 事实从哪来 | 谁来核 |
  * |---|---|---|---|
- * | 自检的具名豁免（本文件的 `SELFCHECK_EXEMPT`） | `launchedBy`：这几个需求测试组各自真起过这个入口 | 需求测试跑的时候，通用启动函数报来的每一次真起成了的进程（`start-process.ts` 的 `watchLaunches`），入口由 `launchedEntry` 认 | 需求测试最后一组 `h-exemption-reasons` |
- * | 同上 | `guardedBy`：这个组守着入口背后的判定 —— 目录里至少一条改那个文件的变异，要红的断言全在这个组里 | 需求测试跑的时候每条断言落在哪一组；变异目录 | 同上；那条变异真会红，由变异一步证明 |
- * | 同上 | 豁免还压着东西：文件还是可执行文件、自检没起过、不是检查链里的一步 | 自检整跑时自己记下的 | 自检（`staleExemptions`） |
- * | 审计「不算判定模块」那张表 | 那个文件就是自检塞进每个子进程的假响应 | `verifier-rule.ts` 的 `SELFCHECK_PRELOAD` | 同上那一组，直接比 |
+ * | 自检的具名豁免（本文件的 `SELFCHECK_EXEMPT`） | `launchedBy`：这几个需求测试组各自真起过这个入口 | 需求测试跑的时候，通用启动函数报来的每一次真起成了的进程（`start-process.ts` 的 `watchLaunches`），入口由 `launchedEntry` 认 | 需求测试组 `h-exemption-reasons` |
+ * | 自检的具名豁免 | `guardedBy`：这个组守着入口背后的判定 —— 目录里至少一条改那个文件的变异，要红的断言全在这个组里 | 需求测试跑的时候每条断言落在哪一组；变异目录 | `h-exemption-reasons`；那条变异真会红，由变异一步证明 |
+ * | 自检的具名豁免 | 豁免还压着东西：文件还是可执行文件、自检没起过、不是检查链里的一步 | 自检整跑时自己记下的 | 自检（`staleExemptions`） |
+ * | 审计「不算判定模块」那张表 | 那个文件就是自检塞进每个子进程的假响应 | `verifier-rule.ts` 的 `SELFCHECK_PRELOAD` | `h-exemption-reasons`，直接比 |
  * | 变异目录里验收判据的显式豁免 | 整条豁免的判据没有认领；`covered_by` 点名接手另一半的判据都还在、各有认领、各有负片 | 两份覆盖记录；变异目录；需求登记表 | 审计（`auditBook` 的 `exemptionFaults`） |
  *
  * **核不了的那一半照旧给人读**：「这条判据为什么写不出负片」「这一段发生在对话里」是判断，
@@ -20,6 +20,7 @@
  * 判定都是纯函数，不起进程、不读文件；事实由需求测试与审计各自交进来。
  */
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { wholeScope } from './attribution-rule.js'
 
 /** 自检一条具名豁免：理由给人读，`launchedBy` / `guardedBy` 给机器核，两样至少写一样 */
@@ -34,7 +35,7 @@ export interface SelfcheckExemption {
 
 /**
  * 自检的具名豁免：这几个可执行文件这一跑没走到、也不是检查链里的一步，照样不算孤儿。
- * 每条都要写出由谁起、由谁守 —— 需求测试最后一组照这两栏核（ADR-277）。
+ * 每条都要写出由谁起、由谁守 —— 需求测试组 `h-exemption-reasons` 照这两栏核（ADR-277）。
  */
 export const SELFCHECK_EXEMPT: Readonly<Record<string, SelfcheckExemption>> = {
   // 只提醒、恒以 0 退出的入口，不在检查链里（CI 单列一步）。在玩具 git 仓库上真起：改被点名的文件列出、改别的不列、改名、CI 输出、无从比较，每次都以 0 退出（ADR-196）
@@ -124,6 +125,58 @@ export function launchedEntry(launch: {
   const rel = relative(root, resolve(cwd, entry))
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
   return rel.split(sep).join('/')
+}
+
+/**
+ * 需求测试这一跑的账本（ADR-277）：每一组真起过哪个入口、每条断言落在哪几组。需求测试只做三件事：
+ * 一组开跑、跑完时告诉它（`enter`、`leave`），每条断言告诉它（`asserted`），把 `watcher` 交给通用启动函数的旁听。
+ * 记账全在这里、有负片；需求测试那一侧只剩接线。
+ *
+ * - 起进程：发起那一刻在跑哪一组、起的是哪个入口（`launchedEntry`），当场定下；进程真起成了（通用启动函数叫回调）才记到那一组名下。
+ *   不在任何一组里发起的、认不出入口的，不记。工作目录是相对路径时按发起那一刻的当前目录解析（Node 的规矩），写成 URL 的只认 `file:`。
+ * - 断言：只记到当时在跑的那一组名下；不在任何一组里的不记。
+ */
+export interface RunLedger {
+  enter(group: string): void
+  leave(): void
+  asserted(label: string): void
+  /** 交给 `start-process.ts` 的 `watchLaunches` */
+  readonly watcher: (file: string, args: readonly string[], cwd: string | URL | undefined) => () => void
+  readonly launched: ReadonlyMap<string, ReadonlySet<string>>
+  readonly labelGroups: ReadonlyMap<string, ReadonlySet<string>>
+}
+
+export function runLedger(env: {
+  readonly root: string
+  readonly execPath: string
+  readonly tsxCli: string
+  /** 此刻的当前目录（需求测试里有几组会临时换） */
+  readonly cwdNow: () => string
+}): RunLedger {
+  let current: string | undefined
+  const launched = new Map<string, Set<string>>()
+  const labelGroups = new Map<string, Set<string>>()
+  const add = (m: Map<string, Set<string>>, k: string, v: string): void => {
+    const set = m.get(k) ?? new Set<string>()
+    set.add(v)
+    m.set(k, set)
+  }
+  return {
+    enter: group => { current = group },
+    leave: () => { current = undefined },
+    asserted: label => { if (current !== undefined) add(labelGroups, label, current) },
+    watcher: (file, args, cwd) => {
+      const group = current
+      const dir = cwd === undefined ? env.cwdNow()
+        : typeof cwd === 'string' ? resolve(env.cwdNow(), cwd)
+        : cwd.protocol === 'file:' ? fileURLToPath(cwd) : undefined
+      const entry = group === undefined || dir === undefined ? undefined
+        : launchedEntry({ root: env.root, execPath: env.execPath, tsxCli: env.tsxCli, file, args, cwd: dir })
+      return () => { if (group !== undefined && entry !== undefined) add(launched, group, entry) }
+    },
+    launched,
+    labelGroups,
+  }
 }
 
 /**
