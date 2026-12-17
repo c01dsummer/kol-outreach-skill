@@ -86,4 +86,22 @@ ADR-278 第三节说语法树看不出的，本条补上的：
 
 本条改了设施清单里的 `observer-rule.ts`、`observer-run.ts`、`observer-cert.ts`，照 ADR-221 第三节在最后一个碰设施文件的提交的全新干净克隆里原样跑冻结命令。结果与新的设施文件表见下，替代 ADR-221 那张。
 
-（待填）
+在 `ad995e37`（本条最后一个碰设施文件的提交）的全新干净克隆里原样跑两条：`npm ci --prefer-offline --no-audit` 以 0 退出；`sh scripts/check/observer-cert.sh` 以 0 退出，19/19 项成立，被测提交 `ad995e37838576f9c7f3b09277026f87ab05adcc`、工作区干净。环境：Linux 6.18、Node v22.23.5（node 二进制 SHA256 `561c10bc8802df97ae95a19be97def3e3abfca249b755c34b93244622d06d4d2`）、tsx 4.23.12。证据写在那台容器的克隆里（`/var/tmp/recert279/output/kol21-observer-cert/`，容器回收后不在），`summary.json` 的 SHA256 `3a5b35d26acd3202111c3b6cd77926e8be7db3b05bfa7880494da47176a2ca17`。
+
+设施各文件（`ad995e37` 的树；「本条改」以外的几份在本条以前就已和 ADR-221 那张表对不上 —— ADR-221 以后的几条改动改过，没查到重新认证的记录；这次一并盖住）：
+
+| 文件 | SHA256 |
+|---|---|
+| `scripts/check/observer-rule.ts` | `8d02477b15f3bb481208a0210b0464e4f48a7b0fd55bd951521a5e8a8ba0cc57`（本条改） |
+| `scripts/check/observer-preload.ts` | `714e2e9f780e165d38dd71771d70fff3dee9875e1c142a811e3c3773cbf06443` |
+| `scripts/check/observer-run.ts` | `a73eb3fb1b7df37a88df171f87f18ba7eb77e4077bdedc8db4dfe83988ae1629`（本条改） |
+| `scripts/check/observer-cert.ts` | `7bb5a5c2de549e74eeca8b49402d8d97611025c93553003f7c3f0c18420b65ca`（本条改） |
+| `scripts/check/observer-cert.sh` | `fff95dc7a5a72d209ac6f4a204aa4b66a6319a30494154b92a262388b7ce027f` |
+| `package-lock.json` | `e8de70294be99fdbb498a5582096db6954738c529232d42d3781d49ffcfa461f` |
+| `scripts/check/start-process.ts` | `f7584a7729275d2f143c9faf96d0b9e3f4b3494c091903f36e175bb63b2fe64d` |
+| `scripts/check/launch-count.ts` | `6b69560f583c364b3b3f10a8c602f3a08225f4753da443bca7caa610eab32b31` |
+| `scripts/check/git-entry.ts` | `d114da5aeb5c181658edeefedaecf98e712698f384fb2f72b38ca1a7bfe028f9` |
+| `scripts/check/git-config.ts` | `1a61c2eadcd745d969f3568faf809ece9d8585194b2d857b493a1862281c32f2` |
+| `scripts/lib/lock-beat-source.ts` | `d270eba042df6c5e0b54c380488e9bc9fb2b44164bd51e052ff1457056121fc0`（ADR-264 加进清单） |
+
+合入前若又改了清单里的文件，在最终 head 的干净克隆里重跑，并更新这张表。

@@ -418,6 +418,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-run', needs: [] },
   { id: 'h-observer-spawn-cert', needs: [] },
   { id: 'h-observer-spawn-run', needs: [] },
+  { id: 'h-observer-pin', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
   { id: 'h-blackbox-many-task-files', needs: [] },
@@ -480,6 +481,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-catalog-door', needs: [] },
   { id: 'd19-config-known-gap', needs: [] },
   { id: 's1-no-mail-sending-code', needs: [] },
+  { id: 's1-runtime-origin', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
   { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
@@ -29219,14 +29221,33 @@ await group('h-observer-spawn-run', async () => {
     eq('观察器运行器起入口：调用方给的时限一到就用 SIGKILL 打死（假 bwrap 自己不理 SIGTERM 也停得下），判超时被杀，结果文件记下超时',
       [hung.outcome.kind === 'facility' ? `${hung.outcome.cause} ${hung.outcome.reason}` : hung.outcome.kind, hung.signal, Date.now() - t0 < 3000, hungResult?.timedOut],
       ['signal 超时被杀', 'SIGKILL', true, true])
-    // 四个产品入口各起一次（都不带参数，各自很快以输入问题退出）：入口读到的那份脚本由运行器钉上 TikHub；对照夹具照调用方给的，不钉
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ADR-279：产品入口读到的响应脚本由运行器钉上 TikHub。单独一组：要起四个入口，放进上面那组会把那组每条负片的启动数都抬高
+await group('h-observer-pin', async () => {
+  harness('零请求观察器运行器给产品入口钉只许连的那一处：四个产品入口各起一次，读它们拿到的响应脚本（换一个假的 bwrap，不要真 bwrap）')
+  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obp-')))
+  try {
+    const { fake } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    eq('观察器运行器钉 origin 的前提：同一个假 bwrap 下认证成立（不成立时下面那条不跑，这一条红）', cert.problems, [])
+    if (!cert.certified) return
+    const cwd = join(dir, 'cwd')
+    mkdirSync(cwd)
+    const scriptOf = (at: string): unknown => { try { return JSON.parse(rf(join(at, 'script.json'), 'utf8')).origin } catch { return '没写脚本' } }
+    // 对照夹具不带参数会照它自己的样子跑完；四个产品入口都不带参数，各自很快以输入问题退出 —— 这里只读起之前落盘的那份脚本
+    const control = join(dir, 'run-control')
+    runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/observer-control'], cwd, evidenceDir: control,
+      timeoutMs: 60_000, script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } })
     const pinned = OBSERVER_ENTRIES.map(entry => {
       const at = join(dir, `run-${entry}`)
       runObserved({ isolation: cert.isolation, entry, args: [], cwd, evidenceDir: at, timeoutMs: 60_000, script: { schema: SCRIPT_SCHEMA, rules: [] } })
-      try { return parse(rf(join(at, 'script.json'), 'utf8')).origin } catch { return '没写脚本' }
+      return scriptOf(at)
     })
     eq('观察器运行器起入口：产品入口读到的响应脚本钉着 TikHub 那一个 origin，对照夹具的不钉',
-      [parse(evText('script.json')).origin, ...pinned], [undefined, ...OBSERVER_ENTRIES.map(() => 'https://api.tikhub.io')])
+      [scriptOf(control), ...pinned], [undefined, ...OBSERVER_ENTRIES.map(() => 'https://api.tikhub.io')])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -32410,7 +32431,7 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
 }
 })
 
-await group('s1-no-mail-sending-code', async () => {
+await group('s1-no-mail-sending-code', () => {
 suite('S1', '产品代码里没有发信的口：只引白名单里的模块，往外连的每一处都登记过')
 {
   // ADR-278：发信得往外连 —— 经联网的内建模块（SMTP 要 net、tls）、发信的第三方包，或全局 fetch 调发信服务的接口。
@@ -32521,6 +32542,15 @@ suite('S1', '产品代码里没有发信的口：只引白名单里的模块，�
       x6: 'tsx scripts/check/b.ts && node -e 1', x7: 'npm run a && node -e 1', x8: 'tsc --noEmit && tsx scripts/send.ts', x9: 'tsx scripts/test.ts; node -e 1' } })),
     { entries: ['scripts/a.ts'], unknown: ['x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7', 'x8', 'x9'] })
   eq('登记的每一处都写着理由', Object.values(DOORS).flatMap(d => Object.values(d)).every(d => d.why.length > 0 && d.count > 0), true)
+  criterion('S1.a')
+}
+})
+
+// ADR-279：S1.a 运行时那一半的点名断言。单独一组：这几条要起子进程，放进上面那组会把那组每条负片的启动数都抬高
+await group('s1-runtime-origin', async () => {
+suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻页探针真跑一次、自检的假供应商自己那一道')
+{
+  const repo = fileURLToPath(new URL('..', import.meta.url))
   // ADR-279：运行时那一半。脚本自检让每个产品入口都在假供应商下真跑一遍；假供应商见到去 TikHub 以外的请求就当场以 95 退出，
   // 那一跑的断言就红。这里起两个最小的玩具确认假供应商自己这一道真的在：去 TikHub 的照常答，去别处的（同一条路径）以 95 叫停
   const fakeFetch = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
