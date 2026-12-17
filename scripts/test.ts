@@ -50,6 +50,7 @@ import { addedMarkdown, glossaryTerms, headingTexts, isShortWord, jargonHits, ja
 import { TEXT_LIMIT, changedFiles, closedKeys, entryKey, entryTexts, nameKey, namedFiles, pathNames, touchLines, touchReport, trackedFiles } from './check/debt-touch-rule.js'
 import { TICKET_PATTERN, grepOutput, judgeRefs, ledgerOf, parseRefs, refsArgs, refsLines } from './check/ticket-refs-rule.js'
 import { type Registry as LaunchRegistry, baselineFromFacts, goneFromWorktree, isScanned as launchScanned, judgeUse, launchSites, parseRegistry, testOnlyMentions, useLines } from './check/child-process-use-rule.js'
+import { ALLOWED_BUILTINS, ALLOWED_PACKAGES, CODE_IN_STRINGS, DOORS, judgeOutbound, outboundSites, productEntries, productFiles } from './check/product-outbound-rule.js'
 import { execFileSync as startExecFileSync, spawn as startSpawn, spawnSync as startSpawnSync, watchLaunches } from './check/start-process.js'
 import { SELFCHECK_EXEMPT, catalogExemptionFaults, exemptionGroups, launchedEntry, runLedger, selfcheckExemptionFaults, staleExemptions, type SelfcheckExemption, type TestFacts } from './check/exemption-reasons-rule.js'
 import { QUESTIONS as gitQuestions, askGit, gitOrThrow, gitText, questionOf, runGit, runGitAsync } from './check/git-entry.js'
@@ -177,7 +178,7 @@ import { spawnSync, type ChildProcess } from './check/start-process.js'
 import { EventEmitter } from 'node:events'
 import { inspect, isDeepStrictEqual, promisify } from 'node:util'
 import { runInNewContext } from 'node:vm'
-import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { builtinModules, createRequire, syncBuiltinESMExports } from 'node:module'
 import { request as templateHttpsRequest } from 'node:https'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
@@ -478,6 +479,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-catalog-read', needs: [] },
   { id: 'h-catalog-door', needs: [] },
   { id: 'd19-config-known-gap', needs: [] },
+  { id: 's1-no-mail-sending-code', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
   { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
@@ -32385,6 +32387,121 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
         (text.match(/1e-?400/g) ?? []).length],
       [[[null, 0], [null, 0]], 0])
   } finally { rmSync(root, { recursive: true, force: true }) }
+}
+})
+
+await group('s1-no-mail-sending-code', () => {
+suite('S1', '产品代码里没有发信的口：只引白名单里的模块，往外连的每一处都登记过')
+{
+  // ADR-278：发信得往外连 —— 经联网的内建模块（SMTP 要 net、tls）、发信的第三方包，或全局 fetch 调发信服务的接口。
+  // 产品代码从 package.json 的入口顺着相对引用走出来，每个文件按语法树读；判定在 scripts/check/product-outbound-rule.ts。
+  // 这一组保证的是「语法树认得出的写法都登记过」，认不出的写法见 ADR-278 第三节，不在这里假装被保证了。
+  const repo = fileURLToPath(new URL('..', import.meta.url))
+  const readRepo = (p: string): string | undefined => { try { return rf(join(repo, p), 'utf8') } catch { return undefined } }
+  const commands = productEntries(readRepo('package.json') ?? '{}')
+  eq('package.json 的每一条命令都对得上认得的形状；用户跑的入口照现状列全，多一个少一个都要来改这一条',
+    commands, { entries: ['scripts/calibration.ts', 'scripts/collect.ts', 'scripts/enrich.ts', 'scripts/feedback-template.ts', 'scripts/lessons.ts',
+      'scripts/probe-ig-paging.ts', 'scripts/probe.ts', 'scripts/render.ts', 'scripts/sender.ts'], unknown: [] })
+  const product = productFiles(commands.entries, readRepo)
+  eq('从入口走得到底：取数的 TikHub 客户端、出名单要用的共用库、任务锁与它那段心跳字符串都在产品代码里',
+    ['scripts/providers/tikhub.ts', 'scripts/lib/report.ts', 'scripts/lib/task-lock.ts', 'scripts/lib/lock-beat-source.ts#BEAT_SOURCE'].map(f => product.files.includes(f)),
+    [true, true, true, true])
+  eq('S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上', judgeOutbound(product), [])
+
+  const kinds = (src: string, path = 'a.ts') => outboundSites(path, src).sites.map(s => `${s.line}:${s.kind}:${s.name}`)
+  eq('联网与发信要用的内建模块：导入、再导出、require、import()、getBuiltinModule、import x = require 都记，记的名字去掉 node: 前缀',
+    kinds("import net from 'node:net'\nexport * from 'tls'\nconst h = require('node:http')\nawait import('https')\nprocess.getBuiltinModule('node:dgram')\nimport s = require('node:http2')\n"),
+    ['1:模块:net', '2:模块:tls', '3:模块:http', '4:模块:https', '5:模块:dgram', '6:模块:http2'])
+  eq('不联网的别的内建模块也不在白名单里：起进程、跑字符串、取模块、查域名、调试器、起线程的都记',
+    kinds("import 'node:vm'\nimport 'module'\nimport 'node:dns'\nimport 'cluster'\nimport 'node:inspector'\nimport 'worker_threads'\n"),
+    ['1:模块:vm', '2:模块:module', '3:模块:dns', '4:模块:cluster', '5:模块:inspector', '6:模块:worker_threads'])
+  eq('白名单照现状列全：内建模块五个、第三方包一个，多一个少一个都要来改这一条',
+    [Object.keys(ALLOWED_BUILTINS).sort(), Object.keys(ALLOWED_PACKAGES).sort()], [['crypto', 'fs', 'os', 'path', 'zlib'], ['ajv']])
+  // 内建模块全表问 Node 自己（node:module 的 builtinModules），不手抄哪些该拦
+  const outside = builtinModules.map(m => m.replace(/^node:/, '')).filter(m => !['crypto', 'fs', 'os', 'path', 'zlib'].includes(m))
+  eq('Node 自己列的内建模块里，白名单那五个以外的每一个，带不带 node: 前缀引了都记',
+    outside.flatMap(m => [`import 'node:${m}'`, `import '${m}'`]).filter(src => kinds(src + '\n').length !== 1), [])
+  eq('白名单里的模块带不带 node: 前缀都不记，相对路径也不记',
+    kinds("import fs from 'node:fs'\nimport p from 'path'\nimport { Ajv } from 'ajv'\nimport y from './y.js'\nimport z from '../z'\n"), [])
+  eq('不在白名单里的都记：发信的包、带作用域的包、白名单包的子路径与从它走出去的路径、名字只是开头一样的、白名单包名前加 node: 的',
+    kinds("import m from 'nodemailer'\nimport sg from '@sendgrid/mail'\nimport x from 'ajv/dist/core'\nimport r from 'ajv/../require-from-string/index.js'\nimport a from 'ajv-extra'\nimport b from 'node:ajv'\n"),
+    ['1:模块:nodemailer', '2:模块:@sendgrid/mail', '3:模块:ajv/dist/core', '4:模块:ajv/../require-from-string/index.js', '5:模块:ajv-extra', '6:模块:ajv'])
+  eq('纯类型的导入不加载模块，不记；带 type 修饰的单个名字仍算整条导入',
+    kinds("import type { Socket } from 'node:net'\nexport type { X } from 'nodemailer'\nlet s: import('node:tls').TLSSocket\nimport { type Server } from 'node:http'\n"),
+    ['4:模块:http'])
+  eq('动态取模块：实参不是字面量就记；require、getBuiltinModule 存进变量、解构、.call、按字符串取都记（拿 process 当值用的那一处另记）；createRequire 出现就记',
+    kinds("const m = 'node:' + 'net'\nrequire(m)\nawait import(m)\nprocess.getBuiltinModule(m)\nconst g = process.getBuiltinModule\nconst { getBuiltinModule: h } = process\nprocess.getBuiltinModule.call(process, 'node:net')\nprocess['getBuiltinModule']('node:net')\nconst r = createRequire(import.meta.url)\nconst q = require\nawait import(`node:${m}`)\n"),
+    ['2:动态取模块:', '3:动态取模块:', '4:动态取模块:', '5:动态取模块:getBuiltinModule', '6:动态取模块:getBuiltinModule', '6:全局对象:process', '7:动态取模块:getBuiltinModule',
+      '7:全局对象:process', '8:动态取模块:getBuiltinModule', '9:动态取模块:createRequire', '10:动态取模块:require', '11:动态取模块:'])
+  eq('联网的全局名：fetch、WebSocket、EventSource、XMLHttpRequest 作标识符或字符串都记，类的 extends 里、带类型实参的也记',
+    kinds("await fetch(u)\nnew WebSocket(u)\nnew EventSource(u)\nnew XMLHttpRequest()\nglobalThis['fetch'](u)\nclass X extends (fetch(u), Object) {}\nconst f = fetch<any>\n"),
+    ['1:联网的全局名:fetch', '2:联网的全局名:WebSocket', '3:联网的全局名:EventSource', '4:联网的全局名:XMLHttpRequest',
+      '5:联网的全局名:fetch', '6:联网的全局名:fetch', '7:联网的全局名:fetch'])
+  eq('类型位置上的、implements 后面的、只是长得像的字、注释里的都不记；全局对象点一个写死的名字、按字面量取下标不记',
+    kinds("let f: typeof fetch\nclass Y implements fetch {}\nconst a = 'fetch_user_profile'\n// fetch(u)\nconst b = globalThis['setTimeout']\nconst c = process.env.X\nconst d = /x/g.global\nconst e = { process: 1 }\n"), [])
+  eq('全局对象别的用法都记：存进变量、传出去、按拼出来的名字取、全局对象身上再取它自己',
+    kinds("const g = globalThis\nuse(process)\nglobalThis[k](u);\n(global as any)[k](u)\nglobalThis.globalThis[k]\nprocess[k]\n"),
+    ['1:全局对象:globalThis', '2:全局对象:process', '3:全局对象:globalThis', '4:全局对象:global', '5:全局对象:globalThis', '6:全局对象:process'])
+  eq('字符串里的代码：eval、Function、new Function、写成字符串的 eval、constructor、Reflect 都记',
+    kinds("eval(s)\nnew Function(s)\nFunction(s)()\nconst o = { eval: true }\n[].constructor.constructor(s)\nReflect.get(o, k)\n"),
+    ['1:字符串里的代码:eval', '2:字符串里的代码:Function', '3:字符串里的代码:Function', '4:字符串里的代码:eval',
+      '5:字符串里的代码:constructor', '5:字符串里的代码:constructor', '6:字符串里的代码:Reflect'])
+  eq('进程内部的口：binding、_linkedBinding、dlopen、execve、mainModule 都记',
+    kinds("process.binding('tcp_wrap')\nprocess._linkedBinding(x)\nprocess.dlopen(m, f)\nprocess.execve(p, a)\nprocess.mainModule\n"),
+    ['1:进程内部的口:binding', '2:进程内部的口:_linkedBinding', '3:进程内部的口:dlopen', '4:进程内部的口:execve', '5:进程内部的口:mainModule'])
+  eq('起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算；起线程那一处连着头一个参数的名字记',
+    kinds("import { Worker } from 'node:worker_threads'\nlet w: Worker\nw = new Worker(s, { eval: true })\n"),
+    ['1:模块:worker_threads', '1:起线程:Worker', '3:起线程:Worker(s)', '3:字符串里的代码:eval'])
+  eq('起线程：头一个参数不是一个名字（字符串、拼出来的、没有参数）记成「?」，换了起的东西就对不上登记',
+    kinds("new Worker('x', o)\nnew Worker(a + b)\nnew wt.Worker(src)\nWorker()\n"),
+    ['1:起线程:Worker(?)', '2:起线程:Worker(?)', '3:起线程:Worker(src)', '4:起线程:Worker(?)'])
+
+  const toy = (files: Record<string, string>) => productFiles(['scripts/a.ts'], p => Object.hasOwn(files, p) ? files[p] : undefined)
+  const walked = toy({
+    'scripts/a.ts': "import { b } from './lib/b.js'\nimport c from './lib/c'\nimport './lib/gone.js'\nimport d from './lib/d.ts'\n",
+    'scripts/lib/b.ts': "import { c } from './c.js'\nexport const b = 1\n",
+    'scripts/lib/c.ts': "await fetch(u)\n",
+    'scripts/lib/d.ts': "export default 1\n",
+    'scripts/lib/unused.ts': "import net from 'node:net'\n",
+  })
+  eq('顺着相对引用走：写 .js 的找同名 .ts，同一个文件只记一次；没被引到的文件不算产品代码',
+    walked.files, ['scripts/a.ts', 'scripts/lib/b.ts', 'scripts/lib/c.ts'])
+  eq('走不下去的引用记在引它的那个文件下：不带扩展名的、写 .ts 的、同名 .ts 不在的都算，不模仿各家的找法',
+    [walked.sites.get('scripts/a.ts')?.map(s => `${s.line}:${s.kind}:${s.name}`), walked.sites.get('scripts/lib/c.ts')?.map(s => `${s.kind}:${s.name}`)],
+    [['0:走不下去的引用:./lib/c', '0:走不下去的引用:./lib/gone.js', '0:走不下去的引用:./lib/d.ts'], ['联网的全局名:fetch']])
+  eq('入口文件自己读不到：记一处，不当成没有', toy({}).sites.get('scripts/a.ts')?.map(s => s.kind), ['走不下去的引用'])
+  const beat = Object.keys(CODE_IN_STRINGS)[0], beatName = CODE_IN_STRINGS[beat], rel = './' + beat.slice('scripts/'.length).replace(/ts$/, 'js')
+  const inString = toy({ 'scripts/a.ts': `import { ${beatName} } from '${rel}'\n`, [beat]: `export const ${beatName} = \`\nconst n = require('node:net')\n\`\n` })
+  eq('登记了的字符串代码当一份 JavaScript 读，记成「文件#常量名」：里面的 require 照样记',
+    inString.sites.get(`${beat}#${beatName}`)?.map(s => `${s.line}:${s.kind}:${s.name}`), ['2:模块:net'])
+  const relInString = toy({ 'scripts/a.ts': `import { ${beatName} } from '${rel}'\n`, [beat]: `export const ${beatName} = \`\nrequire('./mail.js')\n\`\n` })
+  eq('登记了的字符串代码里的相对引用：线程按什么找由 Node 定，没有可以照着找的目录，记「走不下去」，不悄悄丢掉',
+    relInString.sites.get(`${beat}#${beatName}`)?.map(s => `${s.kind}:${s.name}`), ['走不下去的引用:./mail.js'])
+  const withHole = toy({ 'scripts/a.ts': `import { ${beatName} } from '${rel}'\n`, [beat]: `export const ${beatName} = \`\${x}\`\n` })
+  eq('登记了的字符串代码带插值、或常量不在：答不了它跑什么，记一处',
+    withHole.sites.get(`${beat}#${beatName}`)?.map(s => s.kind), ['走不下去的引用'])
+
+  const judged = judgeOutbound({ files: ['a.ts', 'b.ts'], sites: new Map([
+    ['a.ts', [{ line: 3, kind: '联网的全局名', name: 'fetch' }, { line: 9, kind: '联网的全局名', name: 'fetch' }, { line: 4, kind: '模块', name: 'net' }]],
+    ['b.ts', []],
+  ]) }, {
+    'a.ts': { '联网的全局名:fetch': { count: 1, why: 'x' } },
+    'b.ts': { '模块:tls': { count: 1, why: 'x' } },
+    'gone.ts': { '模块:net': { count: 1, why: 'x' } },
+  })
+  eq('判法：没登记的、个数对不上的、登记了却一处没有的、登记的文件不在产品代码里的，各列一条',
+    judged, ['a.ts 第 3、9 行：联网的全局名:fetch 登记的是 1 处，实际 2 处', 'a.ts 第 4 行：模块:net 没有登记',
+      'b.ts：登记了 模块:tls，实际一处没有', 'gone.ts：登记了，却不在产品代码里'])
+  eq('命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口',
+    productEntries(JSON.stringify({ scripts: {
+      a: 'node --env-file-if-exists=.env node_modules/.bin/tsx scripts/a.ts', b: 'tsx scripts/check/b.ts --list', t: 'tsx scripts/test.ts',
+      c: 'npm run a && npm test', e: 'tsc --noEmit',
+      x1: 'tsx ./scripts/send.ts', x2: 'tsx scripts/send.ts', x3: 'node --env-file-if-exists=.env node_modules/.bin/tsx scripts/check/x.ts',
+      x4: 'node -e "fetch(u)"', x5: 'node --env-file-if-exists=.env node_modules/.bin/tsx scripts/a.ts && tsx scripts/b.ts',
+      x6: 'tsx scripts/check/b.ts && node -e 1', x7: 'npm run a && node -e 1', x8: 'tsc --noEmit && tsx scripts/send.ts', x9: 'tsx scripts/test.ts; node -e 1' } })),
+    { entries: ['scripts/a.ts'], unknown: ['x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7', 'x8', 'x9'] })
+  eq('登记的每一处都写着理由', Object.values(DOORS).flatMap(d => Object.values(d)).every(d => d.why.length > 0 && d.count > 0), true)
+  criterion('S1.a')
 }
 })
 
