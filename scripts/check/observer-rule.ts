@@ -520,18 +520,15 @@ export interface Traced {
   direct: string[]
 }
 /**
- * 不经观察器、只套 strace 跑一个入口时的沙箱参数（`s1-runtime-direct` 用）：与观察器同一个做法，断网、另起用户命名空间
- * （沙箱里的进程碰不着 strace 打开着的记录），/tmp 是新的空目录，`hidden`（放记录的目录）盖成空的，只把这一跑的 `dir` 绑进去可写
- */
-export const traceSandbox = (dir: string, hidden: string): string[] => ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session',
-  '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', hidden, '--bind', dir, dir, '--chdir', dir]
-/**
  * AF_UNIX 地址算不算没出沙箱：没有路径（匿名的）、抽象地址（`@` 开头，跟着网络命名空间走，断网的沙箱里只有自己的）、
  * 沙箱自己的 `/tmp`（每一跑新挂的空目录）里的才算。别的路径（`/run` 下面的服务这一类）是沙箱外的进程在听，可能替入口连网
  */
 export const unixLocal = (addr: string): boolean => {
   const path = /sun_path=(@?)"((?:[^"\\]|\\.)*)"/.exec(addr)
-  return path === null || path[1] === '@' || straceString(path[2]).startsWith('/tmp/')
+  if (path === null || path[1] === '@') return true
+  // 路径照入口给的原文记，内核会解开 `..`：带 `..` 的一律不算本机；`/tmp` 里的软链指不出沙箱（入口那一套布局里没有宿主的 /run、/var、/home）
+  const text = straceString(path[2])
+  return text.startsWith('/tmp/') && !text.split('/').includes('..')
 }
 /**
  * 读 strace 的记录（参数照 `STRACE_ARGS`）。每行开头是进程号，后面是一次系统调用：被打断的那半行（`<unfinished ...>`）参数已经全了，

@@ -8,22 +8,22 @@
 - 结论：**采纳**。零请求观察器起入口时在 bwrap 外面套一层 strace（Linux 上看进程系统调用的标准工具），入口进程树每一次建套接字、连接、发包都由内核停下来交给它记；记录里有本机进程间（AF_UNIX，且只认沙箱自己 `/tmp` 里的、匿名的与抽象地址）与问网卡（AF_NETLINK）以外的套接字或地址，这一跑判观察器故障，原因第一句写「入口绕过观察器连了网络（操作系统那一层记下的）：连 127.0.0.1:9」这样连到了哪儿。沙箱另起用户命名空间，入口碰不着 strace 打开着的记录；strace 当场拒掉 `io_uring_setup`，绕开网络调用的那条路走不通。认证时断网里那个探针也套着 strace 跑，记录里要看得到它连受控目标那一次，不然认证不成立。零请求观察器那四个以外的五个入口（与 render）在需求测试新组 `s1-runtime-direct` 里各套着 strace、在同一种断网沙箱里真跑一次。观察器与假供应商比 origin、写 stderr、退出进程，都改用加载那一刻抓住的原装函数，入口后来改 `URL` 原型、换 `process.exit` 骗不过去。脚本只许连一处时请求去了别处，原因第一句写明去了哪儿；判的一侧也拿事件里记的去向再对一遍脚本
 - 同类：ADR-279（经 `fetch` 的那一半，本条补它第二节说看不见的那几样）；ADR-278（语法树那一半）；ADR-70（零请求观察器；本条只在它外面多套一层记录、沙箱多一个用户命名空间、认证多三条对照，叫停的路不变）
 - 理由：观察器换掉的是 `fetch`、`net`、`dgram`、`dns` 这几个 JS 接口，入口不经它们（把名字拆开拼、取到 Node 内部建 TCP 的绑定）就看不见；在 JS 里再多拦几处，总还有下一处。系统调用是所有连网办法最后都要经过的那一道，内核在那里记下的就是真发生的，不靠猜写法。业界同样的做法：strace 记网络调用（`-e trace=%network`，本条照用这一类，不手写调用名）是查程序连了哪儿的常规办法；构建系统查「构建里有没有偷偷联网」也在这一层看。不加 npm 依赖，CI 多装一个系统包 strace
-- 连带改动：`scripts/check/observer-rule.ts`（`STRACE_ARGS`、`LOCAL_FAMILIES`、`unixLocal`、`readTrace`、`straceString`、`traceCertProblems`、`traceSandbox`、`withTrace`、`originOf`；`sandboxArgs` 加 `--unshare-user`；`answer` 比 origin 改用 `originOf`；`judgeRun` 写明去了别处；`scripted` 核事件里的去向）；`scripts/check/observer-run.ts`（认证找 strace、记它的身份、探针套着跑；起入口套着跑，记录写在沙箱外的临时目录、抄一份 `connections.txt` 进证据目录；对照夹具多 `direct`、`tamper`、`elsewhere` 三种；`sandboxWorks` 给自检问「入口那一整套起不起得来」）；`scripts/check/observer-preload.ts`（地址只取一次、用原装的 Request 读取器、origin 用原装的算、去了别处时叫停那句写明；叫停用原装的退出函数）；`scripts/check/observer-cert.ts`（三条新对照）；`scripts/check/selfcheck.ts`（`observer-cert-entry` 改问 `sandboxWorks`、项数随认证改）；`scripts/check/fake-fetch.ts`（原装的 URL、stderr、退出）；`.github/workflows/check.yml` 三个 job 各加「装 strace」一步、`scripts/check/shard-load-rule.ts` 钉死的那份同改；`scripts/test.ts`（新组 `h-observer-trace`、`s1-runtime-direct`；`h-observer-rule`、`h-observer-preload`、`h-observer-spawn-cert`、`h-observer-spawn-run`、`s1-runtime-origin` 加断言；假 bwrap 旁多一个假 strace）；`scripts/check/mutations.json` 新加的负片编号 M-H280、M-S1-bk 起，几条旧负片跟着改锚点与点名的断言名；`docs/requirements.json` S1 的 `adr` 加本条；ADR-279 末尾三行已还；ADR-222 末尾一行已还；白话目录加一行、改 ADR-279 那一行；`docs/SYNC.md`、`docs/ARCHITECTURE.md` 各改一行；`scripts/check/launches.json` 重写；观察器重新认证（第八节）
+- 连带改动：`scripts/check/observer-rule.ts`（`STRACE_ARGS`、`LOCAL_FAMILIES`、`unixLocal`、`readTrace`、`straceString`、`traceCertProblems`、`withTrace`、`originOf`；`sandboxArgs` 加 `--unshare-user`；`answer` 比 origin 改用 `originOf`；`judgeRun` 写明去了别处；`scripted` 核事件里的去向）；`scripts/check/observer-run.ts`（认证找 strace、记它的身份、探针套着跑；起入口套着跑，记录写在沙箱外的临时目录、抄一份 `connections.txt` 进证据目录；对照夹具多 `direct`、`tamper`、`elsewhere` 三种；`sandboxWorks` 给自检问「入口那一整套起不起得来」；`entrySandbox` 把入口那一套布局交给 `s1-runtime-direct`）；`scripts/check/observer-preload.ts`（地址只取一次、用原装的 Request 读取器、origin 用原装的算、去了别处时叫停那句写明；叫停用原装的退出函数）；`scripts/check/observer-cert.ts`（三条新对照）；`scripts/check/selfcheck.ts`（`observer-cert-entry` 改问 `sandboxWorks`、项数随认证改）；`scripts/check/fake-fetch.ts`（原装的 URL、stderr、退出）；`.github/workflows/check.yml` 三个 job 各加「装 strace」一步、`scripts/check/shard-load-rule.ts` 钉死的那份同改；`scripts/test.ts`（新组 `h-observer-trace`、`s1-runtime-direct`；`h-observer-rule`、`h-observer-preload`、`h-observer-spawn-cert`、`h-observer-spawn-run`、`s1-runtime-origin` 加断言；假 bwrap 旁多一个假 strace）；`scripts/check/mutations.json` 新加的负片编号 M-H280、M-S1-bk 起，几条旧负片跟着改锚点与点名的断言名；`docs/requirements.json` S1 的 `adr` 加本条；ADR-279 末尾三行已还；ADR-222 末尾一行已还；白话目录加一行、改 ADR-279 那一行；`docs/SYNC.md`、`docs/ARCHITECTURE.md` 各改一行；`scripts/check/launches.json` 重写；观察器重新认证（第八节）
 
 ## 要用到的事实，各找谁要
 
 | 要用到的事实 | 找谁要 | 给机器读的还是给人看的 |
 |---|---|---|
-| 入口进程树建了哪些套接字、连了哪儿、往哪儿发了包 | 内核：strace 6.8 照 `STRACE_ARGS` 跟着 bwrap 与它起的全部进程、线程，记 `socket`、`connect`、`sendto`、`sendmsg`、`sendmmsg`、`execve` 六种调用；判的是 strace 自己解出来的套接字族与地址里的 `sa_family`，不按主机名猜 | 机器 |
+| 入口进程树建了哪些套接字、连了哪儿、往哪儿发了包 | 内核：strace 6.8 照 `STRACE_ARGS` 跟着 bwrap 与它起的全部进程、线程，记哪些调用见下一行；判的是 strace 自己解出来的套接字族与地址里的 `sa_family`，不按主机名猜 | 机器 |
 | 跟哪些调用 | strace 自己维护的 `%network` 一类（所有网络相关的系统调用）加 `execve`；`io_uring_setup` 由 strace 注入「没有这个调用」拒掉 | 机器 |
-| 哪几种套接字不算连网 | 本机实测（2026-12-17，Linux 6.18，bwrap 0.9、node 22.23.5、tsx 4.23.12）：bwrap 建沙箱时用 AF_UNIX、AF_NETLINK；观察器查网卡用 AF_NETLINK；tsx 加载器连 `/tmp/tsx-0/` 下自己的 AF_UNIX 管道。断网沙箱里抽象地址随网络命名空间隔开、`/tmp` 是这一跑新挂的空目录；别的路径上的 AF_UNIX 套接字可能是沙箱外的服务在听（解析域名的缓存这一类），算连网 | 机器 |
+| 哪几种套接字不算连网 | 本机实测（2026-12-17，Linux 6.18，bwrap 0.9、node 22.23.5、tsx 4.23.12）：bwrap 建沙箱时用 AF_UNIX、AF_NETLINK；观察器查网卡用 AF_NETLINK；tsx 加载器连 `/tmp/tsx-0/` 下自己的 AF_UNIX 管道。断网沙箱里抽象地址随网络命名空间隔开、`/tmp` 是这一跑新挂的空目录；别的路径上的 AF_UNIX 套接字可能是沙箱外的服务在听（解析域名的缓存这一类），算连网；路径照入口给的原文记、不解开，带 `..` 的一律算连网。入口那一套布局里本来就没有宿主的 `/run`、`/var`、`/home`，`/tmp` 里的软链也指不到沙箱外的套接字 | 机器 |
 | 入口够不够得着 strace 的记录 | 内核：独立复核第 1 轮实测，以 root 跑、沙箱不另起用户命名空间时，入口经 `/proc/<strace 的进程号>/fd/<号>` 改得着记录；另起用户命名空间以后内核拒绝（认证 `tamper` 对照、`s1-runtime-direct` 的改记录玩具每跑一次就问一次） | 机器 |
 | 这一跑真被跟上了 | 记录里有 node 成功起来、参数里带着这个入口的那一行 `execve` | 机器 |
 | strace 在这套布局里真看得见连接 | 认证时断网里那个探针套着同一份参数跑，记录里要有它连受控目标那个端口的 `connect` | 机器 |
 
 ## 一、观察器那一侧
 
-**套在哪儿。** strace 在沙箱外面、bwrap 前面：`strace <参数> -o <临时文件> -- bwrap <布局> -- node … <入口>`。记录先写在沙箱外的临时目录里（沙箱的 `/tmp` 是新的空 tmpfs，只绑入口的当前目录与证据目录），读回来再抄一份进证据目录的 `connections.txt`。挂载上看不见还不够：沙箱挂了 `/proc`、没隔开进程号，入口能顺着父进程经 `/proc/<进程号>/fd` 打开 strace 正写着的记录（独立复核第 1 轮以 root 跑实测改成过「观察成立」）。所以沙箱另起用户命名空间（`--unshare-user`），内核不让里面的进程碰外面进程打开着的文件；认证多一条 `tamper` 对照，每次认证都实跑一次这个骗法，要它改不着。对照只做经 `/proc/<进程号>/fd` 改写这一种手法：挡住它的是用户命名空间这道通用的内核检查（里面名义上的 root 在宿主上没有真权限），独立复核第 2 轮另以 root 试了卸掉盖在记录目录上的那层、把宿主根绑进沙箱再读，同样被拒。不是 root 时 bwrap 本来就另起用户命名空间，这条对照去掉参数也不会红，那一半由参数断言守。strace 的退出码与信号照搬被跟的那一个，原来按退出码、信号判的路不变；`--kill-on-exit` 让入口杀掉 strace 时自己也跟着死，这一跑变成信号故障，不会悄悄脱离跟踪。入口的上一级是 bwrap，它是 strace 起的第一个进程，进程号从记录的第一行 `execve` 读（原来是 `spawnSync` 交回的那个，现在那是 strace 自己）。
+**套在哪儿。** strace 在沙箱外面、bwrap 前面：`strace <参数> -o <临时文件> -- bwrap <布局> -- node … <入口>`。记录先写在沙箱外的临时目录里（沙箱的 `/tmp` 是新的空 tmpfs，只绑入口的当前目录与证据目录），读回来再抄一份进证据目录的 `connections.txt`。挂载上看不见还不够：沙箱挂了 `/proc`、没隔开进程号，入口能顺着父进程经 `/proc/<进程号>/fd` 打开 strace 正写着的记录（独立复核第 1 轮以 root 跑实测改成过「观察成立」）。所以沙箱另起用户命名空间（`--unshare-user`），内核不让里面的进程碰外面进程打开着的文件；认证多一条 `tamper` 对照，每次认证都实跑一次这个骗法：夹具顺着父进程找到 strace、去开它打开着的文件，自己报找没找到、内核拒没拒，认证只认「拒了」（没找到、没试到都不算这条成立）。对照只做经 `/proc/<进程号>/fd` 改写这一种手法：挡住它的是用户命名空间这道通用的内核检查（里面名义上的 root 在宿主上没有真权限），独立复核第 2 轮另以 root 试了卸掉盖在记录目录上的那层、把宿主根绑进沙箱再读，同样被拒。不是 root 时 bwrap 本来就另起用户命名空间，这条对照去掉参数也不会红，那一半由参数断言守。strace 的退出码与信号照搬被跟的那一个，原来按退出码、信号判的路不变；`--kill-on-exit` 让入口杀掉 strace 时自己也跟着死，这一跑变成信号故障，不会悄悄脱离跟踪。入口的上一级是 bwrap，它是 strace 起的第一个进程，进程号从记录的第一行 `execve` 读（原来是 `spawnSync` 交回的那个，现在那是 strace 自己）。
 
 **怎么判。** 原来的判定照旧走完，再叠一层（`withTrace`）：记录里有连网的，原来判成立的改判观察器故障，原因第一句写明连到了哪儿；原来已是设施故障的（没装上观察器、被信号打死……）保留原来那一因，连到了哪儿补在原因后面（最早坏的是哪一样，因由就是哪一样：没装上观察器时请求本就没人拦，夹具里真 `fetch` 去解析域名会建一个 AF_INET 套接字）；没有记录、或记录里没看到入口起来，原来判成立的也不算。冻结的独立黑盒测试包照旧把它报成设施故障，原因那一句就是这里写的。
 
@@ -33,7 +33,7 @@
 
 ## 二、另外五个入口
 
-翻页探针、人工反馈模板、发件人、校准版本、经验库不在观察器那四个里，平时只在脚本自检的假供应商下跑，假供应商只换 `fetch`。需求测试新组 `s1-runtime-direct` 在真 strace 下、同一种断网沙箱里（另起用户命名空间，放记录的目录在沙箱里盖成空的，`traceSandbox`）各真跑一次（render 先跑，人工反馈模板要读它存下的候选轮次），假供应商接着 `fetch`，判记录里一次连网也没有、入口都照常收尾。要跑哪几个入口是手写的一张，另一条断言拿它加上观察器那四个去对 `package.json` 里用户会跑的全部入口，多一个就红。同一组先跑五个玩具，确认这一套真的记得到、骗不过：经内部绑定直连；连完去改记录；在子进程里连；经子进程调 `io_uring_setup`（要拿到「没有这个调用」）；顺着父进程杀掉 strace（被跟的入口一起死）。这一组要真 strace 与 bwrap：机器上没有就红在第一条（不跳过、不当通过）。
+翻页探针、人工反馈模板、发件人、校准版本、经验库不在观察器那四个里，平时只在脚本自检的假供应商下跑，假供应商只换 `fetch`。需求测试新组 `s1-runtime-direct` 在真 strace 下、入口用的那一套沙箱里（与观察器同一份布局，`entrySandbox`；放记录的目录不在里面）各真跑一次（render 先跑，人工反馈模板要读它存下的候选轮次），假供应商接着 `fetch`，判记录里一次连网也没有、入口都照常收尾。要跑哪几个入口是手写的一张，另一条断言拿它加上观察器那四个去对 `package.json` 里用户会跑的全部入口，多一个就红。同一组先跑五个玩具，确认这一套真的记得到、骗不过：经内部绑定直连；连完找到 strace 去改记录（要内核拒绝）；在子进程里连；经子进程调 `io_uring_setup`（要拿到「没有这个调用」）；顺着父进程杀掉 strace（被跟的入口一起死）。这一组要真 strace 与 bwrap：机器上没有就红在第一条（不跳过、不当通过）。
 
 ## 三、先动内建对象
 
@@ -43,7 +43,6 @@
 
 - **只核跑到的路。** 同 ADR-279：没有哪个用例走到的分支，往哪儿连都没人看见。`s1-runtime-direct` 每个入口只跑一条最平常的路。
 - **不经网络调用的连接。** 经 io_uring 提交的连接（Linux 的异步接口）不走网络那一类系统调用，strace 看不见那一次连接。入口不必带原生扩展也调得到它（独立复核第 1 轮实测：沙箱里有 python3 就行），所以不记、直接拒：strace 把 `io_uring_setup` 一律拒掉，拿不到 io_uring 就走不了这条路（`s1-runtime-direct` 实跑；node 22 默认不用 io_uring 读写文件，拒掉以后六个入口与认证都照常）。
-- **`s1-runtime-direct` 的沙箱比观察器的宽。** 它只读照搬整个根目录，沙箱外的服务若在 `/tmp` 以外有套接字，入口连得到；这种连接 strace 记得到，算连网（第一节「哪几种套接字不算连网」）。它不挡这种连接，只保证记下来、判出来。
 - **Linux 以外。** strace 只在 Linux 上有。观察器本来就要 bwrap（只在 Linux 上），`s1-runtime-direct` 同样只能在 Linux 上过；Mac 上跑需求测试这一组是红的。
 - **对照夹具与冻结套件里的对照用例不限 origin**（同 ADR-279），心跳线程里在做什么（ADR-264 那张）本条没有动。
 

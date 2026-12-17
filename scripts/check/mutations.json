@@ -26686,8 +26686,8 @@
       "req": "harness",
       "why": "认证完不停受控目标：宿主上留一个监听，一直开到它自己超时",
       "file": "scripts/check/observer-run.ts",
-      "find": "target.kill('SIGTERM')",
-      "replace": "void target",
+      "find": "  target.kill('SIGTERM')\n  const seen",
+      "replace": "  void target\n  const seen",
       "by": "test",
       "kills": ["观察器运行器认证：认证完受控目标就被停掉，那个端口不再有人听"]
     },
@@ -45471,24 +45471,12 @@
       ]
     },
     {
-      "id": "M-H280-r",
-      "req": "harness",
-      "why": "只套 strace 跑入口时沙箱不另起用户命名空间 —— 以 root 跑时入口改得着记录",
-      "file": "scripts/check/observer-rule.ts",
-      "find": "export const traceSandbox = (dir: string, hidden: string): string[] => ['--unshare-net', '--unshare-user',",
-      "replace": "export const traceSandbox = (dir: string, hidden: string): string[] => ['--unshare-net',",
-      "by": "test",
-      "kills": [
-        "只套 strace 跑入口时的沙箱参数：断网、另起用户命名空间（碰不着 strace 打开着的记录），/tmp 新的空目录，放记录的目录盖成空的，只把这一跑的目录绑进去"
-      ]
-    },
-    {
       "id": "M-H280-s",
       "req": "harness",
       "why": "本机套接字一律不算连网 —— 经沙箱外的服务（/run 下面那一类）代连看不见",
       "file": "scripts/check/observer-rule.ts",
-      "find": "return path === null || path[1] === '@' || straceString(path[2]).startsWith('/tmp/')",
-      "replace": "return true",
+      "find": "  return text.startsWith('/tmp/') && !text.split('/').includes('..')",
+      "replace": "  return true",
       "by": "test",
       "kills": [
         "strace 记录：本机套接字只认匿名的、抽象地址、沙箱自己 /tmp 里的；往别的路径（沙箱外的服务）连、发都算连网，写明是哪个套接字"
@@ -45528,6 +45516,18 @@
       "by": "test",
       "kills": [
         "观察器预加载：入口先换掉 process.exit 与 process.reallyExit，脚本外的请求照样叫停入口、以观察器的退出码退出，退出时仍写 close"
+      ]
+    },
+    {
+      "id": "M-H280-w",
+      "req": "harness",
+      "why": "本机套接字路径不看 `..` —— 写成 /tmp/../run/… 的连接被当成沙箱自己的",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "  return text.startsWith('/tmp/') && !text.split('/').includes('..')",
+      "replace": "  return text.startsWith('/tmp/')",
+      "by": "test",
+      "kills": [
+        "strace 记录：本机套接字路径里带 `..`（内核会解到 /tmp 外面去）的，不算本机"
       ]
     },
     {

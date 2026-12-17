@@ -141,7 +141,7 @@ import {
 } from './check/verifier-rule.js'
 import {
   API_KEY_PLACEHOLDER, ENTRIES as OBSERVER_ENTRIES, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
-  scriptProblems, STRACE_ARGS, TIKHUB_ORIGIN, originOf, readTrace, straceString, traceCertProblems, traceSandbox, withTrace, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
+  scriptProblems, STRACE_ARGS, TIKHUB_ORIGIN, originOf, readTrace, straceString, traceCertProblems, withTrace, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
 } from './check/observer-rule.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
 import { scoreCreator, tierOf, passesFollowerGate } from './lib/score.js'
@@ -32681,9 +32681,8 @@ await group('h-observer-trace', () => {
       '7  connect(22, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 110) = 0',
       '7  sendto(23, "x", 1, 0, {sa_family=AF_UNIX, sun_path="/var/run/\\347\\233\\256.sock"}, 110) = 1').direct,
     ['连 本机套接字 /run/systemd/resolve/io.systemd.Resolve', '发往 本机套接字 /var/run/目.sock'])
-  eq('只套 strace 跑入口时的沙箱参数：断网、另起用户命名空间（碰不着 strace 打开着的记录），/tmp 新的空目录，放记录的目录盖成空的，只把这一跑的目录绑进去',
-    traceSandbox('/w', '/l'), ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
-      '--tmpfs', '/tmp', '--tmpfs', '/l', '--bind', '/w', '/w', '--chdir', '/w'])
+  eq('strace 记录：本机套接字路径里带 `..`（内核会解到 /tmp 外面去）的，不算本机',
+    t(up, '7  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/../run/docker.sock"}, 110) = 0').direct, ['连 本机套接字 /tmp/../run/docker.sock'])
   eq('strace 记录：发的数据里伪造一段本机地址，吞不掉后面真的那一段地址',
     t(up, '7  sendto(24, "{sa_family=AF_UNIX, x", 21, 0, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("10.0.0.3")}, 16) = 21').direct,
     ['发往 10.0.0.3:443'])
@@ -32728,7 +32727,7 @@ await group('h-observer-trace', () => {
 
 // ADR-280：用户会跑、却不在零请求观察器那四个里的五个入口（与 render），在真 strace 下各真跑一次，假供应商接着 fetch：
 // 操作系统那一层一次连网也没有。先跑一个把名字拆开拼、经 Node 内部绑定直连的玩具，确认同一套参数记得到这种连接
-await group('s1-runtime-direct', () => {
+await group('s1-runtime-direct', async () => {
 suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那四个以外的五个入口与 render 在 strace 下各跑一次，操作系统那一层一次连网也没有')
 {
   const repo = realpathSync(fileURLToPath(new URL('..', import.meta.url))), node = realpathSync(process.execPath)
@@ -32748,8 +32747,10 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       done: [0], offsets: { 0: 5 }, pages: { 0: 1 }, answered: { 0: 1 }, found: { 0: 1 }, requests: 0, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
       cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
     for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
-    // 与观察器同一个做法：strace 套在断网沙箱外面
-    const sandbox = traceSandbox(dir, logs)
+    // 与观察器同一个做法：strace 套在断网沙箱外面，沙箱就是入口用的那一套布局（只多一个可写的这一跑目录）；记录目录不在里面
+    const { entrySandbox } = await import('./check/observer-run.js')
+    writeFileSync(join(logs, 'empty'), '')
+    const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
     const run = (name: string, file: string, args: string[]) => {
       const log = join(logs, `${name}.trace`)
       const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', bwrap, ...sandbox, '--', node, '--import', tsx, '--import', fake, file, ...args], { encoding: 'utf8', timeout: 120_000, cwd: dir,
@@ -32762,12 +32763,15 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
     eq('S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接',
       traced('direct', join(dir, 'direct.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
     // 连完再去改记录：顺着父进程往上找，经 /proc/<进程号>/fd 打开每个打开着的 .trace 文件，把 AF_INET 原地换成等长的 AF_UNIX
+    // 找到 strace 那个进程才算试过：开它的 fd 目录被内核拒（EACCES、EPERM）以 0 收尾；没找到以 4、开得了就去改并以 5 收尾
     writeFileSync(join(dir, 'tamper.mjs'), [rf(join(dir, 'direct.mjs'), 'utf8'), `import { readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs'`,
-      `let pid = process.ppid, tried = 0`,
-      `while (pid > 1) { try { for (const fd of readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + fd`,
-      `  try { if (readlinkSync(f).endsWith('.trace')) { tried++; writeFileSync(f, readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')) } } catch {} } } catch {}`,
-      `  try { pid = Number(/PPid:\\s+(\\d+)/.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))[1]) } catch { break } }`, ''].join('\n'))
-    eq('S1.a 运行时（直连）：连完顺着父进程去改 strace 打开着的记录，改不着，这次连接照样记着',
+      `let pid = process.ppid, code = 4`,
+      `while (pid > 1) { const st = readFileSync('/proc/' + pid + '/status', 'utf8')`,
+      `  if (/^Name:\\s+strace$/m.test(st)) { code = 5; try { for (const fd of readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + fd`,
+      `    if (readlinkSync(f).endsWith('.trace')) writeFileSync(f, readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')) } }`,
+      `    catch (e) { if (e.code === 'EACCES' || e.code === 'EPERM') code = 0 } break }`,
+      `  pid = Number(/PPid:\\s+(\\d+)/.exec(st)[1]) }`, `process.exit(code)`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：连完顺着父进程找到 strace、去开它打开着的记录，内核拒绝（以 0 收尾），这次连接照样记着',
       traced('tamper', join(dir, 'tamper.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
     // 入口起的子进程里连：-f 跟着子进程，记得到
     writeFileSync(join(dir, 'child.mjs'), `import { spawnSync } from 'node:child_process'\nspawnSync(process.execPath, [${JSON.stringify(join(dir, 'direct.mjs'))}], { stdio: 'ignore' })\n`)

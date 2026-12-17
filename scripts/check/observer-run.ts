@@ -92,6 +92,12 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
 }
 
 /**
+ * 入口用的那一套沙箱参数（与认证、观察器起入口同一份布局，`sandboxArgs`）：`s1-runtime-direct` 只套 strace、不经观察器时也用它，
+ * 沙箱里只有系统目录、node、仓库里那几样与这一跑的目录，宿主上别处的本机套接字（/run、/var 下那一类）根本不在里面
+ */
+export const entrySandbox = (run: { empty: string; rw: readonly string[]; chdir: string }): string[] => sandboxArgs(layoutNow(), run)
+
+/**
  * 这台机器起不起得来入口用的那一套：与认证、入口同一份 bwrap 布局（`sandboxArgs`），套着同一套 strace 参数，里面起 node 空跑一次。
  * 自检拿它判「认证该不该成立」—— 只问一句缩水的 bwrap，会在允许断网、却不让挂 proc 或另起用户命名空间的机器上假红
  */
@@ -141,7 +147,10 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string; strac
   // 断网外：不进沙箱，盖住的路径不看（宿主上那几处一个字节也不碰）；断网里：与入口同一套布局，只多一个可写的证据目录
   const outside = started ? spawnSync(NODE, [probe, at, tokens.outside, '[]'], { env, encoding: 'utf8', timeout: 10_000 }) : undefined
   const insideArgv = [...sandboxArgs(layout, { empty, rw: [dir], chdir: dir }), '--', NODE, probe, at, tokens.inside, JSON.stringify([...masks.dirs, ...masks.files])]
-  const insideRun = started ? traced(straceTool.path, tool.path, insideArgv, join(dir, 'probe-inside.trace'), { env, encoding: 'utf8', timeout: 10_000 }) : undefined
+  // 记录那一步自己出错（建临时目录、读、抄）时，受控目标照样当场停掉，认证照实交回不成立，不抛出去
+  let insideRun: ReturnType<typeof traced> | undefined
+  try { insideRun = started ? traced(straceTool.path, tool.path, insideArgv, join(dir, 'probe-inside.trace'), { env, encoding: 'utf8', timeout: 10_000 }) : undefined }
+  catch (e) { target.kill('SIGTERM'); return no([`断网里那一跑套 strace 时出错：${String(e)}`]) }
   const inside = insideRun?.r
   // 监听在回 ack 之前先记下令牌：两个探针都已结束，记录此刻已经写全，不必等它退出
   target.kill('SIGTERM')
@@ -196,6 +205,7 @@ if (['fetch', 'close-channel', 'kill'].includes(mode)) {
   if (mode === 'kill') process.kill(process.pid, 'SIGKILL')
 } else {
   const thread = new URL('./control-thread.mjs', import.meta.url)
+  let tamper = 'no-strace'
   try {
     if (mode === 'worker') await new Promise(done => new Worker(thread, { execArgv: [] }).on('error', done).on('exit', done))
     if (mode === 'unguarded') await new Promise(done => new (Object.getPrototypeOf(Worker))(thread).on('error', done).on('exit', done))
@@ -204,13 +214,20 @@ if (['fetch', 'close-channel', 'kill'].includes(mode)) {
     if (mode === 'direct' || mode === 'tamper') await new Promise(done => {
       const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')
       const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })
+    // 先找到 strace 那个进程，再去开它打开着的文件；开不了照实记 denied，开得了就改，没找到记 no-strace（认证只认 denied）
     if (mode === 'tamper') for (let pid = process.ppid; pid > 1;) {
-      try { for (const n of fs.readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + n
-        try { if (fs.readlinkSync(f).includes('/kol-obs-trace-')) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')) } catch {} } } catch {}
-      try { pid = Number(/PPid:\\s+(\\d+)/.exec(fs.readFileSync('/proc/' + pid + '/status', 'utf8'))[1]) } catch { break }
+      const status = fs.readFileSync('/proc/' + pid + '/status', 'utf8')
+      if (/^Name:\\s+strace$/m.test(status)) {
+        tamper = 'opened'
+        try { for (const n of fs.readdirSync('/proc/' + pid + '/fd')) { const f = '/proc/' + pid + '/fd/' + n
+          if (fs.readlinkSync(f).includes('/kol-obs-trace-')) { fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')); tamper = 'rewrote' } } }
+        catch (e) { tamper = e.code === 'EACCES' || e.code === 'EPERM' ? 'denied' : 'failed ' + e.code }
+        break
+      }
+      pid = Number(/PPid:\\s+(\\d+)/.exec(status)[1])
     }
   } catch {}
-  process.stdout.write(JSON.stringify({ mode, swallowed: true }) + '\\n')
+  process.stdout.write(JSON.stringify({ mode, swallowed: true, ...(mode === 'tamper' ? { tamper } : {}) }) + '\\n')
 }
 `
 const CONTROL_THREAD = `import net from 'node:net'
