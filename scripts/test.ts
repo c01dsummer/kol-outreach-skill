@@ -32438,9 +32438,12 @@ suite('S1', '产品代码里没有发信的口：只引白名单里的模块，�
   eq('进程内部的口：binding、_linkedBinding、dlopen、execve、mainModule 都记',
     kinds("process.binding('tcp_wrap')\nprocess._linkedBinding(x)\nprocess.dlopen(m, f)\nprocess.execve(p, a)\nprocess.mainModule\n"),
     ['1:进程内部的口:binding', '2:进程内部的口:_linkedBinding', '3:进程内部的口:dlopen', '4:进程内部的口:execve', '5:进程内部的口:mainModule'])
-  eq('起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算',
+  eq('起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算；起线程那一处连着头一个参数的名字记',
     kinds("import { Worker } from 'node:worker_threads'\nlet w: Worker\nw = new Worker(s, { eval: true })\n"),
-    ['1:模块:worker_threads', '1:起线程:Worker', '3:起线程:Worker', '3:字符串里的代码:eval'])
+    ['1:模块:worker_threads', '1:起线程:Worker', '3:起线程:Worker(s)', '3:字符串里的代码:eval'])
+  eq('起线程：头一个参数不是一个名字（字符串、拼出来的、没有参数）记成「?」，换了起的东西就对不上登记',
+    kinds("new Worker('x', o)\nnew Worker(a + b)\nnew wt.Worker(src)\nWorker()\n"),
+    ['1:起线程:Worker(?)', '2:起线程:Worker(?)', '3:起线程:Worker(src)', '4:起线程:Worker(?)'])
 
   const toy = (files: Record<string, string>) => productFiles(['scripts/a.ts'], p => Object.hasOwn(files, p) ? files[p] : undefined)
   const walked = toy({
@@ -32460,6 +32463,9 @@ suite('S1', '产品代码里没有发信的口：只引白名单里的模块，�
   const inString = toy({ 'scripts/a.ts': `import { ${beatName} } from '${rel}'\n`, [beat]: `export const ${beatName} = \`\nconst n = require('node:net')\n\`\n` })
   eq('登记了的字符串代码当一份 JavaScript 读，记成「文件#常量名」：里面的 require 照样记',
     inString.sites.get(`${beat}#${beatName}`)?.map(s => `${s.line}:${s.kind}:${s.name}`), ['2:模块:net'])
+  const relInString = toy({ 'scripts/a.ts': `import { ${beatName} } from '${rel}'\n`, [beat]: `export const ${beatName} = \`\nrequire('./mail.js')\n\`\n` })
+  eq('登记了的字符串代码里的相对引用：线程按什么找由 Node 定，没有可以照着找的目录，记「走不下去」，不悄悄丢掉',
+    relInString.sites.get(`${beat}#${beatName}`)?.map(s => `${s.kind}:${s.name}`), ['走不下去的引用:./mail.js'])
   const withHole = toy({ 'scripts/a.ts': `import { ${beatName} } from '${rel}'\n`, [beat]: `export const ${beatName} = \`\${x}\`\n` })
   eq('登记了的字符串代码带插值、或常量不在：答不了它跑什么，记一处',
     withHole.sites.get(`${beat}#${beatName}`)?.map(s => s.kind), ['走不下去的引用'])

@@ -18,7 +18,7 @@
  * 3. 联网的全局名：`NETWORK_GLOBALS` 里的名字作标识符或字符串出现。
  * 4. 字符串里的代码：`eval`、`Function`、`constructor`（从任何函数摸得到 `Function`）、`Reflect`（不写名字取全局函数）作标识符或字符串出现。
  * 5. 进程内部的口：`binding`、`_linkedBinding`、`dlopen`、`execve`、`mainModule`。
- * 6. 起线程：`Worker` 出现一次记一次。
+ * 6. 起线程：`Worker` 出现一次记一次；起线程那一处连着头一个参数的名字记（`Worker(BEAT_SOURCE)`），不是一个名字记 `Worker(?)`。
  * 7. 全局对象：`globalThis`、`global`、`process` 除了「点一个写死的名字」「按字面量取下标」以外的用法（存进变量、传出去、按拼出来的名字取）。
  *
  * **登记**（`DOORS`）：上面任何一处，只有登记在那个文件名下、个数对得上才放过；登记了却不在产品代码里、或个数对不上，也算不对
@@ -77,7 +77,8 @@ export const DOORS: Readonly<Record<string, Readonly<Record<string, { count: num
   },
   'scripts/lib/task-lock.ts': {
     '模块:worker_threads': { count: 1, why: '任务锁的心跳线程：只拿它起 BEAT_SOURCE 那一段（ADR-263、ADR-264）' },
-    '起线程:Worker': { count: 2, why: '导入一次、起一次，起的就是 BEAT_SOURCE；再多一处起线程就红' },
+    '起线程:Worker': { count: 1, why: '导入一次' },
+    '起线程:Worker(BEAT_SOURCE)': { count: 1, why: '起一次，起的就是下面另行登记的 BEAT_SOURCE 那一段；换成别的东西、再多一处起线程都红' },
     '字符串里的代码:eval': { count: 1, why: '`eval: true` 是交给 Worker 的选项：跑的就是 BEAT_SOURCE，那一段在下面另行登记、照样逐处核' },
   },
   'scripts/lib/lock-beat-source.ts#BEAT_SOURCE': {
@@ -157,7 +158,13 @@ export function outboundSites(path: string, text: string): Scan {
       if (NETWORK_GLOBALS.includes(text)) add(node, '联网的全局名', text)
       if (CODE_NAMES.includes(text)) add(node, '字符串里的代码', text)
       if (INTERNAL_NAMES.includes(text)) add(node, '进程内部的口', text)
-      if (THREAD_NAMES.includes(text)) add(node, '起线程', text)
+      if (THREAD_NAMES.includes(text)) {
+        // 起线程那一处连着它起的是什么一起记：头一个参数是一个名字就记那个名字，别的写法记「?」；登记表按这个对，换了起的东西就对不上
+        const head = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node
+        const made = (ts.isNewExpression(head.parent) || ts.isCallExpression(head.parent)) && head.parent.expression === head ? head.parent : undefined
+        const first = made?.arguments?.[0]
+        add(node, '起线程', made === undefined ? text : `${text}(${first !== undefined && ts.isIdentifier(first) ? first.text : '?'})`)
+      }
       if (text === 'createRequire') add(node, '动态取模块', text)
       if (LOADER_NAMES.includes(text)) {
         const call = loaderCall(node)
@@ -255,7 +262,8 @@ export function productFiles(entries: readonly string[], read: (path: string) =>
       const code = codeInString(file, text, constName)
       const key = `${file}#${constName}`
       byFile.set(key, code === undefined ? [{ line: 0, kind: '走不下去的引用', name: `${constName}（不是一个不带插值的字符串）` }]
-        : outboundSites(key, code).sites)
+        // 那一段里的相对引用没有可以照着找的目录（线程按什么找由 Node 定），一律记「走不下去」，不悄悄丢掉
+        : (scan => [...scan.sites, ...scan.relative.map(spec => ({ line: 0, kind: '走不下去的引用' as const, name: spec }))])(outboundSites(key, code)))
     }
   }
   return { files: [...byFile.keys()].sort(), sites: byFile }

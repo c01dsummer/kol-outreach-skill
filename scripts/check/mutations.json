@@ -44537,7 +44537,7 @@
       "by": "test",
       "kills": [
         "类型位置上的、implements 后面的、只是长得像的字、注释里的都不记；全局对象点一个写死的名字、按字面量取下标不记",
-        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算"
+        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算；起线程那一处连着头一个参数的名字记"
       ]
     },
     {
@@ -44718,7 +44718,7 @@
       "replace": "const THREAD_NAMES: readonly string[] = []",
       "by": "test",
       "kills": [
-        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算",
+        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算；起线程那一处连着头一个参数的名字记",
         "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
       ]
     },
@@ -45101,6 +45101,43 @@
       "by": "test",
       "kills": [
         "命令怎么认：带用户 .env 跑 scripts/ 下文件的是入口；开发用的几种形状不算；对不上任何形状的（含开发用的形状后面又接了别的）列出来，不当成没有入口"
+      ]
+    },
+    {
+      "id": "M-S1-bc",
+      "req": "S1.a",
+      "why": "起线程那一处不连着它起的是什么记 —— 换成起别的代码，个数不变就放过",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "        add(node, '起线程', made === undefined ? text : `${text}(${first !== undefined && ts.isIdentifier(first) ? first.text : '?'})`)",
+      "replace": "        add(node, '起线程', text)",
+      "by": "test",
+      "kills": [
+        "起线程：Worker 出现一次记一次，导入的那个名字也算；类型注解里的不算；起线程那一处连着头一个参数的名字记",
+        "起线程：头一个参数不是一个名字（字符串、拼出来的、没有参数）记成「?」，换了起的东西就对不上登记"
+      ]
+    },
+    {
+      "id": "M-S1-bd",
+      "req": "S1.a",
+      "why": "登记了的字符串代码里的相对引用悄悄丢掉 —— 心跳那一段再引一个文件，那个文件不核也不报",
+      "file": "scripts/check/product-outbound-rule.ts",
+      "find": "        : (scan => [...scan.sites, ...scan.relative.map(spec => ({ line: 0, kind: '走不下去的引用' as const, name: spec }))])(outboundSites(key, code)))",
+      "replace": "        : outboundSites(key, code).sites)",
+      "by": "test",
+      "kills": [
+        "登记了的字符串代码里的相对引用：线程按什么找由 Node 定，没有可以照着找的目录，记「走不下去」，不悄悄丢掉"
+      ]
+    },
+    {
+      "id": "M-S1-be",
+      "req": "S1.a",
+      "why": "任务锁起线程时换了起的东西 —— 产品代码里的线程不再跑登记过的心跳那一段",
+      "file": "scripts/lib/task-lock.ts",
+      "find": "new Worker(BEAT_SOURCE, {",
+      "replace": "new Worker(String(BEAT_SOURCE), {",
+      "by": "test",
+      "kills": [
+        "S1.a：产品代码里语法树认得出的往外连的每一处都登记过、个数对得上"
       ]
     }
   ],
