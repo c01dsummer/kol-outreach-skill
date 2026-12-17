@@ -3113,6 +3113,408 @@
       "kills": ["同一处：分叉点上已有的解除行不算这条 PR 的，补了一行「已还」也不算"]
     },
     {
+      "id": "M-H276-a",
+      "req": "harness",
+      "why": "检查链里这一步后面还有横幅也不算没红 —— 跑过、退出码是 0 的配对检查被记成红，ADR-211 那两条半年永远数不满",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (idx < banners.length - 1) return { check, verdict: '没红', why: '', lines: [] }",
+      "replace": "  if (idx < banners.length - 1) return { check, verdict: '红', why: '', lines: [] }",
+      "by": "test",
+      "kills": ["留档：检查链红在 test —— adr 没红（后面还有横幅），audit 没跑到"]
+    },
+    {
+      "id": "M-H276-b",
+      "req": "harness",
+      "why": "同一处那一步失败就记成红，不看有没有「✗ 拦」—— 缺环境变量那种入口出错也算拦过，ADR-225 那条的名单多出假的",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (section.body.some(l => l.startsWith(SAME_SPOT_BLOCK))) return",
+      "replace": "    if (section.body.length >= 0) return",
+      "by": "test",
+      "kills": ["留档：同一处只有别的 ✗（缺环境变量、取不到评审意见）是入口出错，无从确认"]
+    },
+    {
+      "id": "M-H276-c",
+      "req": "harness",
+      "why": "横幅与检查链对不上时照样往下认 —— 日志里多出一个横幅（嵌套的 npm、改了顺序）时把没跑完的一步记成没红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (banners.length > steps.length || banners.some((b, i) => b.name !== steps[i])) {",
+      "replace": "  if (banners.length > steps.length) {",
+      "by": "test",
+      "kills": ["留档：横幅多了一个、少了中间一步、比检查链还多，都无从确认"]
+    },
+    {
+      "id": "M-H276-d",
+      "req": "harness",
+      "why": "认不出检查链那个 job 或那一步时记成没跑到 —— 工作流改了名字以后，留档悄悄全成了「没跑到」，数的时候当成没红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (hits.length !== 1) return unknown(check, hits.length === 0 ? `认不出${what}那个 job` : `像${what}的 job 不止一个`)",
+      "replace": "  if (hits.length !== 1) return { check, verdict: '没跑到', why: '', lines: [] }",
+      "by": "test",
+      "kills": ["留档：认不出检查链那个 job 或那一步（改过名字），无从确认，不当成没跑"]
+    },
+    {
+      "id": "M-H276-e",
+      "req": "harness",
+      "why": "日志里同名的步骤不止一处时取第一处 —— 不知道读的是哪一段",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (starts.length !== 1) return undefined",
+      "replace": "  if (starts.length === 0) return undefined",
+      "by": "test",
+      "kills": ["留档：一步的日志段从它的 Run 行到下一个 Run 行或收尾那一段；找不到或不止一处都不认"]
+    },
+    {
+      "id": "M-H276-f",
+      "req": "harness",
+      "why": "日志原文直接放进单元格、不包成代码 —— PR 的代码打一行 @某人，就由写评论的机器人去提醒那个人",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  return `${fence} ${text} ${fence}`",
+      "replace": "  return text",
+      "by": "test",
+      "kills": ["留档：日志原文包成行内代码，@ 提醒、# 编号不起作用，竖线转义，反引号用更长的围栏", "留档：一行写出运行、检查、结论、完成时间、头提交、触发与抄的行"]
+    },
+    {
+      "id": "M-H276-g",
+      "req": "harness",
+      "why": "检查链那一步成功、日志却没跑到这一步时记成没跑到 —— 自相矛盾的记录被当成确切的",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (conclusion === 'success') return unknown(check, '检查链那一步是成功的，日志里却没跑到这一步')\n",
+      "replace": "    if (conclusion === 'success') return notRun(check, '检查链那一步是成功的，日志里却没跑到这一步')\n",
+      "by": "test",
+      "kills": ["留档：那一步成功日志却没跑到这一步，是自相矛盾，无从确认"]
+    },
+    {
+      "id": "M-H276-h",
+      "req": "harness",
+      "why": "取不到日志时照样往下认 —— 日志过期或接口出错时的那一跑被记成别的结论",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (log === undefined) return unknown(check, '取不到这个 job 的日志')\n  const section = stepSection(log, CHAIN_STEP_PREFIX)",
+      "replace": "  const section = stepSection(log ?? [], CHAIN_STEP_PREFIX)",
+      "by": "test",
+      "kills": ["留档：取不到日志是无从确认，不当成没红"]
+    },
+    {
+      "id": "M-H276-i",
+      "req": "harness",
+      "why": "别的包起的 npm 横幅也算进检查链 —— 玩具仓库里起的 npm 让每一跑都记成无从确认",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "return at > 0 && at < parts[0].length - 1 && parts[0].slice(0, at) === pkg && parts[1] !== '' ? parts[1] : undefined",
+      "replace": "return at > 0 && parts[1] !== '' ? parts[1] : undefined",
+      "by": "test",
+      "kills": [
+        "留档：横幅只认这个包自己的",
+        "留档：别的包起的 npm 横幅不打乱"
+      ]
+    },
+    {
+      "id": "M-H276-j",
+      "req": "harness",
+      "why": "被取消时把收尾那一段（git 清理、孤儿进程）当成这一步的输出 —— 抄进留档的不是检查自己打的行",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": " && lines[to] !== 'Post job cleanup.') to++",
+      "replace": ") to++",
+      "by": "test",
+      "kills": ["留档：一步的日志段从它的 Run 行到下一个 Run 行或收尾那一段；找不到或不止一处都不认"]
+    },
+    {
+      "id": "M-H276-k",
+      "req": "harness",
+      "why": "只重跑别的 job 时，沿用前一次结果的检查链也算这一次跑过 —— 没跑的一次记成没红，「连续若干次」被多数",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (job.started_at !== null && Date.parse(job.started_at) < Date.parse(attemptStartedAt)) {",
+      "replace": "  if (false) {",
+      "by": "test",
+      "kills": ["留档：只重跑了别的 job 时，沿用前一次结果的检查链（起跑早于这一次）是没跑到，不当成这一次没红"]
+    },
+    {
+      "id": "M-H276-l",
+      "req": "harness",
+      "why": "认 PR 时不看那条 PR 关了没有 —— 同一条分支先后开过两条 PR，后一条的运行认不出来或认到前一条名下",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "(p.closed_at === null || Date.parse(p.closed_at) >= at)",
+      "replace": "true",
+      "by": "test",
+      "kills": [
+        "留档：是哪条 PR 的，按 PR 记录认：头分支、头仓库对得上、这一跑建起来时开着的恰好一条"
+      ]
+    },
+    {
+      "id": "M-H276-m",
+      "req": "harness",
+      "why": "记过「无从确认」的键再也不看 —— 日志一时取不到的那一跑，后来日志还在也永远记成无从确认",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  return last === undefined || last === '无从确认'\n",
+      "replace": "  return last === undefined\n",
+      "by": "test",
+      "kills": ["留档：没记过的、记过「无从确认」的还要再看；记过确定结论的不再看"]
+    },
+    {
+      "id": "M-H276-n",
+      "req": "harness",
+      "why": "记过确定结论的键读到不同结论也再追加 —— 同一跑同一次同一道检查留下两种确定结论，数的时候以后写的为准，等于事后改判",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  return last === undefined || (last === '无从确认' && verdict !== '无从确认')",
+      "replace": "  return last === undefined || last !== verdict",
+      "by": "test",
+      "kills": ["留档：记过「无从确认」的，读到别的结论再追加一行，还是「无从确认」不重复记；确定结论不再追加"]
+    },
+    {
+      "id": "M-H276-o",
+      "req": "harness",
+      "why": "接上去超过 6 万字也不另起一条 —— 评论超过 GitHub 的上限，整条写不进去，那几跑一行都留不下",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (`${cur.body}\\n${row}`.length > COMMENT_LIMIT && (dirty || cur.id !== undefined)) {",
+      "replace": "    if (false) {",
+      "by": "test",
+      "kills": ["留档：接上去超过 6 万字就另起一条（同样的表头），前一条照写"]
+    },
+    {
+      "id": "M-H276-p",
+      "req": "harness",
+      "why": "job 只起了 GitHub 自己的头一步就被取消，不算没跑到 —— 记成「认不出那一步」，像是工作流改了名字",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (job.conclusion === 'skipped' || steps.every(s => FRAME_STEPS.has(s.name) || s.conclusion === 'skipped' || s.conclusion === null)) {",
+      "replace": "  if (job.conclusion === 'skipped' || steps.length === 0) {",
+      "by": "test",
+      "kills": ["留档：job 只起了 GitHub 自己那一步就被取消，是没跑到"]
+    },
+    {
+      "id": "M-H276-q",
+      "req": "harness",
+      "why": "检查链那一步成功、这一步是最后一个横幅却不是检查链最后一步，也记成没红 —— 日志被截断时没跑完的一步当成过了",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (conclusion === 'success' && idx === steps.length - 1) return",
+      "replace": "  if (conclusion === 'success') return",
+      "by": "test",
+      "kills": ["留档：那一步成功、这一步是最后一个横幅却不是检查链最后一步，也是自相矛盾，无从确认"]
+    },
+    {
+      "id": "M-H276-r",
+      "req": "harness",
+      "why": "同一处那一步失败、日志又取不到时往下认 —— 取不到日志的那一跑被记成别的结论",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (log === undefined) return unknown(check, '取不到这个 job 的日志')\n  const section = stepSection(log, SAME_SPOT_STEP)",
+      "replace": "  const section = stepSection(log ?? [], SAME_SPOT_STEP)",
+      "by": "test",
+      "kills": ["留档：同一处失败、日志取不到，无从确认，不当成没红"]
+    },
+    {
+      "id": "M-H276-s",
+      "req": "harness",
+      "why": "检查链停下却不核退出码那一行 —— 日志没取全时，实际红在 adr 的一跑被记成确定的没跑到，以后不再重读",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (conclusion === 'failure' && !exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全')\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认"
+      ]
+    },
+    {
+      "id": "M-H276-t",
+      "req": "harness",
+      "why": "认它红时不核退出码那一行 —— 日志没取全也下「红」的确定结论",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "    if (!exitedNonZero(section.body)) return unknown(check, '检查链那一步失败了，日志里却没有退出码那一行，可能没取全', excerpt(body))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：那一步失败、日志里却没有退出码那一行（可能没取全），红与没跑到都不下，无从确认"
+      ]
+    },
+    {
+      "id": "M-H276-u",
+      "req": "harness",
+      "why": "跑到检查链最后一步时被取消记成没红 —— 没跑完的那一跑被数成不红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (conclusion === 'success' && idx === steps.length - 1) return",
+      "replace": "  if ((conclusion === 'success' || conclusion === 'cancelled') && idx === steps.length - 1) return",
+      "by": "test",
+      "kills": [
+        "留档：跑到最后一步 audit 时被取消，是无从确认，不当成没红"
+      ]
+    },
+    {
+      "id": "M-H276-v",
+      "req": "harness",
+      "why": "认 PR 时不看头仓库 —— 外来仓库里同名分支的 PR 也算进候选",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "p.head.repo?.full_name === run.head_repository?.full_name &&\n    Date.parse(p.created_at)",
+      "replace": "Date.parse(p.created_at)",
+      "by": "test",
+      "kills": [
+        "留档：别的分支、别的仓库（同名分支的外来 PR）上的 PR 不算；头仓库没了认不出"
+      ]
+    },
+    {
+      "id": "M-H276-w",
+      "req": "harness",
+      "why": "同一条分支同时开着几条 PR 时挑第一条 —— 记到哪条 PR 名下要靠运气",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (open.length === 1) return { pr: open[0].number }",
+      "replace": "  if (open.length >= 1) return { pr: open[0].number }",
+      "by": "test",
+      "kills": [
+        "留档：那一刻这条分支上没有开着的 PR、或同时开着两条，认不出，不挑一条"
+      ]
+    },
+    {
+      "id": "M-H276-x",
+      "req": "harness",
+      "why": "认 PR 时不看那条 PR 是不是在这一跑之后才开的 —— 一跑被记到后来才开的 PR 名下",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "Date.parse(p.created_at) <= at && ",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：那一刻这条分支上没有开着的 PR、或同时开着两条，认不出，不挑一条"
+      ]
+    },
+    {
+      "id": "M-H276-y",
+      "req": "harness",
+      "why": "不核先关掉的那条 PR —— 在关掉的 PR 上交的评审、建得晚的运行，结论记到同一分支上后开的那条 PR 名下",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "  if (closedSame.length > 0) return",
+      "replace": "  if (closedSame.length > 99) return",
+      "by": "test",
+      "kills": [
+        "留档：头提交是先关掉那条 PR 的头提交（关掉的 PR 上交的评审、建得晚的运行），不论哪种触发都认不出；头提交对不上的照常认"
+      ]
+    },
+    {
+      "id": "M-H276-z",
+      "req": "harness",
+      "why": "运行与 PR 建于同一刻不算开着 —— 开 PR 那一下起的头一跑认不出",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "Date.parse(p.created_at) <= at && ",
+      "replace": "Date.parse(p.created_at) < at && ",
+      "by": "test",
+      "kills": [
+        "留档：运行与 PR 建于同一刻算开着；PR 自己的头仓库没了的不算候选"
+      ]
+    },
+    {
+      "id": "M-H276-aa",
+      "req": "harness",
+      "why": "检查链红了只抄 ✗ 那几行 —— 配对错、短名字错的细节在下面几行，日志过期后分不出红在哪一类",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "return { check, verdict: '红', why: '', lines: redExcerpt(body) }",
+      "replace": "return { check, verdict: '红', why: '', lines: excerpt(body) }",
+      "by": "test",
+      "kills": [
+        "留档：检查链红在 adr —— adr 红、整段照抄它自己那一段（✗ 下面的细节行也抄，后一步的不抄）；audit 没跑到"
+      ]
+    },
+    {
+      "id": "M-H276-ab",
+      "req": "harness",
+      "why": "红的那一段不设字数上限 —— 一行留档能把评论撑过 GitHub 的上限，写不进去",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "if (used + shown > RED_CHARS) break",
+      "replace": "if (used + shown > RED_CHARS * 100) break",
+      "by": "test",
+      "kills": [
+        "留档：红的那一段抄到两万字为止、每行截到 300 字，末尾说还有几行没抄"
+      ]
+    },
+    {
+      "id": "M-H276-ac",
+      "req": "harness",
+      "why": "被跳过的那一步也当起过 —— 一步都没起的认不出 PR 时报 error、白红一天",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "s.conclusion !== null && s.conclusion !== 'skipped' && (needOnSuccess",
+      "replace": "s.conclusion !== null && (needOnSuccess",
+      "by": "test",
+      "kills": [
+        "留档：那一步有结论、没被跳过才算起过；成功了要不要算由调用方说（同一处成功了不取日志）"
+      ]
+    },
+    {
+      "id": "M-H276-ad",
+      "req": "harness",
+      "why": "推到主干的运行也当 PR 上的看 —— 每一跑都认不出 PR，天天红",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "export const isPrRun = (r: Pick<RunKind, 'event'>): boolean => PR_EVENTS.has(r.event)",
+      "replace": "export const isPrRun = (r: Pick<RunKind, 'event'>): boolean => r.event !== 'workflow_dispatch'",
+      "by": "test",
+      "kills": [
+        "留档：只看 PR 上触发的（推送、评审），推到主干与手动起的不看"
+      ]
+    },
+    {
+      "id": "M-H276-ae",
+      "req": "harness",
+      "why": "「无从确认」在后就盖掉前面的确定结论 —— 两份同时写、一份没取到日志，确定的红被读成无从确认",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "      if (m[4] === '无从确认' && keys.has(key)) continue\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：确定结论在前、「无从确认」在后（两份同时写、一份没取到日志），仍以确定的为准，不看先后"
+      ]
+    },
+    {
+      "id": "M-H276-af",
+      "req": "harness",
+      "why": "红的那一段只按原文字数算 —— 几万行短行包成行内代码后一格撑过评论上限，写不进去",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "const shown = codeCell(pool[i]).length + '<br>'.length",
+      "replace": "const shown = pool[i].length",
+      "by": "test",
+      "kills": [
+        "留档：几万行很短的输出，按写进评论后的长度（行内代码外壳、行间 <br>）算，整格不过两万字"
+      ]
+    },
+    {
+      "id": "M-H276-ag",
+      "req": "harness",
+      "why": "审计红了只按先后抄 —— 两百行表格把字数占满，打在后面的短名字有错那几行被挤掉，日志删了以后分不出红在不在这一类",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "for (const first of [true, false]) {",
+      "replace": "for (const first of [false]) {",
+      "by": "test",
+      "kills": [
+        "留档：审计那一段装不下时，短名字有错那几行（打在表格之后）照样抄下，另记的那句数的是整段"
+      ]
+    },
+    {
+      "id": "M-H276-ah",
+      "req": "harness",
+      "why": "先占字数的那几行挪到最前面抄 —— 抄出来的先后与日志对不上",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "const out = pool.filter((_, i) => take.has(i))",
+      "replace": "const out = [...take].map(i => pool[i])",
+      "by": "test",
+      "kills": [
+        "留档：先占字数的那几行，抄出来仍照日志里的先后排"
+      ]
+    },
+    {
+      "id": "M-H276-ai",
+      "req": "harness",
+      "why": "审计红了不另记短名字有错几行 —— 抄的那段装不下时，读的人分不出红是不是红在这一类",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "why: shortNameNote(body), lines",
+      "replace": "why: '', lines",
+      "by": "test",
+      "kills": [
+        "留档：检查链红在最后一步 audit —— audit 红，另记整段里短名字有错几行（这里 0 行）",
+        "留档：审计那一段装不下时，短名字有错那几行（打在表格之后）照样抄下，另记的那句数的是整段"
+      ]
+    },
+    {
+      "id": "M-H276-aj",
+      "req": "harness",
+      "why": "adr 红了也另记短名字那一句 —— 那一步里没有台账短名字检查，记了是错话",
+      "file": "scripts/check/check-verdicts-rule.ts",
+      "find": "if (step !== 'audit') return { check, verdict: '红', why: '', lines: redExcerpt(body) }",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "留档：adr 红了不另记短名字那一句"
+      ]
+    },
+    {
       "id": "M-D8-c",
       "req": "D8",
       "why": "旧缓存的样本记录不再收进窗口 —— 交付物上声称记着 16 条，而指标是按窗口内的 11 条算的，同一行数据自己打自己",
@@ -31243,8 +31645,8 @@
       "req": "harness",
       "file": "scripts/check/debt-rule.ts",
       "why": "审计不把短名字有错计进硬失败 —— 重名的欠条按名字一关就关掉两张，取不出名字的永远关不上，检查链照样绿",
-      "find": "    ...badNames.map(d => `${d.file}:${d.line} 欠条的短名字有错（${d.text}） —— `",
-      "replace": "    ...[].map(d => `${d.file}:${d.line} 欠条的短名字有错（${d.text}） —— `",
+      "find": "    ...badNames.map(d => `${d.file}:${d.line} ${SHORT_NAME_FAULT}（${d.text}） —— `",
+      "replace": "    ...[].map(d => `${d.file}:${d.line} ${SHORT_NAME_FAULT}（${d.text}） —— `",
       "by": "test",
       "kills": ["审计硬失败：孤儿与短名字有错各一行，短名字那行点出文件与行号、说短名字有错"]
     },

@@ -402,6 +402,12 @@ export function ledgerSummary({ rows, unmatched }: Ledger): string {
 }
 
 /**
+ * 审计硬失败里短名字有错那一行的说法。CI 留档（ADR-276）在 `npm run audit` 红了时按它数出这一类有几行、把这几行先抄，
+ * 所以说法只在这里写一次，两边不会各写一份对不上。
+ */
+export const SHORT_NAME_FAULT = '欠条的短名字有错'
+
+/**
  * 审计第 6 节的硬失败：孤儿欠条与短名字有错，一张一行。审计每行计一次硬失败。
  *
  * 留在审计入口里的话需求测试够不着 —— 删掉「短名字有错」那一段检查链照样全绿
@@ -411,7 +417,7 @@ export function ledgerGaps(orphans: Entry[], badNames: Entry[]): string[] {
   return [
     ...orphans.map(o => `${o.file}:${o.line} 写了欠条却没写重启条件 —— `
       + '没有重启条件的登记不是登记，是免责声明（process/6-INTEGRATE.md）'),
-    ...badNames.map(d => `${d.file}:${d.line} 欠条的短名字有错（${d.text}） —— `
+    ...badNames.map(d => `${d.file}:${d.line} ${SHORT_NAME_FAULT}（${d.text}） —— `
       + '按名字写的状态行会关不上它，或分不清是哪一张（ADR-211，欠条用短名字互指那一份）'),
   ]
 }
