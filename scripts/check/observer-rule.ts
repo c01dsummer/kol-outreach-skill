@@ -482,7 +482,7 @@ export const STRACE_ARGS = ['-f', '-q', '--seccomp-bpf', '--kill-on-exit', '-s',
   '-e', 'inject=io_uring_setup:error=ENOSYS', '-e', 'trace=execve,%network,io_uring_setup'] as const
 /**
  * 不算连网的两种套接字：本机进程之间的（AF_UNIX）与问内核网卡的（AF_NETLINK）。bwrap 建沙箱、观察器查网卡用的就是这两种。
- * AF_UNIX 往有路径的地址连、发时另看路径（`unixLocal`）：只有沙箱自己的 `/tmp` 里的才算本机
+ * AF_UNIX 往有名字的路径连、发时另看内核怎么回（`noSuchSocket`）：不看路径在哪儿
  */
 export const LOCAL_FAMILIES: readonly string[] = ['AF_UNIX', 'AF_NETLINK']
 const QUOTED = /"((?:[^"\\]|\\.)*)"/g
@@ -514,32 +514,36 @@ export interface Traced {
   /** 记录里有没有成功起过这一份 node、参数里带着这个入口：没有就说明这一跑没被跟上，什么连接也不能算没有 */
   entry: boolean
   /**
-   * 连网的那几次：建了 AF_UNIX、AF_NETLINK 以外的套接字，或往这两种以外的地址连、发，或往沙箱 `/tmp` 以外的本机套接字连、发。
+   * 连网的那几次：建了 AF_UNIX、AF_NETLINK 以外的套接字，或往这两种以外的地址连、发，或往有路径的本机套接字连、发而内核没答「没有这个文件」。
    * 写成「连 127.0.0.1:9」这样的一句，去重
    */
   direct: string[]
 }
 /**
- * AF_UNIX 地址算不算没出沙箱：没有路径（匿名的）、抽象地址（`@` 开头，跟着网络命名空间走，断网的沙箱里只有自己的）、
- * 沙箱自己的 `/tmp`（每一跑新挂的空目录）里的才算。别的路径（`/run` 下面的服务这一类）是沙箱外的进程在听，可能替入口连网
+ * 往有路径的 AF_UNIX 地址连、发，算不算碰到了别的进程：不看路径在哪儿（路径照入口给的原文记，`..`、软链、
+ * 挂进沙箱的宿主目录里的套接字都解不出来），只看内核这一次怎么回。答「没有这个文件」（`ENOENT`）就是那条路径上
+ * 什么也没有、谁也没碰到；别的结果（连上了、发出去了、拒绝、没权限……）都当碰到了沙箱外可能替入口连网的服务。
+ * 匿名的（没有路径）与抽象地址（`@` 开头，跟着网络命名空间走，断网的沙箱里只有自己的）不看结果，算本机。
+ * 判的是这一行末尾 strace 写的返回值：发的数据排在地址前面，伪造不到行尾
  */
-export const unixLocal = (addr: string): boolean => {
-  const path = /sun_path=(@?)"((?:[^"\\]|\\.)*)"/.exec(addr)
-  if (path === null || path[1] === '@') return true
-  // 路径照入口给的原文记，内核会解开 `..`：带 `..` 的一律不算本机；`/tmp` 里的软链指不出沙箱（入口那一套布局里没有宿主的 /run、/var、/home）
-  const text = straceString(path[2])
-  return text.startsWith('/tmp/') && !text.split('/').includes('..')
-}
+export const noSuchSocket = (result: string): boolean => /\) = -1 ENOENT \([^()"]*\)$/.test(result)
 /**
  * 读 strace 的记录（参数照 `STRACE_ARGS`）。每行开头是进程号，后面是一次系统调用：被打断的那半行（`<unfinished ...>`）参数已经全了，
- * 接上的那半行（`<... resumed>`）不带参数、不看。判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`，不按主机名猜。
+ * 接上的那半行（`<... resumed>`）只带返回值：往有路径的本机套接字连、发的那一次，要等这半行的返回值才判；到记录末尾也没接上的，算碰到了。判的只是 strace 自己解出来的字面：套接字的族、地址里的 `sa_family`，不按主机名猜。
  * 兜底的是建套接字那一行（要往外连先得建一个非本机的套接字）；连、发那几行写明连到了哪儿。发的数据排在地址前面，
  * 认地址时不跨 `{`：数据里伪造的一段地址吞不掉后面真的那一段，每一段都看
  */
 export function readTrace(log: string, node: string, target: string): Traced {
   let root: number | undefined, entry = false
-  const direct = new Set<string>()
+  const direct = new Set<string>(), waiting = new Map<string, string[]>()
   for (const line of log.split('\n')) {
+    const resumed = /^(\d+) +<\.\.\. (?:connect|sendto|sendmsg|sendmmsg) resumed>(.*)$/.exec(line)
+    if (resumed) {
+      const named = waiting.get(resumed[1])
+      waiting.delete(resumed[1])
+      if (named && !noSuchSocket(resumed[2])) for (const d of named) direct.add(d)
+      continue
+    }
     const m = /^(\d+) +(execve|socket|connect|sendto|sendmsg|sendmmsg)\((.*)$/.exec(line)
     if (!m) continue
     const [, pid, call, rest] = m
@@ -550,10 +554,19 @@ export function readTrace(log: string, node: string, target: string): Traced {
     } else if (call === 'socket') {
       const family = rest.split(',')[0].trim()
       if (!LOCAL_FAMILIES.includes(family)) direct.add(`建了 ${family} 套接字`)
-    } else for (const a of rest.matchAll(/\{sa_family=([^,{}]+)([^{}]*)\}/g))
-      if (!LOCAL_FAMILIES.includes(a[1]) || (a[1] === 'AF_UNIX' && !unixLocal(a[2])))
-        direct.add(`${call === 'connect' ? '连' : '发往'} ${where(a[0].slice(1))}`)
+    } else {
+      const named: string[] = []
+      for (const a of rest.matchAll(/\{sa_family=([^,{}]+)([^{}]*)\}/g)) {
+        const said = `${call === 'connect' ? '连' : '发往'} ${where(a[0].slice(1))}`
+        if (!LOCAL_FAMILIES.includes(a[1])) direct.add(said)
+        else if (a[1] === 'AF_UNIX' && /sun_path="/.test(a[2])) named.push(said)
+      }
+      if (named.length === 0) continue
+      if (/<unfinished \.\.\.>$/.test(rest)) waiting.set(pid, named)
+      else if (!noSuchSocket(rest)) for (const d of named) direct.add(d)
+    }
   }
+  for (const named of waiting.values()) for (const d of named) direct.add(d)
   return { root, entry, direct: [...direct] }
 }
 

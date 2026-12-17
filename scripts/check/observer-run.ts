@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   CONTRACT_RECORDS, ENTRIES, STRACE_ARGS, TIKHUB_ORIGIN, MASKED_FILES, REPO_PATHS, SYSTEM_PATHS, ghDirs, judgeRun, layoutId, netcutProblems, observerEnv, readTrace,
   rwProblems, scriptProblems, sandboxArgs, traceCertProblems, withTrace,
-  sandboxModulePath, type ApiKey, type Layout, type Observation, type ObserverEntry, type PathFact, type ProbeReport, type ResponseScript,
+  sandboxModulePath, type ApiKey, type Judged, type Layout, type Observation, type ObserverEntry, type PathFact, type ProbeReport, type ResponseScript,
 } from './observer-rule.js'
 
 const REPO = realpathSync(fileURLToPath(new URL('../../', import.meta.url)))
@@ -80,15 +80,21 @@ const toolOf = (given: string) => {
   const path = realpathSync(given), v = spawnSync(path, ['--version'], { encoding: 'utf8', env: {} })
   return { path, sha256: sha(readFileSync(path)), version: (v.stdout ?? '').trim() }
 }
-/** 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里，读回来、抄一份进证据目录、删掉临时目录（ADR-280） */
-const traced = (strace: string, file: string, argv: readonly string[], evidence: string, opts: SpawnSyncOptions & { encoding: 'utf8' }): { r: SpawnSyncReturns<string>; text: string | undefined } => {
+/**
+ * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里，读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
+ * 临时目录建不出来时照常抛出（命令还没起）；命令跑完以后读回、抄存出错的不抛，`lost` 写明为什么 —— 入口已经跑过、改过文件，
+ * 调用方要把这一跑判成设施故障，不能连结果一起丢掉
+ */
+const traced = (strace: string, file: string, argv: readonly string[], evidence: string, opts: SpawnSyncOptions & { encoding: 'utf8' }): { r: SpawnSyncReturns<string>; text: string | undefined; lost?: string } => {
   const at = mkdtempSync(join(tmpdir(), 'kol-obs-trace-')), log = join(at, 'trace.txt')
   try {
     const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts)
-    const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
-    writeFileSync(evidence, text ?? '')
-    return { r, text }
-  } finally { rmSync(at, { recursive: true, force: true }) }
+    try {
+      const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
+      writeFileSync(evidence, text ?? '')
+      return { r, text }
+    } catch (e) { return { r, text: undefined, lost: `入口跑完了，读回、抄存 strace 的记录时出错：${String(e)}` } }
+  } finally { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ } }
 }
 
 /**
@@ -270,8 +276,12 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
     records: join(dir, CONTRACT_RECORDS) }), KOL_TEST_OBSERVER: JSON.stringify({ run, events, script: scriptFile, target }) }
   const argv = [...sandboxArgs(o.isolation.layout, { empty, rw, chdir: rw[0] }), '--', NODE, ...execArgv, target, ...o.args]
   // 套着 strace 起 bwrap（ADR-280）：strace 在沙箱外，记录写在沙箱看不见的地方，入口改不着；strace 的退出码与信号照搬被跟的那一个
-  const { r, text: trace } = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'),
-    { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
+  let ran: ReturnType<typeof traced>
+  try {
+    ran = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'),
+      { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
+  } catch (e) { return refuse(o, 'facility', `记连接的临时目录建不出来，入口没起：${String(e)}`) }
+  const { r, text: trace, lost } = ran
   const seen = trace === undefined ? undefined : readTrace(trace, NODE, target)
   const stdout = r.stdout ?? '', stderr = r.stderr ?? '', signal = r.signal ?? signalOf(r.status)
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
@@ -279,9 +289,12 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'argv.json'), json({ file: o.isolation.strace, argv: [...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
   // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
-  const judged = withTrace(judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
+  const traceJudged = withTrace(judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
     execArgv: EXEC_ARGV, apiKey, launcher: seen?.root, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
     stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined }), seen)
+  // 跑过了、记录却没读回来：判观察器故障，原因第一句写明出了什么错（不是「没交出记录」那句笼统的）
+  const judged: Judged = lost === undefined ? traceJudged : { ...traceJudged, outcome: { kind: 'facility', cause: 'observer',
+    reason: `${lost}${traceJudged.outcome.kind === 'observed' ? '' : `；另有：${traceJudged.outcome.reason}`}` } }
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
   writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
     outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))

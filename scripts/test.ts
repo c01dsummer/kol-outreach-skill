@@ -32676,13 +32676,20 @@ await group('h-observer-trace', () => {
       '7  sendto(24, "x", 1, 0, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}, 16) = 1',
       '7  socket(AF_PACKET, SOCK_RAW, 768) = -1 EPERM (Operation not permitted)').direct,
     ['建了 AF_INET 套接字', '连 127.0.0.1:9', '连 [::1]:443', '发往 10.0.0.2:53', '发往 127.0.0.1:9', '建了 AF_PACKET 套接字'])
-  eq('strace 记录：本机套接字只认匿名的、抽象地址、沙箱自己 /tmp 里的；往别的路径（沙箱外的服务）连、发都算连网，写明是哪个套接字',
-    t(up, '7  connect(21, {sa_family=AF_UNIX}, 110) = 0', '7  connect(21, {sa_family=AF_UNIX, sun_path=@"/tmp/.X11-unix/X0"}, 110) = -1 ECONNREFUSED (Connection refused)',
-      '7  connect(22, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 110) = 0',
+  eq('strace 记录：有路径的本机套接字不看路径、看内核怎么回：答「没有这个文件」的不算，连上了、发出去了、被拒都算连网，写明是哪个套接字；匿名的、抽象地址不看结果',
+    t(up, '7  connect(21, {sa_family=AF_UNIX}, 110) = 0', '7  connect(21, {sa_family=AF_UNIX, sun_path=@"/tmp/.X11-unix/X0"}, 110) = 0',
+      '7  connect(22, {sa_family=AF_UNIX, sun_path="/var/run/nscd/socket"}, 110) = -1 ENOENT (No such file or directory)',
+      '7  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/x.sock"}, 110) = 0',
+      '7  connect(22, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 110) = -1 ECONNREFUSED (Connection refused)',
       '7  sendto(23, "x", 1, 0, {sa_family=AF_UNIX, sun_path="/var/run/\\347\\233\\256.sock"}, 110) = 1').direct,
-    ['连 本机套接字 /run/systemd/resolve/io.systemd.Resolve', '发往 本机套接字 /var/run/目.sock'])
-  eq('strace 记录：本机套接字路径里带 `..`（内核会解到 /tmp 外面去）的，不算本机',
-    t(up, '7  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/../run/docker.sock"}, 110) = 0').direct, ['连 本机套接字 /tmp/../run/docker.sock'])
+    ['连 本机套接字 /tmp/x.sock', '连 本机套接字 /run/systemd/resolve/io.systemd.Resolve', '发往 本机套接字 /var/run/目.sock'])
+  eq('strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网',
+    t(up, '7  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/a.sock"}, 110 <unfinished ...>', '7  <... connect resumed>) = -1 ENOENT (No such file or directory)',
+      '8  connect(22, {sa_family=AF_UNIX, sun_path="/tmp/b.sock"}, 110 <unfinished ...>', '9  connect(23, {sa_family=AF_UNIX, sun_path="/tmp/c.sock"}, 110 <unfinished ...>',
+      '8  <... connect resumed>) = 0').direct,
+    ['连 本机套接字 /tmp/b.sock', '连 本机套接字 /tmp/c.sock'])
+  eq('strace 记录：发的数据里写一句「没有这个文件」，盖不住行尾真的返回值',
+    t(up, '7  sendto(23, ") = -1 ENOENT (x)", 17, 0, {sa_family=AF_UNIX, sun_path="/run/x.sock"}, 110) = 17').direct, ['发往 本机套接字 /run/x.sock'])
   eq('strace 记录：发的数据里伪造一段本机地址，吞不掉后面真的那一段地址',
     t(up, '7  sendto(24, "{sa_family=AF_UNIX, x", 21, 0, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("10.0.0.3")}, 16) = 21').direct,
     ['发往 10.0.0.3:443'])

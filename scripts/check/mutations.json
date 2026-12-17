@@ -45279,8 +45279,8 @@
       "req": "harness",
       "why": "读 strace 记录时不看连、发往的地址 —— 连了别处也不算",
       "file": "scripts/check/observer-rule.ts",
-      "find": "if (!LOCAL_FAMILIES.includes(a[1]) || (a[1] === 'AF_UNIX' && !unixLocal(a[2])))",
-      "replace": "if (false)",
+      "find": "        if (!LOCAL_FAMILIES.includes(a[1])) direct.add(said)",
+      "replace": "        if (false) direct.add(said)",
       "by": "test",
       "kills": [
         "strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重",
@@ -45473,13 +45473,13 @@
     {
       "id": "M-H280-s",
       "req": "harness",
-      "why": "本机套接字一律不算连网 —— 经沙箱外的服务（/run 下面那一类）代连看不见",
+      "why": "有路径的本机套接字一律当本机 —— 连上了沙箱外的服务（/run 下面那一类、挂进来的宿主目录里的）也看不见",
       "file": "scripts/check/observer-rule.ts",
-      "find": "  return text.startsWith('/tmp/') && !text.split('/').includes('..')",
-      "replace": "  return true",
+      "find": "        else if (a[1] === 'AF_UNIX' && /sun_path=\"/.test(a[2])) named.push(said)",
+      "replace": "        else if (false) named.push(said)",
       "by": "test",
       "kills": [
-        "strace 记录：本机套接字只认匿名的、抽象地址、沙箱自己 /tmp 里的；往别的路径（沙箱外的服务）连、发都算连网，写明是哪个套接字"
+        "strace 记录：有路径的本机套接字不看路径、看内核怎么回：答「没有这个文件」的不算，连上了、发出去了、被拒都算连网，写明是哪个套接字；匿名的、抽象地址不看结果"
       ]
     },
     {
@@ -45521,13 +45521,61 @@
     {
       "id": "M-H280-w",
       "req": "harness",
-      "why": "本机套接字路径不看 `..` —— 写成 /tmp/../run/… 的连接被当成沙箱自己的",
+      "why": "被打断的那一次不等返回值就放过 —— 连上了也不算",
       "file": "scripts/check/observer-rule.ts",
-      "find": "  return text.startsWith('/tmp/') && !text.split('/').includes('..')",
-      "replace": "  return text.startsWith('/tmp/')",
+      "find": "      if (/<unfinished \\.\\.\\.>$/.test(rest)) waiting.set(pid, named)",
+      "replace": "      if (/<unfinished \\.\\.\\.>$/.test(rest)) continue",
       "by": "test",
       "kills": [
-        "strace 记录：本机套接字路径里带 `..`（内核会解到 /tmp 外面去）的，不算本机"
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网"
+      ]
+    },
+    {
+      "id": "M-H280-x",
+      "req": "harness",
+      "why": "内核答什么都当「没有这个文件」 —— 连上了也不算",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "export const noSuchSocket = (result: string): boolean => /\\) = -1 ENOENT \\([^()\"]*\\)$/.test(result)",
+      "replace": "export const noSuchSocket = (result: string): boolean => true",
+      "by": "test",
+      "kills": [
+        "strace 记录：有路径的本机套接字不看路径、看内核怎么回：答「没有这个文件」的不算，连上了、发出去了、被拒都算连网，写明是哪个套接字；匿名的、抽象地址不看结果"
+      ]
+    },
+    {
+      "id": "M-H280-y",
+      "req": "harness",
+      "why": "到记录末尾也没接上的那一次放过 —— strace 被打断前连上了也不算",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "  for (const named of waiting.values()) for (const d of named) direct.add(d)",
+      "replace": "  void waiting",
+      "by": "test",
+      "kills": [
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网"
+      ]
+    },
+    {
+      "id": "M-H280-z",
+      "req": "harness",
+      "why": "「没有这个文件」不认行尾 —— 发的数据里写一句就盖得住",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "/\\) = -1 ENOENT \\([^()\"]*\\)$/.test(result)",
+      "replace": "/\\) = -1 ENOENT \\([^()\"]*\\)/.test(result)",
+      "by": "test",
+      "kills": [
+        "strace 记录：发的数据里写一句「没有这个文件」，盖不住行尾真的返回值"
+      ]
+    },
+    {
+      "id": "M-H280-aa",
+      "req": "harness",
+      "why": "接上的那半行不看返回值 —— 答了「没有这个文件」也算连网",
+      "file": "scripts/check/observer-rule.ts",
+      "find": "      if (named && !noSuchSocket(resumed[2])) for (const d of named) direct.add(d)",
+      "replace": "      if (named) for (const d of named) direct.add(d)",
+      "by": "test",
+      "kills": [
+        "strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的算连网"
       ]
     },
     {
