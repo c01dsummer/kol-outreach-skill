@@ -417,6 +417,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-preload', needs: [] },
   { id: 'h-observer-run', needs: [] },
   { id: 'h-observer-spawn-cert', needs: [] },
+  { id: 'h-observer-spawn-cert-strace', needs: [] },
   { id: 'h-observer-spawn-run', needs: [] },
   { id: 'h-observer-pin', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
@@ -29204,13 +29205,23 @@ await group('h-observer-spawn-cert', async () => {
     writeFileSync(leak, rf(fake, 'utf8').replace(`opts.includes('--unshare-net') &&`, 'false &&')); chmodSync(leak, 0o755)
     const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak, strace: fakeStrace })
     eq('观察器运行器认证：断网里的探针真连上了受控目标时认证不成立', [leaky.certified, leaky.problems.includes('断网里连上了受控目标：断网不成立')], [false, true])
-    // 看不见连接的 strace（ADR-280）：记录照写、探针起来那一行在，只是不记它连受控目标的那一次 —— 认证必须不成立
+
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 看不见连接的 strace（ADR-280）单成一组：认证那一组起的进程多，再加一跑会让每条点它的负片都多起一轮（启动数上限，ADR-145）
+await group('h-observer-spawn-cert-strace', async () => {
+  harness('零请求观察器运行器认证之记连接那一层：strace 看不见探针那一次连接时认证不成立（换假的 bwrap 与 strace）')
+  const { certifyIsolation } = await import('./check/observer-run.js')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, fakeStrace } = fakeBwrapIn(dir)
+    // 记录照写、探针起来那一行在，只是不记它连受控目标的那一次 —— 认证必须不成立
     const blind = join(dir, 'blind-strace')
     writeFileSync(blind, rf(fakeStrace, 'utf8').replace(`if (cmd[1]?.endsWith('/probe.mjs'))`, 'if (false)')); chmodSync(blind, 0o755)
     const unseen = certifyIsolation({ evidenceDir: join(dir, 'cert-blind'), bwrap: fake, strace: blind })
     eq('观察器运行器认证：strace 的记录里没有断网里那个探针连受控目标的那一次时认证不成立，原因写明记连接的那一层看不见连接',
       [unseen.certified, unseen.problems.some(p => p.endsWith('记连接的那一层看不见连接'))], [false, true])
-
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
