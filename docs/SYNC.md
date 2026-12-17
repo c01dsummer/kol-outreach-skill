@@ -38,7 +38,7 @@
 | **改公开指标/风险/报价口径** | `docs/requirements.json` · `skill/references/public-metrics.md` · 计算与分层逻辑 · 输出说明 · 测试 | 部分 |
 | **改增强结果的类型**（`scripts/lib/types.ts` 里 `EnrichmentState` 及它用到的类型） | 跑 `npm run enrichment-schema -- --write` 回写格式说明 `scripts/lib/enrichment-schema.ts` · 新加必有的格或收窄取值时先想清楚老任务目录里的文件还读不读得进：`scripts/enrichment-released-samples-data.ts` 那批发布版本样本会替你验 · `skill/references/public-metrics.md` 列的报价取值 | 🔒 需求测试 D21.y（格式说明与类型逐字相同、发布版本样本全过、文档列的取值与格式说明相同） |
 | **改 CSV 列或报告结构** | `scripts/lib/rows.ts` · `scripts/lib/xlsx.ts` · `scripts/lib/report.ts` · `skill/references/output-format.md` · 测试 · 变异 | 部分 |
-| **新增可执行文件** | 三选一：接进 `scripts/check/selfcheck.ts`、在 `npm run check` 里自成一步、或写进 `EXEMPT` 说明理由 | 🔒 `selfcheck` |
+| **新增可执行文件** | 三选一：接进 `scripts/check/selfcheck.ts`、在 `npm run check` 里自成一步、或写进自检的具名豁免（`scripts/check/exemption-reasons-rule.ts`）说明理由、并写出由哪个需求测试组起或守（ADR-277） | 🔒 `selfcheck` |
 | **新增一道闸门** | 判定逻辑（`scripts/check/` 下不带 shebang 的 `.ts`）· 测试 · **`scripts/check/mutations.json`**（闸门自己也是需求，它的测试同样要被证明过）· `process/` 里那条纪律 | `audit` 列出并数 scripts/check/ 下没有变异指向的判定模块，只报数、不挡合并（ADR-256，原先是硬失败）；🔒 `mutate` 证明有的那些变异被抓到 |
 | **改变变异全量/选组路由、`full_run` 解释或验证者分组配置** | `process/4-VERIFY.md`「只跑验证者的一部分时」那一条 · `process/6-INTEGRATE.md`「改验证成本时」的运行证据 · 实际变异目录与组/依赖/顺序配置 · `docs/ARCHITECTURE.md` 的维护判据、具体字段、基线及执行边界 · CI 可信基线传入 · 对应 ADR · `scripts/check/launches.json`（配置的集合变了：跑过 `npm run mutate` 后 `npm run launches -- --write` 写回，ADR-145 第三十五节） | 🔒 `mutate` 核真实基线变化与解释形状；解释语义和可比证据靠评审 |
 | **改变变异配置使用、基线复用或经过时间报告** | `docs/ARCHITECTURE.md` 的计量语义（公开验收）、具体取数、输出协议和观察/汇总边界 · `process/6-INTEGRATE.md`「改验证成本时」的可比证据 · 对应 ADR 与完整变化清单 | ✗ 报告只提供原料，不拿哪一跑的秒数判红（入口启动数另由 ADR-145 的闸门判，见下一行；变异负载另由 ADR-203 的闸门按主干上一跑的实测判（ADR-254），见下两行） |

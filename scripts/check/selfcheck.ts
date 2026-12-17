@@ -56,31 +56,14 @@ import { type ProcessProbe, processEnded } from './jobs-rule.js'
 import { MAIN_COSTS_ENV } from './shard-load-rule.js'
 import { cwdFindings, cwdUnder, judgeCwds, launchCwd, noteCwd, scanShares } from './share-rule.js'
 import { writeFileAtomic } from '../lib/atomic.js'
+import { SELFCHECK_EXEMPT, staleExemptions } from './exemption-reasons-rule.js'
 import {
   LAUNCH_PRELOAD, SELFCHECK_FIXTURE_MARK, SELFCHECK_PRELOAD, SELFCHECK_PROCESS_MARK, SELFCHECK_TOOLS,
   selfcheckSummary,
 } from './verifier-rule.js'
 
-const EXEMPT: Record<string, string> = {
-  // 只提醒、恒以 0 退出的入口，不在检查链里（CI 单列一步）。它在玩具 git 仓库上的真起由需求测试组
-  // `h-iou-file-reminder-entry` 做（改被点名的文件列出、改别的不列、改名、CI 输出、无从比较，每次都以 0 退出），这里不再起一遍（ADR-196）
-  'scripts/check/debt-touch.ts': '欠条点名提醒入口：需求测试组 h-iou-file-reminder-entry 在玩具仓库上真起',
-  // 生词提示同一类：只提醒、恒以 0 退出，CI 单列一步；真起由需求测试组 `h-jargon-entry` 在玩具仓库上做（ADR-237）
-  'scripts/check/jargon.ts': '生词提示入口：需求测试组 h-jargon-entry 在玩具仓库上真起',
-  'scripts/check/conditions.ts': '条件探针的入口：需求测试组 h-conditions-entry 在玩具仓库上真起（登记表核不过以 1 退出、日子写错以 2 退出，换一份登记表打出越线的、换的不对以 2 退出）',
-  'scripts/check/revisit-due.ts': '周回访到期清单、死亡条件轮换与只起草一条的入口：需求测试组 h-revisit-entry 在玩具仓库上真起 --list、--deaths 与 --born，h-revisit-conditions-entry 换一份登记表真起 --list、--deaths 拿掉越线的',
-  'scripts/check/revisit-raw.ts': '周回访取原料与 (a)、(d)、(e) 三段的入口：需求测试组 h-revisit-raw-entry 在玩具仓库上真起 --gather、--top、--slow、--never-red-pick 与 --never-red，h-revisit-raw-log-entry 拿形状不对的日志真起 --never-red',
-  // 增强结果格式说明的命令行入口不在检查链里：它只比对、回写一个文件，判定由需求测试调同一个生成函数做
-  'scripts/check/data-shapes.ts': '存下来的数据的形状快照的检查与回写入口（npm run data-shapes）：只读写一个文件；判定「快照与按类型现生成的一样」由需求测试组 h-data-shapes 调同一个生成与比较函数守（ADR-246）',
-  'scripts/check/enrichment-schema.ts': '增强结果格式说明的生成与回写入口（npm run enrichment-schema）：只读写一个文件；判定「入库那份与按类型现生成的逐字相同」由需求测试组 d21w-enrichment-schema 调同一个生成函数守（ADR-232）',
-  // 要这条 PR 的评审意见与只读令牌，只在 GitHub 的工作流里跑；判定都在 same-spot-rule.ts，由需求测试组守。
-  // 入口自己那几样（缺环境变量、翻页、退出码）没有东西起它，写在 ADR-225 第四节
-  'scripts/check/same-spot.ts': '同一处连着两轮的取数入口：只在 GitHub 工作流 same-spot.yml 里跑（要评审意见与令牌）；判定由需求测试组 h-same-spot 守',
-  // 要 GitHub 上的运行记录、job 日志与能写 PR 评论的令牌，只在 check-verdicts.yml 里跑；判定都在 check-verdicts-rule.ts，由需求测试组守（ADR-276）
-  'scripts/check/check-verdicts.ts': '检查结论留档的取数与写评论入口：只在 GitHub 工作流 check-verdicts.yml 里跑（要运行日志与写评论的令牌）；判定由需求测试组 h-check-verdicts 守；入口自己列运行、翻页、写评论、额度到线就停、退出码没有东西起它（ADR-276 第五节）',
-  // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）；真起由需求测试组做
-  'scripts/check/selfcheck-compare.ts': '拆进程跑与单进程跑的自检结果对照入口：只在 CI 上跑（要两种跑法各一份输出）；需求测试组 h-selfcheck-compare-entry 拿两份写好的输出真起',
-}
+// 具名豁免挪到判定文件里：每条除了理由，还写出由哪个需求测试组起、由哪个组守，需求测试组 h-exemption-reasons 照着核；豁免用不上了（文件没了、自检起过了、进了检查链）自检自己报红（ADR-277）
+const EXEMPT = SELFCHECK_EXEMPT
 
 /**
  * **入口认领**:哪几条验收判据是这一次端到端真跑过的。
@@ -13596,7 +13579,7 @@ rmSync(tmp, { recursive: true, force: true })
 if (taskListFixtureState !== undefined) rmSync(taskListFixtureState.base, { recursive: true, force: true })
 
 // 拆进程跑时只由父进程打一遍：各子进程都打，转回来就是几十遍，两种跑法对照比出来的结果行对不上（ADR-265）
-if (!shardChild) for (const [f, why] of Object.entries(EXEMPT)) console.log(`  ⊘ ${f} 豁免：${why}`)
+if (!shardChild) for (const [f, e] of Object.entries(EXEMPT)) console.log(`  ⊘ ${f} 豁免：${e.why}`)
 
 /**
  * **把「所有可执行文件」这句话变成可查的。**
@@ -13633,6 +13616,8 @@ const byChain = new Set(
 // 而判定认的是末尾那一句，于是踩红它的变异会被判成「跑不起来」（评审指出）。
 const orphans = walk('scripts')
   .filter(f => !covered.has(f) && !byChain.has(f) && !(f in EXEMPT))
+// 用不上的豁免（ADR-277）：文件不在了、不再是可执行文件、这一跑已经起过、或已经是检查链里的一步 —— 与孤儿同一个时机判
+const stale = staleExemptions(Object.keys(EXEMPT), { executables: new Set(walk('scripts')), covered, byChain })
 if (shardChild) {
   // 出处归父进程判（拿各子进程交回的并集）。这里再说「没验」，日志里就是每族一句「没验」、后面跟着父进程那句「都有出处」
 } else if (ranOnly !== undefined) {
@@ -13649,8 +13634,14 @@ if (shardChild) {
   failed += orphans.length
   console.error(`\n  ✗ ${orphans.length} 个可执行文件谁都没跑过\n`)
   for (const f of orphans) console.error(`  · ${f}`)
-  console.error('\n  接进本文件、接进 `npm run check`，或写进 EXEMPT 说明理由。')
+  console.error('\n  接进本文件、接进 `npm run check`，或写进 exemption-reasons-rule.ts 的具名豁免：说明理由，并写出由哪个需求测试组起（launchedBy）或守（guardedBy）。')
   console.error('  不接也不写的话，末尾那句「都有出处」就是假的。')
+}
+if (!shardChild && ranOnly === undefined && stale.length) {
+  failed += stale.length
+  console.error(`\n  ✗ ${stale.length} 条具名豁免用不上了（ADR-277）\n`)
+  for (const line of stale) console.error(`  · ${line}`)
+  console.error('\n  把它从 exemption-reasons-rule.ts 的具名豁免里删掉。')
 }
 
 // **设退出码，不硬退出**：汇总是最后打的，紧跟着硬退出会在管道上把它截掉
