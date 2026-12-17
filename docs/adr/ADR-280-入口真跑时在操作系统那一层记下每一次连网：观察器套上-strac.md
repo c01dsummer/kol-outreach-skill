@@ -73,4 +73,24 @@
 
 ## 八、观察器重新认证
 
-（合入前在最后一个碰设施文件的提交的全新干净克隆里原样跑冻结命令，结果与设施文件表补在这里。）
+本条改了设施清单里的 `observer-rule.ts`、`observer-preload.ts`、`observer-run.ts`、`observer-cert.ts`，照 ADR-221 第三节在最后一个碰设施文件的提交的全新干净克隆里原样跑冻结命令。结果与新的设施文件表见下，替代 ADR-279 第七节那张。
+
+在 `419c7a33` 的全新干净克隆里（设施文件自 `71d84004` 起没再动，与合入的树上逐字节相同）原样跑两条：`npm ci --prefer-offline --no-audit` 以 0 退出；`sh scripts/check/observer-cert.sh` 以 0 退出，22/22 项成立，被测提交 `419c7a3362e98bd3abea99fc305890732c63f182`、工作区干净。环境：Linux 6.18、Node v22.23.5（node 二进制 SHA256 `561c10bc8802df97ae95a19be97def3e3abfca249b755c34b93244622d06d4d2`）、tsx 4.23.12、bubblewrap 0.9.0（SHA256 `e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71`）、strace 6.8（SHA256 `28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001`），以 root 跑。证据写在那台容器的克隆里（`/var/tmp/recert280/repo/output/kol21-observer-cert/`，容器回收后不在），`summary.json` 的 SHA256 `427e8c39b45f7d3ce2256da43fe5e59a3aaa78024bc2954b55167c6ccc5d2879`。
+
+设施各文件（`419c7a33` 的树）：
+
+| 文件 | SHA256 |
+|---|---|
+| `scripts/check/observer-rule.ts` | `7edcc1db74062dbeafd2652cb957672b6268fa22f863695f7602be98bf0fb2d1`（本条改） |
+| `scripts/check/observer-preload.ts` | `ccc3e77fea8cfa6ba314996b9eced13b9ef92ef833b19eeb46c24a9f2be6e629`（本条改） |
+| `scripts/check/observer-run.ts` | `f5a2409d5af1b2930da7f22c2706f857819ce06b00e64d3a498598487c77d1d1`（本条改） |
+| `scripts/check/observer-cert.ts` | `bf84e0381b0027c14dab67ce19285fa434c472943cedd3966b85fba9a77a5bde`（本条改） |
+| `scripts/check/observer-cert.sh` | `fff95dc7a5a72d209ac6f4a204aa4b66a6319a30494154b92a262388b7ce027f` |
+| `package-lock.json` | `e8de70294be99fdbb498a5582096db6954738c529232d42d3781d49ffcfa461f` |
+| `scripts/check/start-process.ts` | `f7584a7729275d2f143c9faf96d0b9e3f4b3494c091903f36e175bb63b2fe64d` |
+| `scripts/check/launch-count.ts` | `6b69560f583c364b3b3f10a8c602f3a08225f4753da443bca7caa610eab32b31` |
+| `scripts/check/git-entry.ts` | `d114da5aeb5c181658edeefedaecf98e712698f384fb2f72b38ca1a7bfe028f9` |
+| `scripts/check/git-config.ts` | `1a61c2eadcd745d969f3568faf809ece9d8585194b2d857b493a1862281c32f2` |
+| `scripts/lib/lock-beat-source.ts` | `d270eba042df6c5e0b54c380488e9bc9fb2b44164bd51e052ff1457056121fc0` |
+
+合入前若又改了清单里的文件，在最终 head 的干净克隆里重跑，并更新这张表。
