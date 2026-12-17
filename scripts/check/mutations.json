@@ -44641,7 +44641,7 @@
       "replace": "  tell(done)\n",
       "by": "test",
       "kills": [
-        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报"
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
       ]
     },
     {
@@ -44653,7 +44653,7 @@
       "replace": "\n",
       "by": "test",
       "kills": [
-        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报"
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
       ]
     },
     {
@@ -44665,7 +44665,7 @@
       "replace": "tell(done)",
       "by": "test",
       "kills": [
-        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报"
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
       ]
     },
     {
@@ -44677,7 +44677,7 @@
       "replace": "return typeof pid === 'number' && pid >= 0",
       "by": "test",
       "kills": [
-        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报"
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
       ]
     },
     {
@@ -44726,6 +44726,126 @@
       "by": "test",
       "kills": [
         "豁免核查：审计按两份覆盖记录合起来认「被认领」，按整份变异目录认「名下有负片」"
+      ]
+    },
+    {
+      "id": "M-H277-y",
+      "req": "harness",
+      "why": "不经 tsx 起的进程，命令行里第二个参数是仓库里的路径也当成真起了那个入口",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  if (file !== execPath || args[0] !== tsxCli) return undefined",
+      "replace": "  if (file !== execPath) return undefined",
+      "by": "test",
+      "kills": [
+        "豁免核查：认入口 —— 路径只是别处的一个参数（入口是另一个文件）、不是经 tsx 起的、tsx 后面先跟选项、落在仓库外、就是仓库根，都不认"
+      ]
+    },
+    {
+      "id": "M-H277-z",
+      "req": "harness",
+      "why": "tsx 后面先跟的是选项时，把选项当成入口",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  if (entry === undefined || entry.startsWith('-')) return undefined",
+      "replace": "  if (entry === undefined) return undefined",
+      "by": "test",
+      "kills": [
+        "豁免核查：认入口 —— 路径只是别处的一个参数（入口是另一个文件）、不是经 tsx 起的、tsx 后面先跟选项、落在仓库外、就是仓库根，都不认"
+      ]
+    },
+    {
+      "id": "M-H277-aa",
+      "req": "harness",
+      "why": "相对路径不按子进程的工作目录解析，玩具目录里同名的文件记成仓库里那个入口",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "relative(root, resolve(cwd, entry))",
+      "replace": "relative(root, resolve(root, entry))",
+      "by": "test",
+      "kills": [
+        "豁免核查：认入口 —— 玩具目录里同名的相对路径按那个目录解析，不算仓库里的那个"
+      ]
+    },
+    {
+      "id": "M-H277-ab",
+      "req": "harness",
+      "why": "仓库外面的文件也记成仓库里的入口",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "rel === '..' || rel.startsWith(`..${sep}`) || ",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "豁免核查：认入口 —— 路径只是别处的一个参数（入口是另一个文件）、不是经 tsx 起的、tsx 后面先跟选项、落在仓库外、就是仓库根，都不认"
+      ]
+    },
+    {
+      "id": "M-H277-ac",
+      "req": "harness",
+      "why": "把仓库根本身记成一个入口",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  if (rel === '' || ",
+      "replace": "  if (",
+      "by": "test",
+      "kills": [
+        "豁免核查：认入口 —— 路径只是别处的一个参数（入口是另一个文件）、不是经 tsx 起的、tsx 后面先跟选项、落在仓库外、就是仓库根，都不认"
+      ]
+    },
+    {
+      "id": "M-H277-ad",
+      "req": "harness",
+      "why": "豁免的文件删了或不再是可执行文件，豁免照样留着不报",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "  return exempt.flatMap(f => !facts.executables.has(f) ? [",
+      "replace": "  return exempt.flatMap(f => false ? [",
+      "by": "test",
+      "kills": [
+        "豁免核查：豁免的文件不在了（或不再是可执行文件）、这一跑已经起过、已经是检查链里的一步，各报各的"
+      ]
+    },
+    {
+      "id": "M-H277-ae",
+      "req": "harness",
+      "why": "自检这一跑已经起过豁免的那个文件，豁免照样留着不报",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    : facts.covered.has(f) ? [",
+      "replace": "    : false ? [",
+      "by": "test",
+      "kills": [
+        "豁免核查：豁免的文件不在了（或不再是可执行文件）、这一跑已经起过、已经是检查链里的一步，各报各的"
+      ]
+    },
+    {
+      "id": "M-H277-af",
+      "req": "harness",
+      "why": "豁免的文件已经是检查链里的一步，豁免照样留着不报",
+      "file": "scripts/check/exemption-reasons-rule.ts",
+      "find": "    : facts.byChain.has(f) ? [",
+      "replace": "    : false ? [",
+      "by": "test",
+      "kills": [
+        "豁免核查：豁免的文件不在了（或不再是可执行文件）、这一跑已经起过、已经是检查链里的一步，各报各的"
+      ]
+    },
+    {
+      "id": "M-H277-ag",
+      "req": "harness",
+      "why": "旁听者拿不到子进程的工作目录，相对路径只能按别的目录去猜",
+      "file": "scripts/check/start-process.ts",
+      "find": "? (options as { cwd?: string | URL }).cwd : undefined",
+      "replace": "? undefined : undefined",
+      "by": "test",
+      "kills": [
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
+      ]
+    },
+    {
+      "id": "M-H277-ah",
+      "req": "harness",
+      "why": "同步起进程拿输出、正常退出时不报真起过",
+      "file": "scripts/check/start-process.ts",
+      "find": "    tell(done)\n    return out",
+      "replace": "    return out",
+      "by": "test",
+      "kills": [
+        "豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报"
       ]
     }
   ],

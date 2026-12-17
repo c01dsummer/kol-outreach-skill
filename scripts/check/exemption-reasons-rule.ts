@@ -7,8 +7,9 @@
  *
  * | 表 | 理由里能核的那一件 | 事实从哪来 | 谁来核 |
  * |---|---|---|---|
- * | 自检的具名豁免（本文件的 `SELFCHECK_EXEMPT`） | `launchedBy`：这几个需求测试组各自真起过这个入口 | 需求测试跑的时候，通用启动函数报来的每一次真起成了的进程（`start-process.ts` 的 `watchLaunches`） | 需求测试最后一组 `h-exemption-reasons` |
+ * | 自检的具名豁免（本文件的 `SELFCHECK_EXEMPT`） | `launchedBy`：这几个需求测试组各自真起过这个入口 | 需求测试跑的时候，通用启动函数报来的每一次真起成了的进程（`start-process.ts` 的 `watchLaunches`），入口由 `launchedEntry` 认 | 需求测试最后一组 `h-exemption-reasons` |
  * | 同上 | `guardedBy`：这个组守着入口背后的判定 —— 目录里至少一条改那个文件的变异，要红的断言全在这个组里 | 需求测试跑的时候每条断言落在哪一组；变异目录 | 同上；那条变异真会红，由变异一步证明 |
+ * | 同上 | 豁免还压着东西：文件还是可执行文件、自检没起过、不是检查链里的一步 | 自检整跑时自己记下的 | 自检（`staleExemptions`） |
  * | 审计「不算判定模块」那张表 | 那个文件就是自检塞进每个子进程的假响应 | `verifier-rule.ts` 的 `SELFCHECK_PRELOAD` | 同上那一组，直接比 |
  * | 变异目录里验收判据的显式豁免 | 整条豁免的判据没有认领；`covered_by` 点名接手另一半的判据都还在、各有认领、各有负片 | 两份覆盖记录；变异目录；需求登记表 | 审计（`auditBook` 的 `exemptionFaults`） |
  *
@@ -18,6 +19,7 @@
  *
  * 判定都是纯函数，不起进程、不读文件；事实由需求测试与审计各自交进来。
  */
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { wholeScope } from './attribution-rule.js'
 
 /** 自检一条具名豁免：理由给人读，`launchedBy` / `guardedBy` 给机器核，两样至少写一样 */
@@ -93,6 +95,53 @@ export function exemptionGroups(table: Readonly<Record<string, SelfcheckExemptio
     }
   }
   return out
+}
+
+/**
+ * 一次起成了的进程，Node 当入口跑的是仓库里哪个文件（相对仓库根，`/` 分隔）；认不出就交回 undefined。
+ *
+ * **只认本仓库起 tsx 的那一种写法**（`tsx-cmd.ts` 的 `tsxCommand`）：程序就是 Node 本身，第一个参数是 tsx 的命令行，
+ * 第二个参数是 tsx 要跑的那个文件 —— tsx 的用法就是「tsx 文件 参数…」，第一个不以 `-` 开头的位置参数是入口。
+ * 别的写法（`node -e …`、`node --import … 文件`、经别的程序转一手）一律不认：从命令行里别处出现的路径推「跑了它」是猜，
+ * 漏认往红那边错（核查报「没起过」），不会把没跑的记成跑了。
+ * 相对路径按这个进程的工作目录解析：没给 `cwd` 时就是发起那一刻父进程的当前目录（Node 的规矩），由调用方交进来。
+ */
+export function launchedEntry(launch: {
+  /** 仓库根（绝对路径），测试开跑时取一次 */
+  readonly root: string
+  readonly execPath: string
+  /** tsx 命令行那个文件的绝对路径 */
+  readonly tsxCli: string
+  readonly file: string
+  readonly args: readonly string[]
+  /** 子进程的工作目录（绝对路径） */
+  readonly cwd: string
+}): string | undefined {
+  const { root, execPath, tsxCli, file, args, cwd } = launch
+  if (file !== execPath || args[0] !== tsxCli) return undefined
+  const entry = args[1]
+  if (entry === undefined || entry.startsWith('-')) return undefined
+  const rel = relative(root, resolve(cwd, entry))
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
+  return rel.split(sep).join('/')
+}
+
+/**
+ * 自检具名豁免里已经不压着任何东西的（「用不上的豁免」，同 TypeScript 用不上的 `@ts-expect-error` 自己报错）：
+ * 豁免的文件已经不是可执行文件（删了、或第一行不再是 `#!`），这一跑自检已经起过它，或它已经是检查链里的一步。
+ * 只在自检整跑时问：子集跑里「这一跑起过」不全。
+ */
+export function staleExemptions(exempt: readonly string[], facts: {
+  /** `scripts/` 下全部带 shebang 的文件 */
+  readonly executables: ReadonlySet<string>
+  /** 这一跑自检真走到的脚本 */
+  readonly covered: ReadonlySet<string>
+  /** 检查链里各自成一步的脚本 */
+  readonly byChain: ReadonlySet<string>
+}): string[] {
+  return exempt.flatMap(f => !facts.executables.has(f) ? [`${f}：豁免的文件已经不是可执行文件（删了，或第一行不再是 #!），这条豁免不压着任何东西`]
+    : facts.covered.has(f) ? [`${f}：这一跑自检已经起过它，豁免用不上了`]
+    : facts.byChain.has(f) ? [`${f}：它已经是检查链里的一步，豁免用不上了`] : [])
 }
 
 /** 需求测试跑完以后交进来的事实 */

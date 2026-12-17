@@ -51,7 +51,7 @@ import { TEXT_LIMIT, changedFiles, closedKeys, entryKey, entryTexts, nameKey, na
 import { TICKET_PATTERN, grepOutput, judgeRefs, ledgerOf, parseRefs, refsArgs, refsLines } from './check/ticket-refs-rule.js'
 import { type Registry as LaunchRegistry, baselineFromFacts, goneFromWorktree, isScanned as launchScanned, judgeUse, launchSites, parseRegistry, testOnlyMentions, useLines } from './check/child-process-use-rule.js'
 import { execFileSync as startExecFileSync, spawn as startSpawn, spawnSync as startSpawnSync, watchLaunches } from './check/start-process.js'
-import { SELFCHECK_EXEMPT, catalogExemptionFaults, exemptionGroups, selfcheckExemptionFaults, type SelfcheckExemption, type TestFacts } from './check/exemption-reasons-rule.js'
+import { SELFCHECK_EXEMPT, catalogExemptionFaults, exemptionGroups, launchedEntry, selfcheckExemptionFaults, staleExemptions, type SelfcheckExemption, type TestFacts } from './check/exemption-reasons-rule.js'
 import { QUESTIONS as gitQuestions, askGit, gitOrThrow, gitText, questionOf, runGit, runGitAsync } from './check/git-entry.js'
 import { fixtureCheck, fixtureEnv, fixtureGit, fixtureGitOrThrow, toyRepoAt, withToyRepo } from './check/git-fixture.js'
 import { NOTED_APIS, namedBinding, noteSpawns } from './check/selfcheck-spawn-notes.js'
@@ -212,7 +212,7 @@ import {
   readdirSync, chmodSync, statSync, symlinkSync, lstatSync, utimesSync, cpSync, realpathSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   AccountAssessment, AudienceRiskAssessment, CollaborationQuote, Creator, DiscoverySource, EnrichmentState, MetricSource, NormalizedPublicPost, RecentPost, SearchTask, TaskState,
 } from './lib/types.js'
@@ -480,6 +480,7 @@ const GROUPS: readonly Group[] = [
   { id: 'd19-config-known-gap', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
   { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
+  { id: 'h-exemption-reasons-rule', needs: [] },
 ]
 const testArgs = process.argv.slice(2)
 const onlyIds = parseOnlyStrict(testArgs, ['--json'])
@@ -491,20 +492,22 @@ const fullRun = selectedGroups === undefined
 const seenGroups = new Set<string>()
 const executedGroups = new Set<string>()
 /*
- * 这一跑的两样事实，交给最后一组核自检具名豁免（ADR-277）：每一组真起过哪些仓库里的文件、每条断言落在哪几组。
- * 真起过 = 经通用启动函数发起、Node 真把进程起成了；命令行里（程序与参数）解析到仓库里某个文件的，就记那个文件。
- * 发起那一刻在跑哪一组就记在哪一组：异步起的进程等起成了再记，记的仍是发起时那一组。
+ * 这一跑的两样事实，交给最后一组核自检具名豁免（ADR-277）：每一组真起过哪些仓库里的入口、每条断言落在哪几组。
+ * 真起过 = 经通用启动函数、用本仓库起 tsx 的那种写法发起，Node 真把进程起成了；入口是哪个文件由 `launchedEntry` 认（只认 tsx 的第一个位置参数）。
+ * 发起那一刻在跑哪一组就记在哪一组：异步起的进程等起成了再记，记的仍是发起时那一组。仓库根开跑时取一次（有几组会临时换当前目录）。
  */
+const REPO_ROOT = process.cwd()
+const [, [TSX_CLI_PATH]] = tsxCommand([])
 let currentGroup: string | undefined
 const launchedByGroup = new Map<string, Set<string>>()
 const labelGroups = new Map<string, Set<string>>()
 const addTo = (m: Map<string, Set<string>>, k: string, v: string): void => { (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v) }
 watchLaunches((file, args, cwd) => {
   const g = currentGroup
-  const base = cwd === undefined ? process.cwd() : resolve(typeof cwd === 'string' ? cwd : fileURLToPath(cwd))
-  const files = [file, ...args].map(a => relative(process.cwd(), resolve(base, a)))
-    .filter(r => r !== '' && !r.startsWith('..') && !isAbsolute(r)).map(r => r.split(sep).join('/'))
-  return () => { if (g !== undefined) for (const f of files) addTo(launchedByGroup, g, f) }
+  // 工作目录写成 URL 而不是 file: 的，Node 起不来；这里认不出就不记
+  const dir = cwd === undefined ? process.cwd() : typeof cwd === 'string' ? resolve(cwd) : cwd.protocol === 'file:' ? fileURLToPath(cwd) : undefined
+  const entry = dir === undefined ? undefined : launchedEntry({ root: REPO_ROOT, execPath: process.execPath, tsxCli: TSX_CLI_PATH, file, args, cwd: dir })
+  return () => { if (g !== undefined && entry !== undefined) addTo(launchedByGroup, g, entry) }
 })
 const group = async (id: string, run: () => void | Promise<void>): Promise<void> => {
   const spec = GROUPS[seenGroups.size]
@@ -32410,8 +32413,11 @@ await group('h-exemption-reasons', async () => {
   const facts: TestFacts = { groups: new Set(GROUPS.map(g => g.id)), launched: launchedByGroup, labelGroups, mutations }
   eq('豁免核查：自检的每条具名豁免，点名的组这一跑真起过那个入口、点名守着的组里有一条改那个判定文件的变异要红的断言', selfcheckExemptionFaults(SELFCHECK_EXEMPT, facts), [])
   eq('豁免核查：审计「不算判定模块」那张表只放自检塞进每个子进程的那份假响应', Object.keys(JUDGMENT_EXEMPT), [`scripts/${SELFCHECK_PRELOAD}`])
+})
 
-  // ── 判定本身：造出来的表与事实 ──
+// 判定本身：造出来的表与事实，不依赖别的组（变异一步按组选跑时，打红这些断言的变异不必连带那十几组）
+await group('h-exemption-reasons-rule', async () => {
+  harness('具名豁免核查的判定：认入口、核自检豁免、认用不上的豁免、核变异目录的显式豁免、通用启动函数的旁听（ADR-277）')
   const toyMuts: TestFacts['mutations'] = [
     { id: 'M-a', file: 'scripts/check/a-rule.ts', kills: ['甲组的断言'] },
     { id: 'M-b', file: 'scripts/check/b-rule.ts', kills: ['甲组的断言', '乙组的断言'] },
@@ -32451,6 +32457,29 @@ await group('h-exemption-reasons', async () => {
     exemptionGroups({ 'a': { why: '', launchedBy: ['乙', '甲'] }, 'b': { why: '', guardedBy: { group: '甲', module: 'm' } }, 'c': { why: '', guardedBy: { group: '丙', module: 'm' } } }),
     ['乙', '甲', '丙'])
 
+  // ── 认入口：只认本仓库起 tsx 的那一种写法，tsx 的第一个位置参数就是入口 ──
+  const ent = (file: string, args: string[], cwd = '/r') => launchedEntry({ root: '/r', execPath: '/n/node', tsxCli: '/n/tsx/cli.mjs', file, args, cwd })
+  eq('豁免核查：认入口 —— tsx 的第一个位置参数，绝对路径或按工作目录解析的相对路径，都换成相对仓库根的写法',
+    [ent('/n/node', ['/n/tsx/cli.mjs', '/r/scripts/check/x.ts', '--list']), ent('/n/node', ['/n/tsx/cli.mjs', 'check/x.ts'], '/r/scripts'), ent('/n/node', ['/n/tsx/cli.mjs', '../r/scripts/x.ts'], '/r')],
+    ['scripts/check/x.ts', 'scripts/check/x.ts', 'scripts/x.ts'])
+  eq('豁免核查：认入口 —— 路径只是别处的一个参数（入口是另一个文件）、不是经 tsx 起的、tsx 后面先跟选项、落在仓库外、就是仓库根，都不认',
+    [ent('/n/node', ['-e', '0', '/r/scripts/check/x.ts']), ent('/n/node', ['/n/tsx/cli.mjs', '/r/scripts/a.ts', '/r/scripts/check/x.ts']),
+      ent('/bin/sh', ['/n/tsx/cli.mjs', '/r/scripts/check/x.ts']), ent('/n/node', ['--import', '/n/tsx/cli.mjs', '/r/scripts/check/x.ts']),
+      ent('/n/node', ['/n/tsx/cli.mjs', '--tsconfig', '/r/scripts/check/x.ts']), ent('/n/node', ['/n/tsx/cli.mjs', '/q/scripts/check/x.ts']),
+      ent('/n/node', ['/n/tsx/cli.mjs', '/r']), ent('/n/node', ['/n/tsx/cli.mjs'])],
+    [undefined, 'scripts/a.ts', undefined, undefined, undefined, undefined, undefined, undefined])
+  eq('豁免核查：认入口 —— 玩具目录里同名的相对路径按那个目录解析，不算仓库里的那个',
+    ent('/n/node', ['/n/tsx/cli.mjs', 'scripts/check/x.ts'], '/tmp/toy'), undefined)
+
+  // ── 用不上的豁免 ──
+  const staleOf = (covered: string[] = [], byChain: string[] = [], executables = ['scripts/a.ts', 'scripts/b.ts']) =>
+    staleExemptions(['scripts/a.ts'], { executables: new Set(executables), covered: new Set(covered), byChain: new Set(byChain) })
+  eq('豁免核查：豁免的文件还是可执行文件、这一跑没起过、不在检查链里，就不算用不上', staleOf(), [])
+  eq('豁免核查：豁免的文件不在了（或不再是可执行文件）、这一跑已经起过、已经是检查链里的一步，各报各的',
+    [staleOf([], [], ['scripts/b.ts']), staleOf(['scripts/a.ts']), staleOf([], ['scripts/a.ts'])],
+    [['scripts/a.ts：豁免的文件已经不是可执行文件（删了，或第一行不再是 #!），这条豁免不压着任何东西'],
+      ['scripts/a.ts：这一跑自检已经起过它，豁免用不上了'], ['scripts/a.ts：它已经是检查链里的一步，豁免用不上了']])
+
   // ── 变异目录里验收判据的显式豁免 ──
   const live = new Set(['X1', 'X1.a', 'X1.b', 'X1.c', 'X2.a'])
   const cat = (exemptions: Parameters<typeof catalogExemptionFaults>[0], claimed: string[] = ['X1.b', 'X1.c'], muts = ['X1.b', 'X1.c']) =>
@@ -32479,11 +32508,12 @@ await group('h-exemption-reasons', async () => {
   // ── 通用启动函数的旁听：真起成了才报，报的是发起那一刻的上下文 ──
   const heard: string[] = []
   let context = '发起时'
-  const stop = watchLaunches((file, args) => { const at = context; return () => { heard.push(`${at}:${basename(file)}:${args.join(' ')}`) } })
+  const stop = watchLaunches((file, args, cwd) => { const at = context; return () => { heard.push(`${at}:${basename(file)}:${args.join(' ')}:${String(cwd ?? '-')}`) } })
   try {
-    startSpawnSync(process.execPath, ['-e', '0'])
+    startSpawnSync(process.execPath, ['-e', '0'], { cwd: '/' })
     try { startSpawnSync('/kol-no-such-program-277', ['x']) } catch { /* 起不来 */ }
     try { startExecFileSync(process.execPath, ['-e', 'process.exit(3)']) } catch { /* 以 3 退出 */ }
+    startExecFileSync(process.execPath, ['-e', '2'])
     try { startExecFileSync('/kol-no-such-program-277', ['y']) } catch { /* 起不来 */ }
     const child = startSpawn(process.execPath, ['-e', '1'])
     context = '起成了以后'
@@ -32492,10 +32522,10 @@ await group('h-exemption-reasons', async () => {
     await new Promise<void>(done => missing.once('error', () => done()))
   } finally { stop() }
   const node = basename(process.execPath)
-  eq('豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文；起不来的不报',
-    heard, [`发起时:${node}:-e 0`, `发起时:${node}:-e process.exit(3)`, `发起时:${node}:-e 1`])
+  eq('豁免核查：通用启动函数只在进程真起成了时报（同步两个看 pid、异步等起成了），报的是发起那一刻的上下文与给的工作目录；起不来的不报',
+    heard, [`发起时:${node}:-e 0:/`, `发起时:${node}:-e process.exit(3):-`, `发起时:${node}:-e 2:-`, `发起时:${node}:-e 1:-`])
   startSpawnSync(process.execPath, ['-e', '0'])
-  eq('豁免核查：停止旁听以后不再报', heard.length, 3)
+  eq('豁免核查：停止旁听以后不再报', heard.length, 4)
 })
 
 if (seenGroups.size !== GROUPS.length) {

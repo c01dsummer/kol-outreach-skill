@@ -56,7 +56,7 @@ import { type ProcessProbe, processEnded } from './jobs-rule.js'
 import { MAIN_COSTS_ENV } from './shard-load-rule.js'
 import { cwdFindings, cwdUnder, judgeCwds, launchCwd, noteCwd, scanShares } from './share-rule.js'
 import { writeFileAtomic } from '../lib/atomic.js'
-import { SELFCHECK_EXEMPT } from './exemption-reasons-rule.js'
+import { SELFCHECK_EXEMPT, staleExemptions } from './exemption-reasons-rule.js'
 import {
   LAUNCH_PRELOAD, SELFCHECK_FIXTURE_MARK, SELFCHECK_PRELOAD, SELFCHECK_PROCESS_MARK, SELFCHECK_TOOLS,
   selfcheckSummary,
@@ -13616,6 +13616,8 @@ const byChain = new Set(
 // 而判定认的是末尾那一句，于是踩红它的变异会被判成「跑不起来」（评审指出）。
 const orphans = walk('scripts')
   .filter(f => !covered.has(f) && !byChain.has(f) && !(f in EXEMPT))
+// 用不上的豁免（ADR-277）：文件不在了、不再是可执行文件、这一跑已经起过、或已经是检查链里的一步 —— 与孤儿同一个时机判
+const stale = staleExemptions(Object.keys(EXEMPT), { executables: new Set(walk('scripts')), covered, byChain })
 if (shardChild) {
   // 出处归父进程判（拿各子进程交回的并集）。这里再说「没验」，日志里就是每族一句「没验」、后面跟着父进程那句「都有出处」
 } else if (ranOnly !== undefined) {
@@ -13634,6 +13636,12 @@ if (shardChild) {
   for (const f of orphans) console.error(`  · ${f}`)
   console.error('\n  接进本文件、接进 `npm run check`，或写进 exemption-reasons-rule.ts 的具名豁免：说明理由，并写出由哪个需求测试组起（launchedBy）或守（guardedBy）。')
   console.error('  不接也不写的话，末尾那句「都有出处」就是假的。')
+}
+if (!shardChild && ranOnly === undefined && stale.length) {
+  failed += stale.length
+  console.error(`\n  ✗ ${stale.length} 条具名豁免用不上了（ADR-277）\n`)
+  for (const line of stale) console.error(`  · ${line}`)
+  console.error('\n  把它从 exemption-reasons-rule.ts 的具名豁免里删掉。')
 }
 
 // **设退出码，不硬退出**：汇总是最后打的，紧跟着硬退出会在管道上把它截掉
