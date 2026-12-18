@@ -29082,7 +29082,7 @@ await group('h-observer-preload', () => {
 
 await group('h-observer-run', async () => {
   harness('零请求观察器的运行器：没经认证就不起入口，调用方给的东西不对判夹具失格，都在建证据目录之前')
-  const { certifyIsolation, exposedBy, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, exposedBy, mountsCover, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
   const dir = mkdtempSync(join(tmpdir(), 'kol-obr-'))
   try {
     const repo = realpathSync('.')
@@ -29123,6 +29123,15 @@ await group('h-observer-run', async () => {
         exposedBy(['--unshare-net', '--tmpfs', '/tmp', '--symlink', 'usr/bin', '/bin', '--bind', shown, shown], sib),
         thrown(() => exposedBy(['--dev-bind', shown, shown], sib)), thrown(() => exposedBy(['--ro-bind', '', '/x'], sib)), thrown(() => exposedBy(['--bind', shown], sib))],
       [join(ex, 'src-link'), shown, undefined, file, shown, undefined, '抛', '抛', '抛'])
+    // 宿主上另挂出来的同一处（CodeRabbit 第 12 轮）：直接喂一份挂载表原文。工作目录 /data/job 里的 cache 另挂到 /scratch/cache；
+    // 另一块文件系统 0:5 挂在 /data/job/sub，又把它的 /x 挂到名字带空格（挂载表里写成 \040）的 /other dir
+    const table = ['1 0 8:1 / / rw - ext4 /dev/sda rw', '2 1 8:1 /data/job/cache /scratch/cache rw - ext4 /dev/sda rw',
+      '3 1 0:5 / /data/job/sub rw - tmpfs t rw', '4 1 0:5 /x /other\\040dir rw - tmpfs t rw'].join('\n')
+    eq('观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛',
+      [mountsCover(table, ['/data/job'], '/scratch/cache/kol-obs-trace-1'), mountsCover(table, ['/data/job'], '/other dir/y'),
+        mountsCover(table, ['/data/job'], '/scratch/other'), mountsCover(table, ['/data/job'], '/data/jobber/x'), mountsCover(table, ['/data/job/cache'], '/scratch/cachex'),
+        thrown(() => mountsCover('garbage', ['/data/job'], '/x'))],
+      ['/data/job', '/data/job', undefined, undefined, undefined, '抛'])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])

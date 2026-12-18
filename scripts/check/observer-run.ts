@@ -150,10 +150,41 @@ export function exposedBy(sandbox: readonly string[], path: string): string | un
   const chain: string[] = []
   for (let p = realpathSync(head); ; p = dirname(p)) { chain.push(p); if (dirname(p) === p) break }
   const ids = new Set(chain.map(p => { const st = statSync(p); return `${st.dev}:${st.ino}` }))
+  const real: string[] = []
   for (const s of sources) {
     let st: ReturnType<typeof statSync>
     try { st = statSync(s) } catch { continue } // 来源不存在：bwrap 自己起不来，这一处什么也露不出
     if (ids.has(`${st.dev}:${st.ino}`)) return s
+    real.push(realpathSync(s))
+  }
+  // 上一级比不出来的另一种：宿主上把来源里面的某个子目录另挂到了别处（`mount --bind`），位置落在那一处底下（CodeRabbit 第 12 轮）。按内核的挂载表认
+  return mountsCover(readFileSync('/proc/self/mountinfo', 'utf8'), real, join(chain[0], relative(head, path)))
+}
+/** 挂载表里路径的转义（空格、制表、换行、反斜杠写成反斜杠加三位八进制）还原 */
+const unescapeMount = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))
+/**
+ * 按内核的挂载表（`/proc/<pid>/mountinfo` 的原文，proc(5)）判一个位置是否落在某处来源露进去的内容里：都是真路径（已解过软链）。
+ * 每个路径先换成「哪块文件系统（主次设备号）上的哪条路径」：找挂载点是它前缀的最长一条（同一挂载点挂了几次取后挂的），
+ * 文件系统上的路径 = 那一条的根 + 挂载点以下那一截。来源露进去的是它自己那一块，加上挂在它底下的每一处挂载各自的根（bwrap 的绑定连下面的挂载一起带进去）。
+ * 位置在其中任何一块的同一文件系统、同一路径底下就算露了，交回是哪处来源；宿主上同一个目录挂在两处、来源里的子目录另挂到别处都认得。读不懂的行当场抛
+ */
+export function mountsCover(mountinfo: string, sources: readonly string[], target: string): string | undefined {
+  const mounts = mountinfo.split('\n').filter(Boolean).map(line => {
+    const f = line.split(' ')
+    if (f.length < 7 || !/^\d+:\d+$/.test(f[2]) || !f[3].startsWith('/') || !f[4].startsWith('/')) throw new Error(`判沙箱看不看得见：读不懂挂载表的一行 ${JSON.stringify(line)}`)
+    return { dev: f[2], root: unescapeMount(f[3]), at: unescapeMount(f[4]) }
+  })
+  const under = (p: string, root: string) => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
+  const onFs = (p: string) => {
+    let best: (typeof mounts)[number] | undefined
+    for (const m of mounts) if (under(p, m.at) && (best === undefined || m.at.length >= best.at.length)) best = m
+    if (best === undefined) throw new Error(`判沙箱看不看得见：挂载表里找不到 ${p} 挂在哪`)
+    return { dev: best.dev, path: join(best.root, relative(best.at, p)) }
+  }
+  const t = onFs(target)
+  for (const s of sources) {
+    const shown = [onFs(s), ...mounts.filter(m => m.at !== s && under(m.at, s)).map(m => ({ dev: m.dev, path: m.root }))]
+    if (shown.some(x => x.dev === t.dev && under(t.path, x.path))) return s
   }
   return undefined
 }

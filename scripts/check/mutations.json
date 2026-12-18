@@ -45808,6 +45808,54 @@
       ]
     },
     {
+      "id": "M-H280-av",
+      "req": "harness",
+      "why": "判挂载表时只看位置所在那块文件系统上的字面路径、不换算挂载的根 —— 来源里的子目录另挂到别处认不出",
+      "file": "scripts/check/observer-run.ts",
+      "find": "return { dev: best.dev, path: join(best.root, relative(best.at, p)) }",
+      "replace": "return { dev: best.dev, path: p }",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+      ]
+    },
+    {
+      "id": "M-H280-aw",
+      "req": "harness",
+      "why": "判挂载表时不算挂在来源底下的别的挂载 —— 那块文件系统又挂到别处认不出",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const shown = [onFs(s), ...mounts.filter(m => m.at !== s && under(m.at, s)).map(m => ({ dev: m.dev, path: m.root }))]",
+      "replace": "const shown = [onFs(s)]",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+      ]
+    },
+    {
+      "id": "M-H280-ax",
+      "req": "harness",
+      "why": "判挂载表时不比设备号 —— 别的文件系统上同名路径也算露了",
+      "file": "scripts/check/observer-run.ts",
+      "find": "if (shown.some(x => x.dev === t.dev && under(t.path, x.path))) return s",
+      "replace": "if (shown.some(x => under(t.path, x.path))) return s",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+      ]
+    },
+    {
+      "id": "M-H280-ay",
+      "req": "harness",
+      "why": "挂载表里的转义不还原 —— 名字带空格的挂载点认不出",
+      "file": "scripts/check/observer-run.ts",
+      "find": "return { dev: f[2], root: unescapeMount(f[3]), at: unescapeMount(f[4]) }",
+      "replace": "return { dev: f[2], root: unescapeMount(f[3]), at: f[4] }",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+      ]
+    },
+    {
       "id": "M-S1-bk",
       "req": "S1.a",
       "why": "假供应商比 origin 用的是入口能改的那个 URL",
