@@ -93,6 +93,11 @@ const toolOf = (given: string) => {
  */
 export const SETPRIV_ARGS = ['--pdeathsig', 'KILL', '--'] as const
 export const setprivPath = (): string | undefined => ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p))
+/** 套着 strace 起一个程序的那一整条：setpriv 把 strace 拴在起它的进程上，strace 跟着这个程序。运行器、自检探针、`s1-runtime-direct` 都经这一处起，不各拼各的（ADR-280）；找不到 setpriv 交回 undefined */
+export const tracedCommand = (strace: string, log: string, file: string, argv: readonly string[]): { file: string; args: string[] } | undefined => {
+  const setpriv = setprivPath()
+  return setpriv === undefined ? undefined : { file: setpriv, args: [...SETPRIV_ARGS, strace, ...STRACE_ARGS, '-o', log, '--', file, ...argv] }
+}
 const traced = (strace: string, file: string, argv: readonly string[], evidence: string, rw: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
   let at: string
   try { at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-trace-'))) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
@@ -102,9 +107,9 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
   const log = join(at, 'trace.txt')
   try {
     let r: SpawnSyncReturns<string>
-    const setpriv = setprivPath()
-    if (setpriv === undefined) return { lost: '找不到 setpriv（util-linux 里那个），strace 拴不到运行器上，没起' }
-    try { r = spawnSync(setpriv, [...SETPRIV_ARGS, strace, ...STRACE_ARGS, '-o', log, '--', file, ...argv], opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
+    const cmd = tracedCommand(strace, log, file, argv)
+    if (cmd === undefined) return { lost: '找不到 setpriv（util-linux 里那个），strace 拴不到运行器上，没起' }
+    try { r = spawnSync(cmd.file, cmd.args, opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
     try {
       const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
       writeFileSync(evidence, text ?? '', { flag: 'wx' }) // 只新建：证据目录入口写得着，它先放下的同名文件或软链不跟（ADR-280）
@@ -129,8 +134,8 @@ export function sandboxWorks(): boolean {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-can-'))), empty = join(at, 'empty'), w = join(at, 'w')
   try {
     writeFileSync(empty, ''); mkdirSync(w)
-    const argv = [...STRACE_ARGS, '-o', join(at, 'trace.txt'), '--', bwrap, ...sandboxArgs(layoutNow(), { empty, rw: [w], chdir: w }), '--', NODE, '-e', '0']
-    return spawnSync(strace, argv, { stdio: 'ignore', timeout: 30_000 }).status === 0
+    const cmd = tracedCommand(strace, join(at, 'trace.txt'), bwrap, [...sandboxArgs(layoutNow(), { empty, rw: [w], chdir: w }), '--', NODE, '-e', '0'])
+    return cmd !== undefined && spawnSync(cmd.file, cmd.args, { stdio: 'ignore', timeout: 30_000 }).status === 0
   } finally { rmSync(at, { recursive: true, force: true }) }
 }
 
@@ -331,7 +336,8 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
     outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
   return result
-  } finally { rmSync(work, { recursive: true, force: true }) }
+  } finally { // 删不掉（入口留下宿主进不去的子目录）不改判：结果已写，另记一份留下的工作目录（ADR-280）
+    try { rmSync(work, { recursive: true, force: true }) } catch (e) { try { writeFileSync(join(dir, 'work-left.txt'), `${work}\n${String(e)}\n`, { flag: 'wx' }) } catch { /* 证据目录也写不进就只留下它 */ } } }
 }
 
 /** 读入口写的文件：不跟软链（O_NOFOLLOW）、不等管道（O_NONBLOCK），不存在、是软链或不是普通文件都交回 undefined —— 不替入口去读宿主别处的文件 */

@@ -32841,12 +32841,15 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
     for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
     // 与观察器同一个做法：strace 套在断网沙箱外面，沙箱就是入口用的那一套布局（只多一个可写的这一跑目录）；记录目录不在里面
-    const { entrySandbox } = await import('./check/observer-run.js')
+    const { entrySandbox, tracedCommand } = await import('./check/observer-run.js')
     writeFileSync(join(logs, 'empty'), '')
     const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
     const run = (name: string, file: string, args: string[]) => {
       const log = join(logs, `${name}.trace`)
-      const r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', bwrap, ...sandbox, '--', node, '--import', tsx, '--import', fake, file, ...args], { encoding: 'utf8', timeout: 120_000, cwd: dir,
+      // 与运行器同一条起法（setpriv 把 strace 拴在这个测试进程上，测试被打死时沙箱跟着收），找不到 setpriv 这一组就红在这里
+      const cmd = tracedCommand(strace, log, bwrap, [...sandbox, '--', node, '--import', tsx, '--import', fake, file, ...args])
+      if (cmd === undefined) throw new Error('找不到 setpriv，起不了跟运行器同一条的 strace')
+      const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8', timeout: 120_000, cwd: dir,
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
       return { r, t: readTrace(existsSync(log) ? rf(log, 'utf8') : '', node, file) }
     }
