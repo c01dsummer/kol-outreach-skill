@@ -29289,10 +29289,14 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
     const cwd = join(dir, 'cwd'), url = 'https://observer-control.invalid/observer-control'
     mkdirSync(cwd)
-    // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）
-    const lossy = join(dir, 'lossy-strace')
+    // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）；
+    // 证据目录叫 run-planted 的那一跑照常写记录，再替入口在证据目录里先放一个指向宿主别处的 connections.txt 软链
+    const lossy = join(dir, 'lossy-strace'), victim = join(dir, 'victim')
+    writeFileSync(victim, 'keep')
     writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
-      `if (cmd[1]?.endsWith('/probe.mjs')) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)`)); chmodSync(lossy, 0o755)
+      `const planted = rest.find(p => p.endsWith('/run-planted'))\n` +
+      `if (cmd[1]?.endsWith('/probe.mjs') || planted) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
+      `if (planted) fs.symlinkSync(${JSON.stringify(victim)}, planted + '/connections.txt')`)); chmodSync(lossy, 0o755)
     const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
     if (!lossyCert.certified) { eq('记录出错那一组的前提：同一个假 bwrap 下认证成立', lossyCert.problems, []); return }
     // 记录那一步自己出错（ADR-280）：放记录的临时目录建不出来 —— 入口不起、判隔离故障；交回判过的结果，不抛出去
@@ -29324,6 +29328,14 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
         typeof lostRun === 'object' && lostRun.attributable, typeof lostRun === 'object' && lostRun.status, typeof lostRun === 'object' && parse(lostRun.stdout)],
       [[], 'observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 0, { status: 200, body: 'ok' }])
+    // 入口在证据目录里先放了 connections.txt（这里是指向宿主别处的软链）：运行器抄记录时不跟着写过去，判观察器故障
+    let planted: ReturnType<typeof runObserved> | string | undefined
+    try { planted = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-planted'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { planted = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：入口在证据目录里先放了 connections.txt 时，抄记录不跟着它写到别处，判观察器故障、请求不归这一跑',
+      [typeof planted === 'object' && planted.outcome.kind === 'facility' ? `${planted.outcome.cause} ${planted.outcome.reason.split('：')[0]}` : planted,
+        typeof planted === 'object' && planted.attributable, rf(victim, 'utf8')],
+      ['observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 'keep'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

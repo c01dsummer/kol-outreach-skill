@@ -97,7 +97,7 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
     try { r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
     try {
       const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
-      writeFileSync(evidence, text ?? '')
+      writeFileSync(evidence, text ?? '', { flag: 'wx' }) // 只新建：证据目录入口写得着，它先放下的同名文件或软链不跟（ADR-280）
       return { r, text }
     } catch (e) { return { r, lost: `跑完了，读回、抄存 strace 的记录时出错：${String(e)}` } }
   } finally { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ } }

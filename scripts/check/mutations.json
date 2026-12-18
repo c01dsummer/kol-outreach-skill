@@ -45639,6 +45639,18 @@
       ]
     },
     {
+      "id": "M-H280-ai",
+      "req": "harness",
+      "why": "抄记录时照常覆盖写 —— 入口先在证据目录放下的软链被跟着写到宿主别处，留档的那份也不是判时用的那份",
+      "file": "scripts/check/observer-run.ts",
+      "find": "writeFileSync(evidence, text ?? '', { flag: 'wx' })",
+      "replace": "writeFileSync(evidence, text ?? '')",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：入口在证据目录里先放了 connections.txt 时，抄记录不跟着它写到别处，判观察器故障、请求不归这一跑"
+      ]
+    },
+    {
       "id": "M-H280-ag",
       "req": "harness",
       "why": "记录读不回来时不另判 —— 只剩一句笼统的原因，请求照样算这一跑的",
