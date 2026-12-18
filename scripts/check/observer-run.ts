@@ -150,41 +150,53 @@ export function exposedBy(sandbox: readonly string[], path: string): string | un
   const chain: string[] = []
   for (let p = realpathSync(head); ; p = dirname(p)) { chain.push(p); if (dirname(p) === p) break }
   const ids = new Set(chain.map(p => { const st = statSync(p); return `${st.dev}:${st.ino}` }))
-  const real: string[] = []
+  const real: Array<{ path: string; mnt: string }> = []
   for (const s of sources) {
     let st: ReturnType<typeof statSync>
     try { st = statSync(s) } catch { continue } // 来源不存在：bwrap 自己起不来，这一处什么也露不出
     if (ids.has(`${st.dev}:${st.ino}`)) return s
-    real.push(realpathSync(s))
+    const at = realpathSync(s)
+    real.push({ path: at, mnt: mountIdOf(at) })
   }
-  // 上一级比不出来的另一种：宿主上把来源里面的某个子目录另挂到了别处（`mount --bind`），位置落在那一处底下（CodeRabbit 第 12 轮）。按内核的挂载表认
-  return mountsCover(readFileSync('/proc/self/mountinfo', 'utf8'), real, join(chain[0], relative(head, path)))
+  // 上一级比不出来的另一种：宿主上把来源里面的某个子目录另挂到了别处（`mount --bind`），位置落在那一处底下（CodeRabbit 第 12、13 轮）。按内核的挂载表认
+  return mountsCover(readFileSync('/proc/self/mountinfo', 'utf8'), real, { path: join(chain[0], relative(head, path)), mnt: mountIdOf(chain[0]) })
+}
+/**
+ * 一个已存在的路径此刻落在哪一次挂载上：打开它，读内核给这个打开的文件记的挂载编号（`/proc/self/fdinfo/<fd>` 的 `mnt_id`，proc(5)）。
+ * 是内核按真实的挂载树解析出来的那一次，被后挂的盖住的旧挂载不会被认成它（CodeRabbit 第 13 轮：按挂载点字面最长前缀去推会认错）
+ */
+export function mountIdOf(path: string): string {
+  const fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW)
+  try {
+    const got = /^mnt_id:\s*(\d+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8'))
+    if (got === null) throw new Error(`判沙箱看不看得见：内核没给 ${path} 的挂载编号`)
+    return got[1]
+  } finally { closeSync(fd) }
 }
 /** 挂载表里路径的转义（空格、制表、换行、反斜杠写成反斜杠加三位八进制）还原 */
 const unescapeMount = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))
 /**
- * 按内核的挂载表（`/proc/<pid>/mountinfo` 的原文，proc(5)）判一个位置是否落在某处来源露进去的内容里：都是真路径（已解过软链）。
- * 每个路径先换成「哪块文件系统（主次设备号）上的哪条路径」：找挂载点是它前缀的最长一条（同一挂载点挂了几次取后挂的），
- * 文件系统上的路径 = 那一条的根 + 挂载点以下那一截。来源露进去的是它自己那一块，加上挂在它底下的每一处挂载各自的根（bwrap 的绑定连下面的挂载一起带进去）。
- * 位置在其中任何一块的同一文件系统、同一路径底下就算露了，交回是哪处来源；宿主上同一个目录挂在两处、来源里的子目录另挂到别处都认得。读不懂的行当场抛
+ * 按内核的挂载表（`/proc/<pid>/mountinfo` 的原文，proc(5)）判一个位置是否落在某处来源露进去的内容里。路径都是真路径（已解过软链），
+ * 各带内核说的挂载编号（`mountIdOf`），不按挂载点的字面前缀去推。每个路径先换成「哪块文件系统（主次设备号）上的哪条路径」：
+ * 那一次挂载的根 + 挂载点以下那一截。来源露进去的是它自己那一块，加上挂载点在它底下的每一处挂载各自的根（bwrap 的绑定连下面的挂载一起带进去；
+ * 被盖住的也算上，只会多拒、不会漏）。位置在其中任何一块的同一文件系统、同一路径底下就算露了，交回是哪处来源。读不懂的行、表里没有的编号当场抛
  */
-export function mountsCover(mountinfo: string, sources: readonly string[], target: string): string | undefined {
-  const mounts = mountinfo.split('\n').filter(Boolean).map(line => {
+export function mountsCover(mountinfo: string, sources: ReadonlyArray<{ path: string; mnt: string }>, target: { path: string; mnt: string }): string | undefined {
+  const mounts = new Map(mountinfo.split('\n').filter(Boolean).map(line => {
     const f = line.split(' ')
-    if (f.length < 7 || !/^\d+:\d+$/.test(f[2]) || !f[3].startsWith('/') || !f[4].startsWith('/')) throw new Error(`判沙箱看不看得见：读不懂挂载表的一行 ${JSON.stringify(line)}`)
-    return { dev: f[2], root: unescapeMount(f[3]), at: unescapeMount(f[4]) }
-  })
+    if (f.length < 7 || !/^\d+$/.test(f[0]) || !/^\d+:\d+$/.test(f[2]) || !f[3].startsWith('/') || !f[4].startsWith('/')) throw new Error(`判沙箱看不看得见：读不懂挂载表的一行 ${JSON.stringify(line)}`)
+    return [f[0], { dev: f[2], root: unescapeMount(f[3]), at: unescapeMount(f[4]) }] as const
+  }))
   const under = (p: string, root: string) => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
-  const onFs = (p: string) => {
-    let best: (typeof mounts)[number] | undefined
-    for (const m of mounts) if (under(p, m.at) && (best === undefined || m.at.length >= best.at.length)) best = m
-    if (best === undefined) throw new Error(`判沙箱看不看得见：挂载表里找不到 ${p} 挂在哪`)
-    return { dev: best.dev, path: join(best.root, relative(best.at, p)) }
+  const onFs = (p: { path: string; mnt: string }) => {
+    const m = mounts.get(p.mnt)
+    if (m === undefined || !under(p.path, m.at)) throw new Error(`判沙箱看不看得见：挂载表里没有 ${p.path} 所在的挂载 ${p.mnt}`)
+    return { dev: m.dev, path: join(m.root, relative(m.at, p.path)) }
   }
   const t = onFs(target)
   for (const s of sources) {
-    const shown = [onFs(s), ...mounts.filter(m => m.at !== s && under(m.at, s)).map(m => ({ dev: m.dev, path: m.root }))]
-    if (shown.some(x => x.dev === t.dev && under(t.path, x.path))) return s
+    const shown = [onFs(s), ...[...mounts.values()].filter(m => m.at !== s.path && under(m.at, s.path)).map(m => ({ dev: m.dev, path: m.root }))]
+    if (shown.some(x => x.dev === t.dev && under(t.path, x.path))) return s.path
   }
   return undefined
 }

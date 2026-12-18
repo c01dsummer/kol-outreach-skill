@@ -45811,11 +45811,11 @@
       "req": "harness",
       "why": "判挂载表时只看位置所在那块文件系统上的字面路径、不换算挂载的根 —— 来源里的子目录另挂到别处认不出",
       "file": "scripts/check/observer-run.ts",
-      "find": "return { dev: best.dev, path: join(best.root, relative(best.at, p)) }",
-      "replace": "return { dev: best.dev, path: p }",
+      "find": "return { dev: m.dev, path: join(m.root, relative(m.at, p.path)) }",
+      "replace": "return { dev: m.dev, path: p.path }",
       "by": "test",
       "kills": [
-        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+        "观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛"
       ]
     },
     {
@@ -45823,11 +45823,11 @@
       "req": "harness",
       "why": "判挂载表时不算挂在来源底下的别的挂载 —— 那块文件系统又挂到别处认不出",
       "file": "scripts/check/observer-run.ts",
-      "find": "const shown = [onFs(s), ...mounts.filter(m => m.at !== s && under(m.at, s)).map(m => ({ dev: m.dev, path: m.root }))]",
+      "find": "const shown = [onFs(s), ...[...mounts.values()].filter(m => m.at !== s.path && under(m.at, s.path)).map(m => ({ dev: m.dev, path: m.root }))]",
       "replace": "const shown = [onFs(s)]",
       "by": "test",
       "kills": [
-        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+        "观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛"
       ]
     },
     {
@@ -45835,11 +45835,11 @@
       "req": "harness",
       "why": "判挂载表时不比设备号 —— 别的文件系统上同名路径也算露了",
       "file": "scripts/check/observer-run.ts",
-      "find": "if (shown.some(x => x.dev === t.dev && under(t.path, x.path))) return s",
-      "replace": "if (shown.some(x => under(t.path, x.path))) return s",
+      "find": "if (shown.some(x => x.dev === t.dev && under(t.path, x.path))) return s.path",
+      "replace": "if (shown.some(x => under(t.path, x.path))) return s.path",
       "by": "test",
       "kills": [
-        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+        "观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛"
       ]
     },
     {
@@ -45847,11 +45847,23 @@
       "req": "harness",
       "why": "挂载表里的转义不还原 —— 名字带空格的挂载点认不出",
       "file": "scripts/check/observer-run.ts",
-      "find": "return { dev: f[2], root: unescapeMount(f[3]), at: unescapeMount(f[4]) }",
-      "replace": "return { dev: f[2], root: unescapeMount(f[3]), at: f[4] }",
+      "find": "return [f[0], { dev: f[2], root: unescapeMount(f[3]), at: unescapeMount(f[4]) }] as const",
+      "replace": "return [f[0], { dev: f[2], root: unescapeMount(f[3]), at: f[4] }] as const",
       "by": "test",
       "kills": [
-        "观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛"
+        "观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛"
+      ]
+    },
+    {
+      "id": "M-H280-az",
+      "req": "harness",
+      "why": "不用内核给的挂载编号、按挂载点字面最长前缀推路径落在哪次挂载上 —— 被后挂的盖住的旧挂载会被认成它（CodeRabbit 第 13 轮）",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const m = mounts.get(p.mnt)",
+      "replace": "const m = [...mounts.values()].filter(x => under(p.path, x.at)).sort((a, b) => a.at.length - b.at.length).at(-1)",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛"
       ]
     },
     {

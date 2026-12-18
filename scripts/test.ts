@@ -29082,7 +29082,7 @@ await group('h-observer-preload', () => {
 
 await group('h-observer-run', async () => {
   harness('零请求观察器的运行器：没经认证就不起入口，调用方给的东西不对判夹具失格，都在建证据目录之前')
-  const { certifyIsolation, exposedBy, mountsCover, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, exposedBy, mountIdOf, mountsCover, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
   const dir = mkdtempSync(join(tmpdir(), 'kol-obr-'))
   try {
     const repo = realpathSync('.')
@@ -29123,15 +29123,23 @@ await group('h-observer-run', async () => {
         exposedBy(['--unshare-net', '--tmpfs', '/tmp', '--symlink', 'usr/bin', '/bin', '--bind', shown, shown], sib),
         thrown(() => exposedBy(['--dev-bind', shown, shown], sib)), thrown(() => exposedBy(['--ro-bind', '', '/x'], sib)), thrown(() => exposedBy(['--bind', shown], sib))],
       [join(ex, 'src-link'), shown, undefined, file, shown, undefined, '抛', '抛', '抛'])
-    // 宿主上另挂出来的同一处（CodeRabbit 第 12 轮）：直接喂一份挂载表原文。工作目录 /data/job 里的 cache 另挂到 /scratch/cache；
-    // 另一块文件系统 0:5 挂在 /data/job/sub，又把它的 /x 挂到名字带空格（挂载表里写成 \040）的 /other dir
+    // 宿主上另挂出来的同一处（CodeRabbit 第 12、13 轮）：直接喂一份挂载表原文，每个路径带内核说的挂载编号。工作目录 /data/job 里的 cache 另挂到 /scratch/cache（2）；
+    // 另一块文件系统 0:5 挂在 /data/job/sub（3），又把它的 /x 挂到名字带空格（挂载表里写成 \040）的 /other dir（4）；
+    // /hid/b 先挂了一块 tmpfs（5），后来 /hid 被 /data/job/c2 盖住（6）：/hid/b 底下其实是工作目录里的 c2/b，按字面最长前缀会认成被盖住的那块
     const table = ['1 0 8:1 / / rw - ext4 /dev/sda rw', '2 1 8:1 /data/job/cache /scratch/cache rw - ext4 /dev/sda rw',
-      '3 1 0:5 / /data/job/sub rw - tmpfs t rw', '4 1 0:5 /x /other\\040dir rw - tmpfs t rw'].join('\n')
-    eq('观察器运行器判沙箱看不看得见：按挂载表认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义），同名前缀的兄弟与别处不算，读不懂的行当场抛',
-      [mountsCover(table, ['/data/job'], '/scratch/cache/kol-obs-trace-1'), mountsCover(table, ['/data/job'], '/other dir/y'),
-        mountsCover(table, ['/data/job'], '/scratch/other'), mountsCover(table, ['/data/job'], '/data/jobber/x'), mountsCover(table, ['/data/job/cache'], '/scratch/cachex'),
-        thrown(() => mountsCover('garbage', ['/data/job'], '/x'))],
-      ['/data/job', '/data/job', undefined, undefined, undefined, '抛'])
+      '3 1 0:5 / /data/job/sub rw - tmpfs t rw', '4 1 0:5 /x /other\\040dir rw - tmpfs t rw',
+      '5 1 0:9 / /hid/b rw - tmpfs u rw', '6 1 8:1 /data/job/c2 /hid rw - ext4 /dev/sda rw'].join('\n')
+    const job = [{ path: '/data/job', mnt: '1' }], at = (path: string, mnt: string) => ({ path, mnt })
+    const cover = (...args: Parameters<typeof mountsCover>) => { try { return mountsCover(...args) } catch (e) { return String(e).includes('判沙箱看不看得见') ? '抛' : String(e) } }
+    eq('观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛',
+      [cover(table, job, at('/scratch/cache/kol-obs-trace-1', '2')), cover(table, job, at('/other dir/y', '4')),
+        cover(table, job, at('/hid/b/kol-obs-trace-2', '6')),
+        cover(table, job, at('/scratch/other', '1')), cover(table, job, at('/data/jobber/x', '1')), cover(table, [at('/data/job/cache', '1')], at('/scratch/cachex', '1')),
+        cover('garbage', job, at('/x', '1')), cover(table, job, at('/x', '99'))],
+      ['/data/job', '/data/job', '/data/job', undefined, undefined, undefined, '抛', '抛'])
+    // 挂载编号由内核给：/proc 是一次挂载，打开它读到的编号就是挂载表里挂在 /proc 的那一行（不经路径前缀推）
+    const procLine = rf('/proc/self/mountinfo', 'utf8').split('\n').filter(l => l.split(' ')[4] === '/proc').at(-1)?.split(' ')[0]
+    eq('观察器运行器读挂载编号：打开路径读内核记的 mnt_id，/proc 读到的就是挂载表里挂在 /proc 的那一行', [mountIdOf('/proc'), mountIdOf('/proc') === mountIdOf('/')], [procLine, false])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
