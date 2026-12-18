@@ -78,15 +78,15 @@
 
 本条改了设施清单里的 `observer-rule.ts`、`observer-preload.ts`、`observer-run.ts`、`observer-cert.ts`，照 ADR-221 第三节在最后一个碰设施文件的提交的全新干净克隆里原样跑冻结命令。结果与新的设施文件表见下，替代 ADR-279 第七节那张。
 
-在 `bdecddaa` 的全新干净克隆里（CodeRabbit 第 3–12 轮后又动了 `observer-run.ts`：起入口前核放记录的临时目录不在沙箱可写的挂载里；抄记录进证据目录只新建不覆盖；strace 经 setpriv 拴在运行器上；证据目录与入口可写处分开（第十节）；套 strace 的那一整条只在一处拼、删不掉工作目录、抄存入口写的记录出错都不改成抛出、读回时按错误码分清、跑完以后写证据出错同一处接住、观察记录随结果交回调用方不再重读、strace 记录写读两侧设上限、证据目录、strace 临时目录沙箱看不看得见只在一处按设备号与 inode 判、再按内核挂载表认一次（第 12 轮）。`bdecddaa` 是最后一个碰设施文件的提交）原样跑两条：`npm ci --prefer-offline --no-audit` 以 0 退出；`sh scripts/check/observer-cert.sh` 以 0 退出，22/22 项成立，被测提交 `bdecddaaca48070b8788ed8b60da92e03f276182`、工作区干净。环境：Linux 6.18、Node v22.23.5（node 二进制 SHA256 `561c10bc8802df97ae95a19be97def3e3abfca249b755c34b93244622d06d4d2`）、tsx 4.23.12、bubblewrap 0.9.0（SHA256 `e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71`）、strace 6.8（SHA256 `28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001`），以 root 跑。证据写在那台容器的克隆里（`/var/tmp/recert280/repo/output/kol21-observer-cert/`，容器回收后不在），`summary.json` 的 SHA256 `8985e16d8fc8610398d7e2954aa27e8317cfefba3998e2cdf41e03961ba73acf`。
+在 `21237c62` 的全新干净克隆里（CodeRabbit 第 3–13 轮后又动了 `observer-run.ts`：起入口前核放记录的临时目录不在沙箱可写的挂载里；抄记录进证据目录只新建不覆盖；strace 经 setpriv 拴在运行器上；证据目录与入口可写处分开（第十节）；套 strace 的那一整条只在一处拼、删不掉工作目录、抄存入口写的记录出错都不改成抛出、读回时按错误码分清、跑完以后写证据出错同一处接住、观察记录随结果交回调用方不再重读、strace 记录写读两侧设上限、证据目录、strace 临时目录沙箱看不看得见只在一处按设备号与 inode 判、再按内核挂载表与内核给的挂载编号认一次（第 12、13 轮）。`21237c62` 是最后一个碰设施文件的提交）原样跑两条：`npm ci --prefer-offline --no-audit` 以 0 退出；`sh scripts/check/observer-cert.sh` 以 0 退出，22/22 项成立，被测提交 `21237c629387dc0fb613f222f73364882791bb13`、工作区干净。环境：Linux 6.18、Node v22.23.5（node 二进制 SHA256 `561c10bc8802df97ae95a19be97def3e3abfca249b755c34b93244622d06d4d2`）、tsx 4.23.12、bubblewrap 0.9.0（SHA256 `e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71`）、strace 6.8（SHA256 `28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001`），以 root 跑。证据写在那台容器的克隆里（`/var/tmp/recert280/repo/output/kol21-observer-cert/`，容器回收后不在），`summary.json` 的 SHA256 `849dfca4d9265f8ce77c109ba38f94ba68e0e36f11fa62854ff1f68962580377`。
 
-设施各文件（`bdecddaa` 的树）：
+设施各文件（`21237c62` 的树）：
 
 | 文件 | SHA256 |
 |---|---|
 | `scripts/check/observer-rule.ts` | `cecb0fbadbab98922ad45455021d53414e57098a753c53609b4d7fd00a4414d1`（本条改） |
 | `scripts/check/observer-preload.ts` | `ccc3e77fea8cfa6ba314996b9eced13b9ef92ef833b19eeb46c24a9f2be6e629`（本条改） |
-| `scripts/check/observer-run.ts` | `4735e4fa1e833e53fe9c792e420986144ea82bdc3a8b2970d9fec8a8cfa7fde8`（本条改） |
+| `scripts/check/observer-run.ts` | `579a4095c5e61b05d71ace3901cc03c1dfd004a7527a29605b71afe1f13d831a`（本条改） |
 | `scripts/check/observer-cert.ts` | `5ed892b90ad557524daaba9ed10d1bac0041d8baa17498d5d4e1e5f3ca4cb912`（本条改） |
 | `scripts/check/observer-cert.sh` | `fff95dc7a5a72d209ac6f4a204aa4b66a6319a30494154b92a262388b7ce027f` |
 | `package-lock.json` | `e8de70294be99fdbb498a5582096db6954738c529232d42d3781d49ffcfa461f` |
