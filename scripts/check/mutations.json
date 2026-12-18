@@ -26666,8 +26666,8 @@
       "req": "harness",
       "why": "断网里的探针继承调用方的环境：宿主上的变量带进隔离里",
       "file": "scripts/check/observer-run.ts",
-      "find": "join(dir, 'probe-inside.trace'), [realpathSync(dir)], { env,",
-      "replace": "join(dir, 'probe-inside.trace'), [realpathSync(dir)], { env: { ...process.env, ...env },",
+      "find": "join(dir, 'probe-inside.trace'), insideBox, { env,",
+      "replace": "join(dir, 'probe-inside.trace'), insideBox, { env: { ...process.env, ...env },",
       "by": "test",
       "kills": ["观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承"]
     },
@@ -45629,10 +45629,10 @@
     {
       "id": "M-H280-ah",
       "req": "harness",
-      "why": "放记录的临时目录落在沙箱里可写的目录下面也照起 —— 入口按路径就改得着记录",
+      "why": "放记录的临时目录在沙箱里看得见也照起 —— 入口读得到、可写时还改得着记录",
       "file": "scripts/check/observer-run.ts",
-      "find": "if (writable !== undefined) {",
-      "replace": "if (false) {",
+      "find": "  if (seen !== undefined) { try { rmSync(at",
+      "replace": "  if (false) { try { rmSync(at",
       "by": "test",
       "kills": [
         "观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处"
@@ -45773,13 +45773,25 @@
     {
       "id": "M-H280-as",
       "req": "harness",
-      "why": "证据目录落在沙箱照搬进去的只读挂载里也照起 —— 入口看得见证据，读得到同一处以前各跑留下的记录",
+      "why": "证据目录在沙箱里看得见也照起 —— 入口读得到证据，读得到同一处以前各跑留下的记录",
       "file": "scripts/check/observer-run.ts",
-      "find": "  if (seen.length) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 落在沙箱照搬进去的地方",
-      "replace": "  if (false) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 落在沙箱照搬进去的地方",
+      "find": "  if (seen !== undefined) return refuse(o, 'fixture', `证据目录",
+      "replace": "  if (false) return refuse(o, 'fixture', `证据目录",
       "by": "test",
       "kills": [
-        "观察器运行器：证据目录落在沙箱照搬进去的只读挂载里（入口看得见）判夹具失格、不建证据目录"
+        "观察器运行器：证据目录在沙箱里看得见（落在照搬进去的只读挂载里，或落在仓库里软链指着、经软链挂进去的真目录里）判夹具失格、不建证据目录"
+      ]
+    },
+    {
+      "id": "M-H280-at",
+      "req": "harness",
+      "why": "判沙箱看不看得见时不解开绑定来源的软链 —— 经软链挂进去的真目录判成看不见",
+      "file": "scripts/check/observer-run.ts",
+      "find": "    try { src = realpathSync(sandbox[i + 1]) } catch { continue }",
+      "replace": "    try { src = sandbox[i + 1] || '\\u0000' } catch { continue }",
+      "by": "test",
+      "kills": [
+        "观察器运行器：证据目录在沙箱里看得见（落在照搬进去的只读挂载里，或落在仓库里软链指着、经软链挂进去的真目录里）判夹具失格、不建证据目录"
       ]
     },
     {

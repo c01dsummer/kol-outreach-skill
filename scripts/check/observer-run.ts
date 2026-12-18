@@ -83,7 +83,7 @@ const toolOf = (given: string) => {
   return { path, sha256: sha(readFileSync(path)), version: (v.stdout ?? '').trim() }
 }
 /**
- * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里（起之前核过：落在这一跑可写的挂载 `rw` 里就不起），读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
+ * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里（起之前照这一跑的沙箱参数核过：沙箱看得见它就不起，`exposedBy`），读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
  * 记录这一步自己出错时不抛，`lost` 写明为什么：临时目录建不出来、起 strace 那一下抛出时命令没起（没有 `r`）；命令跑完以后读回、抄存出错时 `r` 照常交回
  * —— 入口已经跑过、改过文件，调用方要把这一跑判成设施故障，不能连结果一起丢掉
  */
@@ -124,12 +124,34 @@ export function readTraceFile(path: string, max = TRACE_MAX_BYTES): string | und
     return buf.subarray(0, n).toString('utf8')
   } finally { closeSync(fd) }
 }
-const traced = (strace: string, file: string, argv: readonly string[], evidence: string, rw: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
+/** 宿主上一个位置的真路径：还不存在的那几段照接在最近一个存在的上一级的真路径后面 */
+const realish = (p: string): string => {
+  const tail: string[] = []
+  let head = p
+  while (!existsSync(head) && dirname(head) !== head) { tail.unshift(basename(head)); head = dirname(head) }
+  return join(realpathSync(head), ...tail)
+}
+/**
+ * 沙箱看不看得见宿主上的一个位置（CodeRabbit 第 10、11 轮）：照这一跑真交给 bwrap 的那一份沙箱参数（`sandboxArgs` 交出来的，不含命令）里的每一处绑定
+ * （`--bind`、`--ro-bind` 的来源，两边都按真路径算，经软链挂进去的也认得），位置落在其中一处里面（含就是它）就看得见，交回是哪一处；都不在交回 undefined。
+ * 沙箱里别处（`/tmp`、`/dev`、`/proc`、盖成空的）都是新造的，不是宿主上的路径。证据目录、放 strace 记录的临时目录、测试自己放记录的目录都过这一处
+ */
+export function exposedBy(sandbox: readonly string[], path: string): string | undefined {
+  const target = realish(path)
+  for (let i = 0; i + 2 < sandbox.length; i++) {
+    if (sandbox[i] !== '--bind' && sandbox[i] !== '--ro-bind') continue
+    let src: string
+    try { src = realpathSync(sandbox[i + 1]) } catch { continue } // 来源不存在：bwrap 自己起不来，这一处什么也露不出
+    if (target === src || target.startsWith(src.endsWith('/') ? src : `${src}/`)) return sandbox[i + 1]
+  }
+  return undefined
+}
+const traced = (strace: string, file: string, argv: readonly string[], evidence: string, sandbox: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
   let at: string
   try { at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-trace-'))) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
-  const writable = rw.find(p => at === p || at.startsWith(p.endsWith('/') ? p : `${p}/`))
-  if (writable !== undefined) { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ }
-    return { lost: `放 strace 记录的临时目录落在沙箱里可写的 ${writable} 下面，入口按路径就改得着记录，没起` } }
+  const seen = exposedBy(sandbox, at)
+  if (seen !== undefined) { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ }
+    return { lost: `放 strace 记录的临时目录在沙箱里看得见（经 ${seen} 挂进去），入口读得到、可写时还改得着记录，没起` } }
   const log = join(at, 'trace.txt')
   try {
     let r: SpawnSyncReturns<string>
@@ -200,10 +222,11 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string; strac
   const at = started ? readFileSync(port, 'utf8') : ''
   // 断网外：不进沙箱，盖住的路径不看（宿主上那几处一个字节也不碰）；断网里：与入口同一套布局，只多一个可写的证据目录
   const outside = started ? spawnSync(NODE, [probe, at, tokens.outside, '[]'], { env, encoding: 'utf8', timeout: 10_000 }) : undefined
-  const insideArgv = [...sandboxArgs(layout, { empty, rw: [dir], chdir: dir }), '--', NODE, probe, at, tokens.inside, JSON.stringify([...masks.dirs, ...masks.files])]
+  const insideBox = sandboxArgs(layout, { empty, rw: [dir], chdir: dir })
+  const insideArgv = [...insideBox, '--', NODE, probe, at, tokens.inside, JSON.stringify([...masks.dirs, ...masks.files])]
   // 记录那一步自己出错（建临时目录、读、抄）时，受控目标照样当场停掉，认证照实交回不成立，不抛出去
   let insideRun: ReturnType<typeof traced> | undefined
-  try { insideRun = started ? traced(straceTool.path, tool.path, insideArgv, join(dir, 'probe-inside.trace'), [realpathSync(dir)], { env, encoding: 'utf8', timeout: 10_000 }) : undefined }
+  try { insideRun = started ? traced(straceTool.path, tool.path, insideArgv, join(dir, 'probe-inside.trace'), insideBox, { env, encoding: 'utf8', timeout: 10_000 }) : undefined }
   catch (e) { target.kill('SIGTERM'); return no([`断网里那一跑套 strace 时出错：${String(e)}`]) }
   if (insideRun?.lost !== undefined) { target.kill('SIGTERM'); return no([`断网里那一跑：${insideRun.lost}`]) }
   const inside = insideRun?.r
@@ -324,10 +347,10 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   if (within(dir, cwdReal) || within(cwdReal, dir)) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 与当前目录 ${o.cwd} 套在一起：入口写得着当前目录，证据要放在它够不着的地方`)
   const unsafe = rwProblems(o.isolation.layout ?? layoutNow(), [cwdReal])
   if (unsafe.length) return refuse(o, 'fixture', unsafe.join('；'))
-  // 证据目录也不许落在沙箱照搬进去的地方（仓库的 scripts、node 目录、系统目录这些只读挂载里）：入口看得见它，也读得到同一处以前各跑留下的记录（CodeRabbit 第 10 轮）。
-  // 判法与可写目录同一张布局表；证据目录是新建的，盖不住任何已有的东西，这里只看「落在里面」那一种
-  const seen = rwProblems(o.isolation.layout ?? layoutNow(), [dir]).filter(p => p.includes('落在'))
-  if (seen.length) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 落在沙箱照搬进去的地方，入口看得见它：${seen.join('；')}`)
+  // 证据目录也不许在沙箱里看得见（落在仓库的 scripts、node 目录、系统目录这些照搬进去的地方，含经软链挂进去的）：入口读得到它，也读得到同一处以前各跑留下的记录。
+  // 照这一跑要交给 bwrap 的那一份绑定判（`exposedBy`，CodeRabbit 第 10、11 轮）；工作目录跑之前才建，与证据目录套不套在一起下面另判
+  const seen = exposedBy(sandboxArgs(o.isolation.layout ?? layoutNow(), { empty: '', rw: [cwdReal], chdir: cwdReal }), dir)
+  if (seen !== undefined) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 在沙箱里看得见（经 ${seen} 挂进去），入口读得到证据`)
   if (!issued.has(o.isolation)) return refuse(o, 'facility', '没有经 certifyIsolation 认证的断网：不起入口，不降级成只靠换 fetch 或共享网络')
   // 入口能写的第二处：运行器这一跑新建的工作目录，与证据目录分开
   let work: string
@@ -346,9 +369,9 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const execArgv = knob === 'no-preload' ? EXEC_ARGV.slice(0, 2) : EXEC_ARGV
   const env: Record<string, string> = { ...observerEnv({ nodeBin: dirname(NODE), home: '/tmp', tmp: '/tmp', tsconfig: join(REPO, 'tsconfig.json'), apiKey,
     records }), KOL_TEST_OBSERVER: JSON.stringify({ run, events, script: scriptFile, target }) }
-  const argv = [...sandboxArgs(o.isolation.layout, { empty, rw, chdir: cwdReal }), '--', NODE, ...execArgv, target, ...o.args]
+  const box = sandboxArgs(o.isolation.layout, { empty, rw, chdir: cwdReal }), argv = [...box, '--', NODE, ...execArgv, target, ...o.args]
   // 套着 strace 起 bwrap（ADR-280）：strace 在沙箱外，记录写在沙箱看不见的地方，入口改不着；strace 的退出码与信号照搬被跟的那一个
-  const { r, text: trace, lost } = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'), rw,
+  const { r, text: trace, lost } = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'), box,
     { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
   if (r === undefined) return refuse(o, 'facility', `入口没起：${lost}`)
   const seen = trace === undefined ? undefined : readTrace(trace, NODE, target)

@@ -29087,7 +29087,8 @@ await group('h-observer-run', async () => {
   try {
     const repo = realpathSync('.')
     // 伪造的认证：字段齐全，只是不是 certifyIsolation 交出来的那个对象；bwrap 指一个不存在的文件，万一被当真去起也起不来
-    const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), strace: join(dir, 'no-such-strace'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo, repo: [], ghDirs: [] } }
+    const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), strace: join(dir, 'no-such-strace'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo,
+      repo: [{ path: 'scripts', kind: 'dir' as const }], ghDirs: [] } }
     mkdirSync(join(dir, 'cwd'))
     const go = (over: object) => runObserved({ isolation: forged, entry: 'render', args: [], cwd: join(dir, 'cwd'), script: { schema: SCRIPT_SCHEMA, rules: [] }, evidenceDir: join(dir, 'ev'), ...over })
     const r = go({})
@@ -29101,10 +29102,16 @@ await group('h-observer-run', async () => {
     eq('观察器运行器：证据目录落在当前目录里（含经软链指进去的）判夹具失格、不建证据目录',
       [go({ evidenceDir: join(dir, 'cwd', 'ev') }), go({ evidenceDir: join(dir, 'alias', 'ev2') })].map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('套在一起')]).concat([[existsSync(join(dir, 'cwd', 'ev')), existsSync(join(dir, 'cwd', 'ev2'))]]),
       [['fixture', true], ['fixture', true], [false, false]])
-    // 证据目录落在仓库的 scripts 里（沙箱照搬进去、只读、入口看得见）：判夹具失格、不建（CodeRabbit 第 10 轮）
+    // 证据目录在沙箱里看得见（CodeRabbit 第 10、11 轮）：落在仓库照搬进去的 scripts 里；或落在一处真目录里，而仓库里一个软链（node_modules 那样）指着它、
+    // 沙箱照着软链把它挂了进去 —— 都判夹具失格、不建。照这一跑交给 bwrap 的绑定按真路径判
     const visible = join(repo, 'scripts', `kol-obr-ev-${process.pid}`)
-    eq('观察器运行器：证据目录落在沙箱照搬进去的只读挂载里（入口看得见）判夹具失格、不建证据目录',
-      [go({ evidenceDir: visible })].map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('入口看得见它')]).concat([[existsSync(visible)]]), [['fixture', true], [false]])
+    const fakeRepo = join(dir, 'fake-repo'), realMods = join(dir, 'real-mods')
+    mkdirSync(join(fakeRepo, 'scripts'), { recursive: true }); mkdirSync(realMods); symlinkSync(realMods, join(fakeRepo, 'node_modules'))
+    const linkedLayout = { ...forged, layout: { ...forged.layout, repoRoot: fakeRepo, repo: [{ path: 'node_modules', kind: 'symlink' as const }] } }
+    eq('观察器运行器：证据目录在沙箱里看得见（落在照搬进去的只读挂载里，或落在仓库里软链指着、经软链挂进去的真目录里）判夹具失格、不建证据目录',
+      [go({ evidenceDir: visible }), go({ isolation: linkedLayout, evidenceDir: join(realMods, 'ev') })]
+        .map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('在沙箱里看得见')]).concat([[existsSync(visible), existsSync(join(realMods, 'ev'))]]),
+      [['fixture', true], ['fixture', true], [false, false]])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
@@ -29350,7 +29357,7 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
     eq('观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处',
       [typeof inRw === 'string' ? inRw : inRw.outcome.kind === 'facility' ? `${inRw.outcome.cause} ${inRw.outcome.reason.replace(cwd, '<当前目录>')}` : inRw.outcome.kind, calls().length - startsInside],
-      ['isolation 入口没起：放 strace 记录的临时目录落在沙箱里可写的 <当前目录> 下面，入口按路径就改得着记录，没起', 0])
+      ['isolation 入口没起：放 strace 记录的临时目录在沙箱里看得见（经 <当前目录> 挂进去），入口读得到、可写时还改得着记录，没起', 0])
     let lostRun: ReturnType<typeof runObserved> | string | undefined
     try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { lostRun = `抛出：${String(e)}` }
@@ -32885,7 +32892,7 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
     for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
     // 与观察器同一个做法：strace 套在断网沙箱外面，沙箱就是入口用的那一套布局（只多一个可写的这一跑目录）；记录目录不在里面
-    const { entrySandbox, readTraceFile, tracedCommand } = await import('./check/observer-run.js')
+    const { entrySandbox, exposedBy, readTraceFile, tracedCommand } = await import('./check/observer-run.js')
     writeFileSync(join(logs, 'empty'), '')
     const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
     const run = (name: string, file: string, args: string[]) => {
@@ -32895,6 +32902,9 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       if (cmd === undefined) throw new Error('找不到 setpriv 或 prlimit，起不了跟运行器同一条的 strace')
       const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8', timeout: 120_000, cwd: dir,
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
+      // 放记录的目录沙箱看不看得见，照这一组交给 bwrap 的绑定判（与运行器同一处，CodeRabbit 第 11 轮）：看得见就不起，这一组红在这里
+      const seen = exposedBy(sandbox, logs)
+      if (seen !== undefined) throw new Error(`放记录的目录 ${logs} 在沙箱里看得见（经 ${seen} 挂进去），不起`)
       // 读记录与运行器同一个有上限的读法（CodeRabbit 第 10 轮）：超了不读，这一组红在这里，写明多大
       const got = readTraceFile(log)
       if (typeof got === 'object') throw new Error(`${name} 那一跑 strace 的记录 ${got.over} 字节，超过上限，不读`)
