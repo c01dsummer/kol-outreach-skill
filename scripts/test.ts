@@ -29306,6 +29306,17 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     eq('观察器运行器起入口：放 strace 记录的临时目录建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方',
       [typeof noTmp === 'string' ? noTmp : noTmp.outcome.kind === 'facility' ? `${noTmp.outcome.cause} ${noTmp.outcome.reason.split('：')[0]}` : noTmp.outcome.kind, calls().length - startsBefore],
       ['isolation 入口没起', 0])
+    // 放记录的临时目录落在这一跑可写的目录里（这里把临时目录指到当前目录，当前目录在沙箱里可写）：入口按路径就改得着记录 —— 不起、判隔离故障
+    const startsInside = calls().length
+    process.env.TMPDIR = cwd
+    let inRw: ReturnType<typeof runObserved> | string
+    try { inRw = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-tmp-in-cwd'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) }
+    catch (e) { inRw = `抛出：${String(e)}` }
+    finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
+    eq('观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处',
+      [typeof inRw === 'string' ? inRw : inRw.outcome.kind === 'facility' ? `${inRw.outcome.cause} ${inRw.outcome.reason.replace(cwd, '<当前目录>')}` : inRw.outcome.kind, calls().length - startsInside],
+      ['isolation 入口没起：放 strace 记录的临时目录落在沙箱里可写的 <当前目录> 下面，入口按路径就改得着记录，没起', 0])
     let lostRun: ReturnType<typeof runObserved> | string | undefined
     try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { lostRun = `抛出：${String(e)}` }

@@ -45627,6 +45627,18 @@
       ]
     },
     {
+      "id": "M-H280-ah",
+      "req": "harness",
+      "why": "放记录的临时目录落在沙箱里可写的目录下面也照起 —— 入口按路径就改得着记录",
+      "file": "scripts/check/observer-run.ts",
+      "find": "  if (writable !== undefined) {\n",
+      "replace": "  if (false) {\n",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处"
+      ]
+    },
+    {
       "id": "M-H280-ag",
       "req": "harness",
       "why": "记录读不回来时不另判 —— 只剩一句笼统的原因，请求照样算这一跑的",
