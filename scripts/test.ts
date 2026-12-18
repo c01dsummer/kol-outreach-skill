@@ -29397,13 +29397,13 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [typeof inRw === 'string' ? inRw : inRw.outcome.kind === 'facility' ? `${inRw.outcome.cause} ${inRw.outcome.reason.replace(cwd, '<当前目录>')}` : inRw.outcome.kind, calls().length - startsInside],
       ['isolation 入口没起：放 strace 记录的临时目录在沙箱里看得见（经 <当前目录> 挂进去），入口读得到、可写时还改得着记录，没起', 0])
     // 自检问「起不起得来」与认证起断网里那一跑走同一段：临时目录在沙箱里看得见时认证不起那一跑，这里也要答起不来（CodeRabbit 第 15 轮）。
-    // 这里把放临时目录的那一处当成系统目录挂进沙箱；对照：同一套假 bwrap、假 strace、同一份布局，临时目录照常时答起得来
+    // 这里把放临时目录的那一处当成系统目录挂进沙箱，用照常写记录的那个假 strace；对照：同一套假 bwrap、假 strace、同一份布局，临时目录照常时答起得来
     const shownTmp = join(dir, 'shown'), seenLayout = { ...lossyCert.isolation.layout, system: [...lossyCert.isolation.layout.system, { path: shownTmp, kind: 'dir' as const }] }
     mkdirSync(shownTmp)
-    const canPlain = sandboxWorks({ bwrap: fake, strace: lossy, layout: seenLayout })
+    const canPlain = sandboxWorks({ bwrap: fake, strace: fakeStrace, layout: seenLayout })
     process.env.TMPDIR = shownTmp
     let canShown: boolean | string
-    try { canShown = sandboxWorks({ bwrap: fake, strace: lossy, layout: seenLayout }) } catch (e) { canShown = `抛出：${String(e)}` }
+    try { canShown = sandboxWorks({ bwrap: fake, strace: fakeStrace, layout: seenLayout }) } catch (e) { canShown = `抛出：${String(e)}` }
     finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
     eq('观察器运行器判本机起不起得来入口那一套：放 strace 记录的临时目录在沙箱里看得见时答起不来（与认证不起断网里那一跑一致），临时目录照常时答起得来',
       [canPlain, canShown], [true, false])
