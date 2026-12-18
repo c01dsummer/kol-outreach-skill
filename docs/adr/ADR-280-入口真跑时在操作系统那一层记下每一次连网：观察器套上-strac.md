@@ -78,15 +78,15 @@
 
 本条改了设施清单里的 `observer-rule.ts`、`observer-preload.ts`、`observer-run.ts`、`observer-cert.ts`，照 ADR-221 第三节在最后一个碰设施文件的提交的全新干净克隆里原样跑冻结命令。结果与新的设施文件表见下，替代 ADR-279 第七节那张。
 
-在 `1aaf0f6d` 的全新干净克隆里（CodeRabbit 第 3–5 轮后又动了 `observer-run.ts`：起入口前核放记录的临时目录不在沙箱可写的挂载里；抄记录进证据目录只新建不覆盖；strace 经 setpriv 拴在运行器上；证据目录与入口可写处分开（第十节）。这是最后一个碰设施文件的提交）原样跑两条：`npm ci --prefer-offline --no-audit` 以 0 退出；`sh scripts/check/observer-cert.sh` 以 0 退出，22/22 项成立，被测提交 `1aaf0f6d4f252f32b771f44b9289c4f1bf63e6ed`、工作区干净。环境：Linux 6.18、Node v22.23.5（node 二进制 SHA256 `561c10bc8802df97ae95a19be97def3e3abfca249b755c34b93244622d06d4d2`）、tsx 4.23.12、bubblewrap 0.9.0（SHA256 `e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71`）、strace 6.8（SHA256 `28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001`），以 root 跑。证据写在那台容器的克隆里（`/var/tmp/recert280/repo/output/kol21-observer-cert/`，容器回收后不在），`summary.json` 的 SHA256 `23a32486aff36a19d00a63256b2bbf2cf26c585c47b5b83a5fd294ff4708066e`。
+在 `b42d535f` 的全新干净克隆里（CodeRabbit 第 3–6 轮后又动了 `observer-run.ts`：起入口前核放记录的临时目录不在沙箱可写的挂载里；抄记录进证据目录只新建不覆盖；strace 经 setpriv 拴在运行器上；证据目录与入口可写处分开（第十节）；套 strace 的那一整条只在一处拼、删不掉工作目录不改判。这是最后一个碰设施文件的提交）原样跑两条：`npm ci --prefer-offline --no-audit` 以 0 退出；`sh scripts/check/observer-cert.sh` 以 0 退出，22/22 项成立，被测提交 `b42d535f4e4cc2f16fdb0d8446c1faa78d075af4`、工作区干净。环境：Linux 6.18、Node v22.23.5（node 二进制 SHA256 `561c10bc8802df97ae95a19be97def3e3abfca249b755c34b93244622d06d4d2`）、tsx 4.23.12、bubblewrap 0.9.0（SHA256 `e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71`）、strace 6.8（SHA256 `28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001`），以 root 跑。证据写在那台容器的克隆里（`/var/tmp/recert280/repo/output/kol21-observer-cert/`，容器回收后不在），`summary.json` 的 SHA256 `d02bc3cc3ef3ab47bcef76bbdd37f8532b51350740f35ec9fb37d5d13fdf6e2d`。
 
-设施各文件（`1aaf0f6d` 的树）：
+设施各文件（`b42d535f` 的树）：
 
 | 文件 | SHA256 |
 |---|---|
 | `scripts/check/observer-rule.ts` | `cecb0fbadbab98922ad45455021d53414e57098a753c53609b4d7fd00a4414d1`（本条改） |
 | `scripts/check/observer-preload.ts` | `ccc3e77fea8cfa6ba314996b9eced13b9ef92ef833b19eeb46c24a9f2be6e629`（本条改） |
-| `scripts/check/observer-run.ts` | `d017d923fde6447bedbbdf4b627018ab3af56bc30bb1138ffb9f5ec847975e32`（本条改） |
+| `scripts/check/observer-run.ts` | `643c6aa5d21dbf6faa803e08d053fdb7bbdd23d5829a0ddf7109bd5a96955b00`（本条改） |
 | `scripts/check/observer-cert.ts` | `49416d364b21c1e694239366dee179d368cb7379e52ca242838e6b4d6f6b91bd`（本条改） |
 | `scripts/check/observer-cert.sh` | `fff95dc7a5a72d209ac6f4a204aa4b66a6319a30494154b92a262388b7ce027f` |
 | `package-lock.json` | `e8de70294be99fdbb498a5582096db6954738c529232d42d3781d49ffcfa461f` |
