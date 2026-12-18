@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, write
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { runGit } from './git-entry.js'
 import { certifyIsolation, facilityFiles, facilityIdentity, runFaultControl, runObserved, type FaultControl, type Isolation, type ObservedRun } from './observer-run.js'
-import { CONTRACT_RECORDS, SCRIPT_SCHEMA, recordsAgainstRequests, zeroVerdict, type FacilityCause, type ObserverEntry, type ResponseScript, type ScriptResponse } from './observer-rule.js'
+import { SCRIPT_SCHEMA, recordsAgainstRequests, zeroVerdict, type FacilityCause, type ObserverEntry, type ResponseScript, type ScriptResponse } from './observer-rule.js'
 
 const at = process.argv.indexOf('--out'), given = process.argv[at + 1]
 if (at < 0 || !given || given.startsWith('--') || process.argv.length !== 4 || existsSync(resolve(given))) {
@@ -123,8 +123,7 @@ const runControl = (isolation: Isolation, entry: ObserverEntry, side: 'positive'
 }
 /** 这一跑的测试观察记录对照观察器记下的请求，交回不成立的地方 */
 const records = (r: ObservedRun, entry: ObserverEntry): string[] => {
-  const f = join(r.evidenceDir, CONTRACT_RECORDS)
-  return recordsAgainstRequests(existsSync(f) ? readFileSync(f, 'utf8') : undefined, entry, r.requests.length)
+  return recordsAgainstRequests(r.records, entry, r.requests.length) // 运行器交回的原文，不去证据目录重读（CodeRabbit 第 9 轮）
 }
 
 /**
@@ -132,6 +131,8 @@ const records = (r: ObservedRun, entry: ObserverEntry): string[] => {
  * （ADR-70 末尾「修复轮 1」）。kill、unmatched 那一跑记下了请求，照样不判红；unguarded 那一跑入口照常以 0 收尾、close 写全，照样不判通过
  */
 const reason = (r: ObservedRun) => r.outcome.kind === 'observed' ? '' : r.outcome.reason
+/** tamper 那一跑夹具自己报的：找没找到 strace、开它的记录时内核拒没拒（没试到就不算这条对照成立） */
+const tamperReport = (r: ObservedRun): unknown => { try { return JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '').tamper } catch { return undefined } }
 const FAULTS: [FaultControl, FacilityCause, string, (r: ObservedRun) => boolean][] = [
   ['unmatched', 'observer', '脚本外的请求：观察器叫停入口，判观察器故障，那次请求归得到这一跑也不判红', r => r.status === 97 && r.attributable && r.requests.length === 1],
   ['close-channel', 'observer', '事件中途写不进：入口以观察器的退出码失败，判观察器故障', r => r.status === 97 && /事件写不进去/.test(r.stderr)],
@@ -144,6 +145,13 @@ const FAULTS: [FaultControl, FacilityCause, string, (r: ObservedRun) => boolean]
     r => r.status === 0 && r.armed !== undefined && /观察器之外的线程/.test(reason(r))],
   ['child', 'observer', '入口起子进程：观察器记故障、叫停入口，判观察器故障', r => r.status === 97 && /观察器看不到的 child_process\.execFileSync/.test(reason(r))],
   ['swallow', 'observer', '入口绕过 fetch 直连、吞掉连接失败：观察器在连接之前记故障、叫停入口，判观察器故障', r => r.status === 97 && /绕过 fetch 用了 net\.Socket\.connect/.test(reason(r))],
+  // ADR-280：预加载拦不到的那条路，由 strace 记下；入口照常以 0 收尾，原因第一句写明连到了哪儿
+  ['direct', 'observer', '入口把名字拆开拼、经 Node 内部绑定直连、吞掉失败：操作系统那一层记下这次连接，原因写明连到了哪儿，判观察器故障',
+    r => r.status === 0 && reason(r).startsWith('入口绕过观察器连了网络（操作系统那一层记下的）：') && reason(r).includes('连 127.0.0.1:9')],
+  ['tamper', 'observer', '照 direct 直连完，再顺着父进程找到 strace、去开它打开着的记录：沙箱另起了用户命名空间，内核拒绝（夹具报 denied），这次连接照样记着，判观察器故障',
+    r => r.status === 0 && tamperReport(r) === 'denied' && reason(r).startsWith('入口绕过观察器连了网络（操作系统那一层记下的）：') && reason(r).includes('连 127.0.0.1:9')],
+  ['elsewhere', 'observer', '脚本照产品入口那样只许连 TikHub，请求路径对得上、去的是别家：观察器叫停入口，原因第一句写明去了别家的哪儿，判观察器故障',
+    r => r.status === 97 && reason(r).startsWith('请求去了只许连的 https://api.tikhub.io 以外的地方：https://observer-control.invalid')],
 ]
 const facilityAs = (r: ObservedRun, cause: FacilityCause, positive: ObservedRun | undefined) => {
   const verdict = zeroVerdict(r, positive)

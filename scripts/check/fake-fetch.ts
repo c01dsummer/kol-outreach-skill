@@ -13,7 +13,7 @@
  * 原样复现，否则自检验证的是我的想象而不是 TikHub 的行为。
  * author.aweme_count 实测对所有人都返回 0，同样复现。
  */
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeSync } from 'node:fs'
 
 const tiktokVideoSearch = {
   data: {
@@ -440,12 +440,17 @@ const observe = (kind: string, url: string, extra: Record<string, unknown> = {})
 // stderr 写明去了哪儿。不回一个失败响应 —— 那样产品可能把它当网络错误吞掉、照样跑完，自检就看不见。
 // 写成字面量而不从观察器那边导入：这份预加载会被拷进预制树单独加载（prebuilt.ts），不能多依赖一个文件
 const ONLY_ORIGIN = 'https://api.tikhub.io'
+// 加载这一刻的 URL、它取 origin 的读取器、写 stderr 与退出进程的函数（ADR-280）：这份预加载在入口代码之前加载，入口后来换掉全局的 URL、
+// 改它原型上的 origin、换掉 console 或 process.exit，这里比的、写的、退的仍是原装的那一份 —— 同 Node 自己内部用的 primordials 做法
+const PristineURL = URL, apply = Reflect.apply, originGetter = Object.getOwnPropertyDescriptor(URL.prototype, 'origin')!.get!
+const writeErr = writeSync.bind(null, 2), reallyExit = (process as unknown as { reallyExit: (code: number) => never }).reallyExit.bind(process)
+const originOf = (url: string): string => { try { return apply(originGetter, new PristineURL(url), []) as string } catch { return url } }
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input)
-  const origin = URL.canParse(url) ? new URL(url).origin : url
+  const origin = originOf(url)
   if (origin !== ONLY_ORIGIN) {
-    console.error(`假供应商叫停：请求去了 TikHub 以外的地方（${origin}），产品只许连 ${ONLY_ORIGIN}`)
-    process.exit(95)
+    writeErr(`假供应商叫停：请求去了 TikHub 以外的地方（${origin}），产品只许连 ${ONLY_ORIGIN}\n`)
+    reallyExit(95)
   }
   observe('fetch', url)
   let response: Response

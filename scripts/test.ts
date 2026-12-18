@@ -141,7 +141,7 @@ import {
 } from './check/verifier-rule.js'
 import {
   API_KEY_PLACEHOLDER, ENTRIES as OBSERVER_ENTRIES, SCRIPT_SCHEMA, answer, ghDirs, judgeRun as judgeObservation, layoutId, netcutProblems, observerEnv, readEvents, rwProblems, sandboxArgs, sandboxModulePath,
-  scriptProblems, TIKHUB_ORIGIN, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
+  scriptProblems, STRACE_ARGS, TIKHUB_ORIGIN, originOf, readTrace, straceString, traceCertProblems, withTrace, zeroVerdict, type Armed, type Judged, type Layout, type NetcutFacts, type Observation, type ProbeReport, type RequestEvent, type ResponseScript, type RunFacts,
 } from './check/observer-rule.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
 import { scoreCreator, tierOf, passesFollowerGate } from './lib/score.js'
@@ -417,7 +417,10 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-preload', needs: [] },
   { id: 'h-observer-run', needs: [] },
   { id: 'h-observer-spawn-cert', needs: [] },
+  { id: 'h-observer-spawn-cert-strace', needs: [] },
   { id: 'h-observer-spawn-run', needs: [] },
+  { id: 'h-observer-spawn-run-trace-loss', needs: [] },
+  { id: 'h-observer-ready-trace-placement', needs: [] },
   { id: 'h-observer-pin', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
@@ -482,6 +485,9 @@ const GROUPS: readonly Group[] = [
   { id: 'd19-config-known-gap', needs: [] },
   { id: 's1-no-mail-sending-code', needs: [] },
   { id: 's1-runtime-origin', needs: [] },
+  // ADR-280：要真 strace（Linux）起七次进程，单放一组；读 strace 记录的判定是纯函数，另一组
+  { id: 'h-observer-trace', needs: [] },
+  { id: 's1-runtime-direct', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
   { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
@@ -28916,6 +28922,16 @@ await group('h-observer-rule', () => {
       .map(events => kindOf(judgeObservation(facts({ events })))), Array(3).fill('facility:observer'))
   const refused = judgeObservation(facts({ status: 97, stderr: '[kol-test-observer] 脚本外的请求（unmatched）：GET /b\n', events: text(armed, rq(1, null, { refused: 'unmatched' }, null), cl(1, 97)) }))
   eq('观察器判定：脚本外的请求判观察器故障，那次请求照样归得到这次运行', [kindOf(refused), refused.attributable, refused.requests.length], ['facility:observer', true, 1])
+  // ADR-280：脚本只许连一处时，去了别处的那几次在原因第一句写明去了哪儿；路径不对的脚本外请求照旧那一句
+  const pinned = { ...SC, origin: 'https://h.invalid' }, away = { ...rq(1, null, { refused: 'unmatched' }, null), origin: 'https://elsewhere.invalid' }
+  eq('观察器判定：脚本只许连一处，事件里却记着去了别处的请求被答了（预加载比错了），判观察器故障、请求序号或结局对不上',
+    kindOf(judgeObservation(facts({ script: pinned, events: text(armed, { ...rq(1, 0, { status: 200 }), origin: 'https://elsewhere.invalid' }, rq(2, 1, { status: 402 }), cl(2)) }))),
+    'facility:observer')
+  eq('观察器判定：脚本只许连一处、请求去了别处，原因第一句写明只许连哪一处、去了哪儿；去的是那一处、只是脚本外的，照旧说脚本外',
+    [judgeObservation(facts({ script: pinned, status: 97, events: text(armed, away, cl(1, 97)) })).outcome,
+      judgeObservation(facts({ script: pinned, status: 97, events: text(armed, rq(1, null, { refused: 'unmatched' }, null), cl(1, 97)) })).outcome],
+    [{ kind: 'facility', cause: 'observer', reason: '请求去了只许连的 https://h.invalid 以外的地方：https://elsewhere.invalid，观察器叫停了入口（脚本外的请求 1 次）' },
+      { kind: 'facility', cause: 'observer', reason: '脚本外的请求 1 次，观察器叫停了入口' }])
   eq('观察器判定：事件没写 close 判观察器故障', kindOf(judgeObservation(facts({ events: text(armed, rq(1, 0, { status: 200 })) }))), 'facility:observer')
   eq('观察器判定：被信号打死、超时、起不来各归各的设施故障',
     [facts({ signal: 'SIGKILL', status: 137, events: text(armed) }), facts({ timedOut: true }), facts({ error: 'spawn ENOENT', events: undefined })].map(f => kindOf(judgeObservation(f))),
@@ -28978,7 +28994,7 @@ await group('h-observer-rule', () => {
     repoRoot: '/r', repo: [{ path: 'scripts', kind: 'dir' }, { path: 'node_modules', kind: 'symlink', target: '/elsewhere' }, { path: 'tsconfig.json', kind: 'absent' }], ghDirs: ['/h/.config/gh'] }
   eq('观察器沙箱参数：先断网，根是空的，只读照搬系统目录、node、仓库里那几样，/tmp 是空 tmpfs，gh 配置目录空 tmpfs，仓库根 .env 与 .env.local 盖成空文件，可写目录绑在最后',
     sandboxArgs(L, { empty: '/e/empty', rw: ['/w', '/e'], chdir: '/w' }),
-    ['--unshare-net', '--die-with-parent', '--new-session', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
+    ['--unshare-net', '--unshare-user', '--die-with-parent', '--new-session', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
       '--ro-bind', '/opt/node', '/opt/node', '--ro-bind', '/r/scripts', '/r/scripts', '--ro-bind', '/r/node_modules', '/r/node_modules', '--tmpfs', '/h/.config/gh',
       '--ro-bind', '/e/empty', '/r/.env', '--ro-bind', '/e/empty', '/r/.env.local', '--bind', '/w', '/w', '--bind', '/e', '/e', '--chdir', '/w'])
   // 上面那份布局里 node_modules 是指向 /elsewhere 的软链，沙箱照搬的是 /r/node_modules：加载器的地址要落在那底下
@@ -29054,27 +29070,99 @@ await group('h-observer-preload', () => {
     eq('观察器预加载：绕过 fetch 直接连网记一条故障、叫停入口', [d.status, d.stdout, shape(d.events)], [97, '', ['armed', 'fault 绕过 fetch 用了 net.Socket.connect', 'close 0 97']])
     const e = toy('e', `globalThis.fetch = async () => new Response('fake'); console.log('replaced')`)
     eq('观察器预加载：入口换掉 fetch 记一条故障、叫停入口', [e.status, e.stdout, shape(e.events)], [97, '', ['armed', 'fault 入口换掉了 fetch', 'close 0 97']])
+    // ADR-280：脚本钉了只许连的那一家；入口交一个改写了 url 读取器的 Request（读起来像那一家，真 fetch 去的是别家）。预加载取地址用加载那一刻原装的读取器
+    writeFileSync(scriptFile, JSON.stringify({ schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [{ endpoint: '/a', responses: [{ status: 200, body: 'first' }] }] }))
+    const f = toy('f', `class R extends Request { get url() { return 'https://h.invalid/a?x=1' } }\nconst r = await fetch(new R('https://elsewhere.invalid/a?x=1')); console.log('answered', r.status)`)
+    eq('观察器预加载：入口给 Request 换了 url 读取器、让别家的地址读起来像只许连的那一家，照样认出去了别家、叫停入口并写明',
+      [f.status, f.stdout, f.stderr.includes('请求去了只许连的 https://h.invalid 以外的地方：GET https://elsewhere.invalid/a')], [97, '', true])
+    const g = toy('g', `process.exit = () => {}; process.reallyExit = () => {}\nconst r = await fetch('https://h.invalid/zzz'); console.log('answered', r.status)`)
+    eq('观察器预加载：入口先换掉 process.exit 与 process.reallyExit，脚本外的请求照样叫停入口、以观察器的退出码退出，退出时仍写 close',
+      [g.status, g.stdout, shape(g.events)], [97, '', ['armed', 'request 1 {"refused":"unmatched"}', 'close 1 97']])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 await group('h-observer-run', async () => {
   harness('零请求观察器的运行器：没经认证就不起入口，调用方给的东西不对判夹具失格，都在建证据目录之前')
-  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, exposedBy, exposure, mountIdOf, mountsCover, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
   const dir = mkdtempSync(join(tmpdir(), 'kol-obr-'))
   try {
     const repo = realpathSync('.')
     // 伪造的认证：字段齐全，只是不是 certifyIsolation 交出来的那个对象；bwrap 指一个不存在的文件，万一被当真去起也起不来
-    const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo, repo: [], ghDirs: [] } }
-    const go = (over: object) => runObserved({ isolation: forged, entry: 'render', args: [], cwd: dir, script: { schema: SCRIPT_SCHEMA, rules: [] }, evidenceDir: join(dir, 'ev'), ...over })
+    const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), strace: join(dir, 'no-such-strace'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo,
+      repo: [{ path: 'scripts', kind: 'dir' as const }], ghDirs: [] } }
+    mkdirSync(join(dir, 'cwd'))
+    const go = (over: object) => runObserved({ isolation: forged, entry: 'render', args: [], cwd: join(dir, 'cwd'), script: { schema: SCRIPT_SCHEMA, rules: [] }, evidenceDir: join(dir, 'ev'), ...over })
     const r = go({})
     eq('观察器运行器：不是认证入口交出的那一份断网认证就不起入口，判隔离故障，证据目录不建', [r.outcome.kind === 'facility' ? r.outcome.cause : r.outcome.kind, existsSync(join(dir, 'ev'))],
       ['isolation', false])
     eq('观察器运行器：当前目录盖住仓库根时判夹具失格、不起入口', [go({ cwd: repo }).outcome.kind, existsSync(join(dir, 'ev'))], ['fixture', false])
     eq('观察器运行器：响应脚本不合格、入口认不得、证据目录已存在，各判夹具失格',
       [go({ script: { schema: 'x', rules: [] } }), go({ entry: 'zzz' }), go({ evidenceDir: dir })].map(x => x.outcome.kind), ['fixture', 'fixture', 'fixture'])
+    // 证据目录与当前目录套在一起（证据目录在当前目录里，或经当前目录里的软链指过去也一样按真路径算）：入口写得着证据，判夹具失格、不建（ADR-280 第十节）
+    symlinkSync(join(dir, 'cwd'), join(dir, 'alias'))
+    eq('观察器运行器：证据目录落在当前目录里（含经软链指进去的）判夹具失格、不建证据目录',
+      [go({ evidenceDir: join(dir, 'cwd', 'ev') }), go({ evidenceDir: join(dir, 'alias', 'ev2') })].map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('套在一起')]).concat([[existsSync(join(dir, 'cwd', 'ev')), existsSync(join(dir, 'cwd', 'ev2'))]]),
+      [['fixture', true], ['fixture', true], [false, false]])
+    // 证据目录在沙箱里看得见（CodeRabbit 第 10、11 轮）：落在仓库照搬进去的 scripts 里；或落在一处真目录里，而仓库里一个软链（node_modules 那样）指着它、
+    // 沙箱照着软链把它挂了进去 —— 都判夹具失格、不建。照这一跑交给 bwrap 的绑定按真路径判
+    const visible = join(repo, 'scripts', `kol-obr-ev-${process.pid}`)
+    const fakeRepo = join(dir, 'fake-repo'), realMods = join(dir, 'real-mods')
+    mkdirSync(join(fakeRepo, 'scripts'), { recursive: true }); mkdirSync(realMods); symlinkSync(realMods, join(fakeRepo, 'node_modules'))
+    const linkedLayout = { ...forged, layout: { ...forged.layout, repoRoot: fakeRepo, repo: [{ path: 'node_modules', kind: 'symlink' as const }] } }
+    eq('观察器运行器：证据目录在沙箱里看得见（落在照搬进去的只读挂载里，或落在仓库里软链指着、经软链挂进去的真目录里）判夹具失格、不建证据目录',
+      [go({ evidenceDir: visible }), go({ isolation: linkedLayout, evidenceDir: join(realMods, 'ev') })]
+        .map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('在沙箱里看得见')]).concat([[existsSync(visible), existsSync(join(realMods, 'ev'))]]),
+      [['fixture', true], ['fixture', true], [false, false]])
+    // 判「沙箱看不看得见」的那一处直接喂参数表（独立复核第 7 轮）：来源是软链、位置经软链、位置还不存在、同名前缀的兄弟、来源是文件、位置正是来源；
+    // 认不得的选项（会露宿主路径的 --dev-bind 之类）与不是绝对路径的来源（空串交给 realpath 会被解成当前目录）都当场抛
+    const ex = join(dir, 'exposed'), shown = join(ex, 'shown'), sib = join(ex, 'shownx'), file = join(ex, 'file'), viaLink = join(ex, 'via')
+    mkdirSync(join(shown, 'in'), { recursive: true }); mkdirSync(sib); writeFileSync(file, ''); symlinkSync(shown, viaLink); symlinkSync(shown, join(ex, 'src-link'))
+    const thrown = (f: () => unknown) => { try { f(); return '没抛' } catch (e) { return String(e).includes('判沙箱看不看得见') ? '抛' : String(e) } }
+    eq('观察器运行器判沙箱看不看得见：按设备号与 inode 认同一个目录（来源或位置经软链、位置还不存在都认得，同名前缀的兄弟不算），认不得的选项与非绝对路径的来源当场抛',
+      [exposedBy(['--ro-bind', join(ex, 'src-link'), '/x'], join(shown, 'in')), exposedBy(['--bind', shown, shown], join(viaLink, 'new', 'deeper')),
+        exposedBy(['--bind', shown, shown], sib), exposedBy(['--ro-bind', file, '/f'], file), exposedBy(['--bind', shown, shown], shown),
+        exposedBy(['--unshare-net', '--tmpfs', '/tmp', '--symlink', 'usr/bin', '/bin', '--bind', shown, shown], sib),
+        thrown(() => exposedBy(['--dev-bind', shown, shown], sib)), thrown(() => exposedBy(['--ro-bind', '', '/x'], sib)), thrown(() => exposedBy(['--bind', shown], sib))],
+      [join(ex, 'src-link'), shown, undefined, file, shown, undefined, '抛', '抛', '抛'])
+    // 宿主上另挂出来的同一处（CodeRabbit 第 12、13 轮）：直接喂一份挂载表原文，每个路径带内核说的挂载编号。工作目录 /data/job 里的 cache 另挂到 /scratch/cache（2）；
+    // 另一块文件系统 0:5 挂在 /data/job/sub（3），又把它的 /x 挂到名字带空格（挂载表里写成 \040）的 /other dir（4）；
+    // /hid/b 先挂了一块 tmpfs（5），后来 /hid 被 /data/job/c2 盖住（6）：/hid/b 底下其实是工作目录里的 c2/b，按字面最长前缀会认成被盖住的那块
+    const table = ['1 0 8:1 / / rw - ext4 /dev/sda rw', '2 1 8:1 /data/job/cache /scratch/cache rw - ext4 /dev/sda rw',
+      '3 1 0:5 / /data/job/sub rw - tmpfs t rw', '4 1 0:5 /x /other\\040dir rw - tmpfs t rw',
+      '5 1 0:9 / /hid/b rw - tmpfs u rw', '6 1 8:1 /data/job/c2 /hid rw - ext4 /dev/sda rw'].join('\n')
+    const job = [{ path: '/data/job', mnt: '1' }], at = (path: string, mnt: string) => ({ path, mnt })
+    const cover = (...args: Parameters<typeof mountsCover>) => { try { return mountsCover(...args) } catch (e) { return String(e).includes('判沙箱看不看得见') ? '抛' : String(e) } }
+    eq('观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛',
+      [cover(table, job, at('/scratch/cache/kol-obs-trace-1', '2')), cover(table, job, at('/other dir/y', '4')),
+        cover(table, job, at('/hid/b/kol-obs-trace-2', '6')),
+        cover(table, job, at('/scratch/other', '1')), cover(table, job, at('/data/jobber/x', '1')), cover(table, [at('/data/job/cache', '1')], at('/scratch/cachex', '1')),
+        cover('garbage', job, at('/x', '1')), cover(table, job, at('/x', '99'))],
+      ['/data/job', '/data/job', '/data/job', undefined, undefined, undefined, '抛', '抛'])
+    // 判可见不抛给跑的一侧（CodeRabbit 第 14 轮）：判不了交回原因；来源是只给了执行权限、读不了的目录（普通用户跑时才拦得住读），照样认得出挂载编号、判得出看得见、看不见
+    const xOnly = join(dir, 'x-only'); mkdirSync(join(xOnly, 'in'), { recursive: true }); chmodSync(xOnly, 0o311)
+    const noThrow = (f: () => ReturnType<typeof exposure>): ReturnType<typeof exposure> | '抛了' => { try { return f() } catch { return '抛了' } }
+    let exposures: Array<ReturnType<typeof noThrow>>
+    try {
+      exposures = [noThrow(() => exposure(['--bind', xOnly, xOnly], join(xOnly, 'in'))), noThrow(() => exposure(['--bind', xOnly, xOnly], sib)),
+        noThrow(() => exposure(['--bind', shown, shown], sib)), noThrow(() => exposure(['--dev-bind', shown, shown], sib))]
+    } finally { chmodSync(xOnly, 0o755) }
+    eq('观察器运行器判沙箱看不看得见交给跑的一侧时不抛：看得见交回经哪处、看不见交回空、判不了交回原因；只给执行权限的来源目录也认得出',
+      exposures.map(x => typeof x === 'string' || x.unknown === undefined ? x : { unknown: x.unknown.includes('判沙箱看不看得见') }), [{ seen: xOnly }, {}, {}, { unknown: true }])
+    // 挂载编号由内核给：/proc 是一次挂载，打开它读到的编号就是挂载表里挂在 /proc 的那一行（不经路径前缀推）
+    const procLine = rf('/proc/self/mountinfo', 'utf8').split('\n').filter(l => l.split(' ')[4] === '/proc').at(-1)?.split(' ')[0]
+    eq('观察器运行器读挂载编号：打开路径读内核记的 mnt_id，/proc 读到的就是挂载表里挂在 /proc 的那一行', [mountIdOf('/proc'), mountIdOf('/proc') === mountIdOf('/')], [procLine, false])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
+    // 读回入口写的文件：只有「没有这个文件」「是软链」「不是普通文件」读成没有；别的错（这里拿「路径中间那一段是文件」的 ENOTDIR 代表没权限、读出错这一类）抛出去，由运行器判证据不全
+    const own = join(dir, 'own'); writeFileSync(own, 'mine'); symlinkSync(own, join(dir, 'own-link'))
+    let odd: string
+    try { odd = `读成 ${String(readOwn(join(own, 'x')))}` } catch (e) { odd = `抛出 ${(e as NodeJS.ErrnoException).code}` }
+    eq('观察器运行器读回入口写的文件：普通文件照读；不存在、软链、目录读成没有；别的错抛出去，不当成入口没写',
+      [readOwn(own), readOwn(join(dir, 'no-such')), readOwn(join(dir, 'own-link')), readOwn(join(dir, 'cwd')), odd], ['mine', undefined, undefined, undefined, '抛出 ENOTDIR'])
+    // 读 strace 的记录有上限（CodeRabbit 第 9 轮）：正好到上限照读，多一字节交回多大、不读进来；没有这个文件读成没有
+    eq('观察器运行器读 strace 的记录：到上限为止照读，超过上限交回大小不读，文件不在读成没有',
+      [readTraceFile(own, 4), readTraceFile(own, 3), readTraceFile(join(dir, 'no-such'), 4)], ['mine', { over: 4 }, undefined])
     const cert = certifyIsolation({ evidenceDir: join(dir, 'iso'), bwrap: join(dir, 'no-such-bwrap') })
     eq('观察器运行器：bwrap 读不出时认证不成立，交回原因，不起任何探针', [cert.certified, cert.problems.length, existsSync(join(dir, 'iso', 'probe.mjs'))], [false, 1, false])
     // node_modules 是指向别处的软链（worktree、变异的 worker 目录都这样建）：照这个建法另搭一棵只有运行器与判定的树，不靠本仓库
@@ -29121,8 +29209,22 @@ const fakeBwrapIn = (dir: string) => {
     `const r = spawnSync(cmd[0], cmd.slice(1), { cwd: chdir, stdio: 'inherit', env: process.env })`,
     `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0)) }`, ''].join('\n'))
   chmodSync(fake, 0o755)
+  // 同一处的假 strace（ADR-280）：照 -o 写一份 strace 样子的记录 —— 它起的那个进程（假 bwrap）的 execve 打头，再记 -- 后面那条 node 命令起来；
+  // 断网里那个探针另记一行连受控目标端口的 connect。真 strace 怎么记由认证与 s1-runtime-direct 那一组在真机上核，这里只核运行器怎么接
+  const fakeStrace = join(dir, 'fake-strace')
+  writeFileSync(fakeStrace, [`#!${realpathSync(process.execPath)}`,
+    `import fs from 'node:fs'; import os from 'node:os'; import { spawnSync } from 'node:child_process'`,
+    `const argv = process.argv.slice(2), out = argv[argv.indexOf('-o') + 1], at = argv.indexOf('--'), file = argv[at + 1], rest = argv.slice(at + 2)`,
+    `if (argv[0] === '--version') { console.log('strace -- version 0.0-fake'); process.exit(0) }`,
+    `const r = spawnSync(file, rest, { stdio: 'inherit', env: process.env })`,
+    `const q = a => '[' + a.map(x => JSON.stringify(x)).join(', ') + ']', cmd = rest.slice(rest.indexOf('--') + 1)`,
+    `const lines = [r.pid + ' execve(' + JSON.stringify(file) + ', ' + q([file, ...rest]) + ', 0x0 /* 0 vars */) = 0', (r.pid + 1) + ' execve(' + JSON.stringify(cmd[0]) + ', ' + q(cmd) + ', 0x0 /* 0 vars */) = 0']`,
+    `if (cmd[1]?.endsWith('/probe.mjs')) lines.push((r.pid + 1) + ' connect(3, {sa_family=AF_INET, sin_port=htons(' + cmd[2] + '), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 ECONNREFUSED (Connection refused)')`,
+    `fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
+    `process.exit(r.status ?? 128 + (os.constants.signals[r.signal] ?? 0))`, ''].join('\n'))
+  chmodSync(fakeStrace, 0o755)
   const calls = () => rf(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as { argv: string[]; env: string[]; cwd: string })
-  return { fake, log, calls }
+  return { fake, fakeStrace, log, calls }
 }
 
 await group('h-observer-spawn-cert', async () => {
@@ -29131,8 +29233,8 @@ await group('h-observer-spawn-cert', async () => {
   const net = await import('node:net')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
   try {
-    const { fake, calls } = fakeBwrapIn(dir)
-    const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake })
+    const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
+    const evidence = join(dir, 'cert'), cert = certifyIsolation({ evidenceDir: evidence, bwrap: fake, strace: fakeStrace })
     const certEnv = Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder' })).sort()
     const inside = calls().find(c => c.argv.includes('--unshare-net'))
     const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
@@ -29167,21 +29269,37 @@ await group('h-observer-spawn-cert', async () => {
     // 没有断网那一项的 bwrap：探针原样起、连得上，认证必须不成立（假 bwrap 本身没把断网做成真的）
     const leak = join(dir, 'leak')
     writeFileSync(leak, rf(fake, 'utf8').replace(`opts.includes('--unshare-net') &&`, 'false &&')); chmodSync(leak, 0o755)
-    const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak })
+    const leaky = certifyIsolation({ evidenceDir: join(dir, 'cert-leak'), bwrap: leak, strace: fakeStrace })
     eq('观察器运行器认证：断网里的探针真连上了受控目标时认证不成立', [leaky.certified, leaky.problems.includes('断网里连上了受控目标：断网不成立')], [false, true])
 
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 看不见连接的 strace（ADR-280）单成一组：认证那一组起的进程多，再加一跑会让每条点它的负片都多起一轮（启动数上限，ADR-145）
+await group('h-observer-spawn-cert-strace', async () => {
+  harness('零请求观察器运行器认证之记连接那一层：strace 看不见探针那一次连接时认证不成立（换假的 bwrap 与 strace）')
+  const { certifyIsolation } = await import('./check/observer-run.js')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
+  try {
+    const { fake, fakeStrace } = fakeBwrapIn(dir)
+    // 记录照写、探针起来那一行在，只是不记它连受控目标的那一次 —— 认证必须不成立
+    const blind = join(dir, 'blind-strace')
+    writeFileSync(blind, rf(fakeStrace, 'utf8').replace(`if (cmd[1]?.endsWith('/probe.mjs'))`, 'if (false)')); chmodSync(blind, 0o755)
+    const unseen = certifyIsolation({ evidenceDir: join(dir, 'cert-blind'), bwrap: fake, strace: blind })
+    eq('观察器运行器认证：strace 的记录里没有断网里那个探针连受控目标的那一次时认证不成立，原因写明记连接的那一层看不见连接',
+      [unseen.certified, unseen.problems.some(p => p.endsWith('记连接的那一层看不见连接'))], [false, true])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 // 起入口那一半：先在同一个假 bwrap 下认证一次（前提），再起入口两次（照常跑完、时限到了被杀）
 await group('h-observer-spawn-run', async () => {
   harness('零请求观察器运行器起进程那一半之起入口：拼沙箱参数与环境、收证据、时限到了打死（换一个假的 bwrap，不要真 bwrap）')
-  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, runObserved, TRACE_MAX_BYTES } = await import('./check/observer-run.js')
   const os = await import('node:os')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
   try {
-    const { fake, calls } = fakeBwrapIn(dir)
-    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake, strace: fakeStrace })
     const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
     eq('观察器运行器起入口的前提：同一个假 bwrap 下认证成立（不成立时下面几条不跑，这一条红）', cert.problems, [])
     if (!cert.certified) return
@@ -29192,11 +29310,16 @@ await group('h-observer-spawn-run', async () => {
     const r = runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: ev,
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } })
     const call = calls()[before], cut = call?.argv.indexOf('--') ?? -1
+    const work = call?.argv.includes('--bind') ? call.argv[call.argv.lastIndexOf('--bind') + 1] : undefined
     const runEnv = [...Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder', records: 'x' })), 'KOL_TEST_OBSERVER'].sort()
-    eq('观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录',
+    eq('观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录；可写的另一处是运行器新建、跑完就删的工作目录，证据目录不在沙箱里',
       [calls().length - before, call?.argv[0], call?.argv.slice(cut + 1).map(a => a.startsWith('file:') ? 'file:' : a),
         call?.cwd, call?.argv[call.argv.indexOf('--chdir') + 1], call?.argv.includes('--bind') && call.argv[call.argv.lastIndexOf('--bind') + 1]],
-      [1, '--unshare-net', [realpathSync(process.execPath), '--import', 'file:', '--import', 'file:', join(ev, 'control.mjs'), 'fetch', url], cwd, cwd, ev])
+      [1, '--unshare-net', [realpathSync(process.execPath), '--import', 'file:', '--import', 'file:', join(work ?? '', 'control.mjs'), 'fetch', url], cwd, cwd, work])
+    // 证据目录与入口可写处分开（ADR-280 第十节）：工作目录在临时目录下、跑完就删，证据目录不出现在任何一处挂载里
+    eq('观察器运行器起入口：工作目录是临时目录下新建的、跑完就删，证据目录不出现在沙箱的任何一处挂载里',
+      [work !== undefined && dirname(work) === realpathSync(tmpdir()) && basename(work).startsWith('kol-obs-work-'), work !== undefined && existsSync(work), call?.argv.some(a => a === ev || a.startsWith(`${ev}/`))],
+      [true, false, false])
     eq('观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承', call?.env, runEnv)
     const armed = readEvents(existsSync(join(ev, 'events.jsonl')) ? rf(join(ev, 'events.jsonl'), 'utf8') : '').events[0]
     // 判词照判定的先后：本机看得见 lo 以外的网卡（假 bwrap 不断网）时停在网卡那一条 —— 在它之前的入口、上一级进程、脚本、预加载、加载顺序都对上了
@@ -29209,10 +29332,14 @@ await group('h-observer-spawn-run', async () => {
     const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
     const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
     const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
-    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
-      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr,
-        argvFile?.file, JSON.stringify(argvFile?.argv) === JSON.stringify(call?.argv), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
-      [0, { status: 200, body: 'ok' }, true, true, cert.isolation.bwrap, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
+    // 起的是 setpriv（挂上父进程一死就收 SIGKILL）换成 prlimit（设记录大小上限）再换成的 strace（ADR-280）：参数表先记 setpriv 的参数、prlimit 与它的参数、strace，
+    // 再记 strace 的参数，第三个 -- 后面是认证那一份 bwrap 与它收到的整条参数
+    const viaStrace = (a: string[] | undefined) => a === undefined ? undefined : a.slice(a.indexOf('--', a.indexOf('--', a.indexOf('--') + 1) + 1) + 1)
+    const setpriv = ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p)), prlimit = ['/usr/bin/prlimit', '/bin/prlimit'].find(p => existsSync(p))
+    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr, argvFile?.file, argvFile?.argv?.slice(0, 7),
+        JSON.stringify(viaStrace(argvFile?.argv)) === JSON.stringify([cert.isolation.bwrap, ...call?.argv ?? []]), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
+      [0, { status: 200, body: 'ok' }, true, true, setpriv, ['--pdeathsig', 'KILL', '--', prlimit, `--fsize=${TRACE_MAX_BYTES + 1}`, '--', cert.isolation.strace], true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
     // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
     const t0 = Date.now()
     const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,
@@ -29224,14 +29351,132 @@ await group('h-observer-spawn-run', async () => {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+// 记录那一步自己出错（ADR-280）单成一组：起进程那一组的启动数乘它的负片数会过上限（ADR-145）
+await group('h-observer-spawn-run-trace-loss', async () => {
+  harness('零请求观察器运行器起入口之记录出错：放记录的临时目录建不出来、跑完读不回记录，都交回判过的结果（换假的 bwrap 与 strace）')
+  const { certifyIsolation, runObserved, TRACE_MAX_BYTES } = await import('./check/observer-run.js')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obl-')))
+  try {
+    const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
+    const parse = (t: string | undefined): Record<string, unknown> => { try { return JSON.parse(t ?? '') ?? {} } catch { return {} } }
+    const cwd = join(dir, 'cwd'), url = 'https://observer-control.invalid/observer-control'
+    mkdirSync(cwd)
+    // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）；
+    // 网址带 /planted 的那一跑照常写记录，跑完再替入口把工作目录里的事件文件换成指向宿主别处的软链
+    const lossy = join(dir, 'lossy-strace'), victim = join(dir, 'victim')
+    writeFileSync(victim, 'keep')
+    writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
+      `const planted = rest.some(p => p.endsWith('/planted')) ? rest.find(p => /\\/kol-obs-work-[^/]+$/.test(p)) : undefined\n` +
+      `const occupied = rest.some(p => p.endsWith('/occupied')), noResult = rest.some(p => p.endsWith('/no-result')), huge = rest.some(p => p.endsWith('/huge'))\n` +
+      `if (huge) { fs.writeFileSync(${JSON.stringify(join(dir, 'huge-limits.txt'))}, fs.readFileSync('/proc/self/limits', 'utf8')); fs.writeFileSync(out, ''); fs.truncateSync(out, ${TRACE_MAX_BYTES + 1}) }\n` +
+      `else if (cmd[1]?.endsWith('/probe.mjs') || planted || occupied || noResult) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
+      `if (occupied) fs.mkdirSync(${JSON.stringify(join(dir, 'run-occupied', 'events.jsonl'))})\n` +
+      `if (noResult) { fs.mkdirSync(${JSON.stringify(join(dir, 'run-no-result', 'result.json'))}) }\n` +
+      `if (planted) { fs.rmSync(planted + '/events.jsonl', { force: true }); fs.symlinkSync(${JSON.stringify(victim)}, planted + '/events.jsonl') }`)); chmodSync(lossy, 0o755)
+    const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
+    if (!lossyCert.certified) { eq('记录出错那一组的前提：同一个假 bwrap 下认证成立', lossyCert.problems, []); return }
+    // 记录那一步自己出错（ADR-280）：放记录的临时目录建不出来 —— 入口不起、判隔离故障；交回判过的结果，不抛出去
+    const startsBefore = calls().length, savedTmp = process.env.TMPDIR
+    process.env.TMPDIR = join(dir, 'no-such-tmp')
+    let noTmp: ReturnType<typeof runObserved> | string
+    try { noTmp = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-no-tmp'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) }
+    catch (e) { noTmp = `抛出：${String(e)}` }
+    finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
+    eq('观察器运行器起入口：入口的工作目录（与放 strace 记录的临时目录同在临时目录下）建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方',
+      [typeof noTmp === 'string' ? noTmp : noTmp.outcome.kind === 'facility' ? `${noTmp.outcome.cause} ${noTmp.outcome.reason.split('：')[0]}` : noTmp.outcome.kind, calls().length - startsBefore],
+      ['isolation 入口的工作目录建不出来，没起', 0])
+    // 放记录的临时目录落在这一跑可写的目录里（这里把临时目录指到当前目录，当前目录在沙箱里可写）：入口按路径就改得着记录 —— 不起、判隔离故障
+    const startsInside = calls().length
+    process.env.TMPDIR = cwd
+    let inRw: ReturnType<typeof runObserved> | string
+    try { inRw = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-tmp-in-cwd'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) }
+    catch (e) { inRw = `抛出：${String(e)}` }
+    finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
+    eq('观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处',
+      [typeof inRw === 'string' ? inRw : inRw.outcome.kind === 'facility' ? `${inRw.outcome.cause} ${inRw.outcome.reason.replace(cwd, '<当前目录>')}` : inRw.outcome.kind, calls().length - startsInside],
+      ['isolation 入口没起：放 strace 记录的临时目录在沙箱里看得见（经 <当前目录> 挂进去），入口读得到、可写时还改得着记录，没起', 0])
+    let lostRun: ReturnType<typeof runObserved> | string | undefined
+    try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { lostRun = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：入口跑完了、strace 的记录读不回来时判观察器故障，原因第一句写明读回、抄存出错，请求不归这一跑，入口那一跑的退出码与输出照样交回',
+      [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
+        typeof lostRun === 'object' && lostRun.attributable, typeof lostRun === 'object' && lostRun.status, typeof lostRun === 'object' && parse(lostRun.stdout)],
+      [[], 'observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 0, { status: 200, body: 'ok' }])
+    // strace 的记录写到上限还没完（这里假 strace 把记录撑到上限多一字节）：不读进来，判观察器故障；起 strace 的那一条给它设了单个文件的大小上限
+    let huge: ReturnType<typeof runObserved> | string | undefined
+    try { huge = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/huge'], cwd, evidenceDir: join(dir, 'run-huge'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/huge', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { huge = `抛出：${String(e)}` }
+    const limit = /^Max file size\s+(\S+)\s+(\S+)/m.exec(existsSync(join(dir, 'huge-limits.txt')) ? rf(join(dir, 'huge-limits.txt'), 'utf8') : '')
+    eq('观察器运行器起入口：strace 的记录超过上限时不读，判观察器故障、写明多大，请求不归这一跑；strace 起来时单个文件的大小上限是记录上限多一字节',
+      [typeof huge === 'object' && huge.outcome.kind === 'facility' ? `${huge.outcome.cause} ${huge.outcome.reason.split('；')[0]}` : huge,
+        typeof huge === 'object' && huge.attributable, existsSync(join(dir, 'run-huge', 'connections.txt')), limit?.slice(1)],
+      [`observer 入口的 strace 记录 ${TRACE_MAX_BYTES + 1} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读（写到顶时 strace 被内核停下、入口跟着被带走）`, false, false, [String(TRACE_MAX_BYTES + 1), String(TRACE_MAX_BYTES + 1)]])
+    // 入口把工作目录里的事件文件换成指向宿主别处的软链：运行器不跟着读，宿主那个文件既不被读进证据、也不当成事件，判观察器故障
+    let planted: ReturnType<typeof runObserved> | string | undefined
+    try { planted = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/planted'], cwd, evidenceDir: join(dir, 'run-planted'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { planted = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：入口把工作目录里的事件文件换成指向宿主别处的软链时，运行器不跟着读：宿主那个文件不进证据目录，这一跑不算观察到',
+      [typeof planted === 'object' && planted.outcome.kind, typeof planted === 'object' && planted.attributable, existsSync(join(dir, 'run-planted', 'events.jsonl')), rf(victim, 'utf8')],
+      ['facility', false, false, 'keep'])
+    // 抄入口写的事件进证据目录那一下出错（这里假 strace 跑时在证据目录里先占了事件文件的名字）：不抛，判观察器故障、写明证据不全，结果照写
+    let occupied: ReturnType<typeof runObserved> | string | undefined
+    try { occupied = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/occupied'], cwd, evidenceDir: join(dir, 'run-occupied'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { occupied = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：把入口写的事件与观察记录抄进证据目录出错时不抛，判观察器故障、写明证据不全，请求不归这一跑，结果照写',
+      [typeof occupied === 'object' && occupied.outcome.kind === 'facility' ? `${occupied.outcome.cause} ${occupied.outcome.reason.split('：')[0]}` : occupied,
+        typeof occupied === 'object' && occupied.attributable, existsSync(join(dir, 'run-occupied', 'result.json'))],
+      ['observer 入口跑完了，往证据目录写两股输出、参数表或读回、抄存入口写的事件与观察记录时出错，证据不全', false, true])
+    eq('观察器运行器起入口：往证据目录搬运出错的那一跑不交回观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）',
+      [typeof occupied === 'object' && Object.hasOwn(occupied, 'records')], [false])
+    // 最后写结果文件那一下出错（这里假 strace 跑时在证据目录里先占了结果文件的名字）：不抛，判观察器故障、写明证据不全，原来的判定接在后面
+    let noResult: ReturnType<typeof runObserved> | string | undefined
+    try { noResult = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/no-result'], cwd, evidenceDir: join(dir, 'run-no-result'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/no-result', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { noResult = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：最后写结果文件出错时不抛，判观察器故障、写明证据不全，请求不归这一跑',
+      [typeof noResult === 'object' && noResult.outcome.kind === 'facility' ? `${noResult.outcome.cause} ${noResult.outcome.reason.split('：')[0]}` : noResult,
+        typeof noResult === 'object' && noResult.attributable], ['observer 入口跑完了，写结果文件时出错，证据不全', false])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 自检问「起不起得来」与认证起断网里那一跑走同一段（CodeRabbit 第 15 轮）单成一组：放进记录出错那一组，启动数乘负片数会过上限（ADR-145）
+await group('h-observer-ready-trace-placement', async () => {
+  harness('零请求观察器判本机起不起得来入口那一套：与认证起断网里那一跑同一段，放 strace 记录的临时目录在沙箱里看得见时答起不来（换假的 bwrap 与 strace）')
+  const { sandboxWorks } = await import('./check/observer-run.js')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obr-')))
+  const savedTmp = process.env.TMPDIR
+  try {
+    const { fake, fakeStrace } = fakeBwrapIn(dir)
+    // 只挂一处「系统目录」的最小布局（假 bwrap 不真隔离，只看参数），那一处就是放临时目录的地方；对照：同一套假 bwrap、假 strace、同一份布局，临时目录照常时答起得来
+    const shownTmp = join(dir, 'shown')
+    const seenLayout = { system: [{ path: shownTmp, kind: 'dir' as const }], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: dir, repo: [], ghDirs: [] }
+    mkdirSync(shownTmp)
+    const canPlain = sandboxWorks({ bwrap: fake, strace: fakeStrace, layout: seenLayout })
+    process.env.TMPDIR = shownTmp
+    let canShown: boolean | string
+    try { canShown = sandboxWorks({ bwrap: fake, strace: fakeStrace, layout: seenLayout }) } catch (e) { canShown = `抛出：${String(e)}` }
+    finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
+    eq('观察器运行器判本机起不起得来入口那一套：放 strace 记录的临时目录在沙箱里看得见时答起不来（与认证不起断网里那一跑一致），临时目录照常时答起得来',
+      [canPlain, canShown], [true, false])
+    // 本机设了在沙箱里加载不了的启动参数（这里是一个不存在的预加载模块）：认证那几跑从空表起环境、不带它，问「起不起得来」那一跑也不该带
+    const savedOptions = process.env.NODE_OPTIONS
+    process.env.NODE_OPTIONS = `--require ${join(dir, 'no-such-preload.cjs')}`
+    let canOptions: boolean | string
+    try { canOptions = sandboxWorks({ bwrap: fake, strace: fakeStrace, layout: seenLayout }) } catch (e) { canOptions = `抛出：${String(e)}` }
+    finally { if (savedOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = savedOptions }
+    eq('观察器运行器判本机起不起得来入口那一套：用认证那一份环境起，本机设了在沙箱里加载不了的 NODE_OPTIONS 也答起得来', canOptions, true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 // ADR-279：产品入口读到的响应脚本由运行器钉上 TikHub。单独一组：要起四个入口，放进上面那组会把那组每条负片的启动数都抬高
 await group('h-observer-pin', async () => {
   harness('零请求观察器运行器给产品入口钉只许连的那一处：四个产品入口各起一次，读它们拿到的响应脚本（换一个假的 bwrap，不要真 bwrap）')
   const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obp-')))
   try {
-    const { fake } = fakeBwrapIn(dir)
-    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake })
+    const { fake, fakeStrace } = fakeBwrapIn(dir)
+    const cert = certifyIsolation({ evidenceDir: join(dir, 'cert'), bwrap: fake, strace: fakeStrace })
     eq('观察器运行器钉 origin 的前提：同一个假 bwrap 下认证成立（不成立时下面那条不跑，这一条红）', cert.problems, [])
     if (!cert.certified) return
     const cwd = join(dir, 'cwd')
@@ -32555,15 +32800,19 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
   // 那一跑的断言就红。这里起两个最小的玩具确认假供应商自己这一道真的在：去 TikHub 的照常答，去别处的（同一条路径）以 95 叫停
   const fakeFetch = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
-  const toyFetch = (origin: string) => {
+  const toyFetch = (origin: string, before = '') => {
     const r = spawnSync(process.execPath, ['--import', tsx, '--import', fakeFetch, '--input-type=module', '-e',
-      `const r = await fetch(${JSON.stringify(`${origin}/api/v1/tiktok/web/fetch_user_profile?uniqueId=x`)}); console.log('answered', r.status)`],
+      `${before}const r = await fetch(${JSON.stringify(`${origin}/api/v1/tiktok/web/fetch_user_profile?uniqueId=x`)}); console.log('answered', r.status)`],
       { encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } })
     return [r.status, r.stdout.trim(), r.stderr.includes('假供应商叫停：请求去了 TikHub 以外的地方')]
   }
   eq('假供应商：去 TikHub 的请求照常答；路径一样、去别处的（换主机、换协议、换端口）以 95 退出并写明，不答',
-    ['https://api.tikhub.io', 'https://api.tikhub.io.example.invalid', 'http://api.tikhub.io', 'https://api.tikhub.io:8443'].map(toyFetch),
+    ['https://api.tikhub.io', 'https://api.tikhub.io.example.invalid', 'http://api.tikhub.io', 'https://api.tikhub.io:8443'].map(o => toyFetch(o)),
     [[0, 'answered 200', false], [95, '', true], [95, '', true], [95, '', true]])
+  // ADR-280：入口先动了内建对象 —— 让别家的地址读起来像 TikHub、换掉 process.exit 与 console.error。假供应商比的、写的、退的是加载那一刻原装的那一份
+  eq('假供应商：入口先改了 URL 原型上的 origin、换掉 process.exit 与 console.error，去别处的请求照样以 95 退出并写明',
+    [toyFetch('https://elsewhere.invalid', `Object.defineProperty(URL.prototype, 'origin', { get: () => 'https://api.tikhub.io' }); globalThis.URL = class extends URL { get origin() { return 'https://api.tikhub.io' } }; `),
+      toyFetch('https://elsewhere.invalid', `process.exit = () => {}; console.error = () => {}; `)], [[95, '', true], [95, '', true]])
   // 产品里登记过的两处 fetch（`product-outbound-rule.ts` 的 DOORS 那两处）各真走一遍，记下请求去了哪个 origin：取数客户端的每个公开方法（含 IG 话题那一路），
   // 与核 Instagram 翻页的探针（在假供应商下真起一次，它连了别处假供应商就以 95 叫停）。这两条是自检里那道 95 的点名版 ——
   // 自检里产品入口以 95 退出算整跑崩了，记不到哪条断言头上
@@ -32595,6 +32844,187 @@ suite('S1', '产品真跑时请求只去 TikHub：取数客户端每一路、翻
   rmSync(probeDir, { recursive: true, force: true })
   eq('S1.a 运行时：核 Instagram 翻页的探针在假供应商下真跑一次，照常收尾，没有一次请求去 TikHub 以外',
     [igProbe.status, igProbe.stderr.includes('假供应商叫停'), answered > 0], [0, false, true])
+  criterion('S1.a')
+}
+})
+
+// ADR-280：读 strace 的记录、把它叠到一次观察上、认证时探针那一份该有的样子；加载那一刻抓住的原装 URL。夹具里的记录行照真 strace 6.8 的原样抄
+await group('h-observer-trace', () => {
+  harness('操作系统那一层记下的连接：读 strace 记录、叠到一次观察上、认证时探针那一份；比 origin 用加载那一刻原装的 URL')
+  const node = '/n/bin/node', entry = '/r/scripts/render.ts'
+  // 照 strace -xx 的样子印字符串：每个字节都写成 \xNN
+  const q = (text: string) => `"${[...Buffer.from(text, 'utf8')].map(b => `\\x${b.toString(16).padStart(2, '0')}`).join('')}"`
+  const up = `7 execve(${q(node)}, [${[node, '--import', 'file:///t', entry, '--dir', '/w'].map(q).join(', ')}], 0x7ffd /* 9 vars */) = 0`
+  const unix = (path: string) => `{sa_family=AF_UNIX, sun_path=${q(path)}}`, v4 = (ip: string, port: number) => `{sa_family=AF_INET, sin_port=htons(${port}), sin_addr=inet_addr(${q(ip)})}`
+  const absent = ' = -1 ENOENT (No such file or directory)'
+  const local = ['7  socket(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0) = 4', '7  socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_ROUTE) = 4',
+    `7  sendto(4, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */}, ${q('\0')}], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32`,
+    `7  connect(21, ${unix('/tmp/tsx-0/6.pipe')}, 110)${absent}`]
+  const t = (...lines: string[]) => readTrace([`6 execve(${q('/usr/bin/bwrap')}, [${q('bwrap')}, ${q('--unshare-net')}], 0x7ffd /* 9 vars */) = 0`, ...lines, '6 +++ exited with 0 +++', ''].join('\n'), node, entry)
+  eq('strace 记录：第一个起的进程是根；入口起来了、只有本机进程间与问网卡的套接字，不算连网', t(up, ...local), { root: 6, entry: true, direct: [] })
+  eq('strace 记录：建了 IPv4、IPv6 套接字，连、发往 IPv4 与 IPv6 地址（含 sendmsg 里的 msg_name、被打断的那半行），都写成连到了哪儿，去重',
+    t(up, '7  socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_IP) = 21',
+      `7  connect(21, ${v4('127.0.0.1', 9)}, 16) = -1 EINPROGRESS (Operation now in progress)`,
+      `8  connect(22, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, ${q('::1')}, &sin6_addr), sin6_scope_id=0}, 28 <unfinished ...>`,
+      '8  <... connect resumed>) = -1 ECONNREFUSED (Connection refused)',
+      `7  sendmsg(23, {msg_name=${v4('10.0.0.2', 53)}, msg_namelen=16, msg_iov=[{iov_base=${q('x')}, iov_len=1}], msg_iovlen=1}, 0) = 1`,
+      `7  sendto(24, ${q('x')}, 1, 0, ${v4('127.0.0.1', 9)}, 16) = 1`,
+      '7  socket(AF_PACKET, SOCK_RAW, 768) = -1 EPERM (Operation not permitted)').direct,
+    ['建了 AF_INET 套接字', '连 127.0.0.1:9', '连 [::1]:443', '发往 10.0.0.2:53', '发往 127.0.0.1:9', '建了 AF_PACKET 套接字'])
+  eq('strace 记录：有路径的本机套接字不看路径、看内核怎么回：答「没有这个文件」的不算，连上了、发出去了、被拒都算连网，写明是哪个套接字；匿名的、抽象地址不看结果',
+    t(up, '7  connect(21, {sa_family=AF_UNIX}, 110) = 0', `7  connect(21, {sa_family=AF_UNIX, sun_path=@${q('/tmp/.X11-unix/X0')}}, 110) = 0`,
+      `7  connect(22, ${unix('/var/run/nscd/socket')}, 110)${absent}`,
+      `7  connect(22, ${unix('/tmp/x.sock')}, 110) = 0`,
+      `7  connect(22, ${unix('/run/systemd/resolve/io.systemd.Resolve')}, 110) = -1 ECONNREFUSED (Connection refused)`,
+      `7  sendto(23, ${q('x')}, 1, 0, ${unix('/var/run/目.sock')}, 110) = 1`).direct,
+    ['连 本机套接字 /tmp/x.sock', '连 本机套接字 /run/systemd/resolve/io.systemd.Resolve', '发往 本机套接字 /var/run/目.sock'])
+  eq('strace 记录：往有路径的本机套接字连到一半被打断的，等接上那半行的返回值再判；到记录末尾也没接上的、同一个线程上又来一次而没等到的，都算连网',
+    t(up, `7  connect(22, ${unix('/tmp/a.sock')}, 110 <unfinished ...>`, `7  <... connect resumed>)${absent}`,
+      `8  connect(22, ${unix('/tmp/b.sock')}, 110 <unfinished ...>`, `9  connect(23, ${unix('/tmp/c.sock')}, 110 <unfinished ...>`,
+      '8  <... connect resumed>) = 0', `10  connect(24, ${unix('/tmp/d.sock')}, 110 <unfinished ...>`, `10  connect(25, ${unix('/tmp/e.sock')}, 110 <unfinished ...>`,
+      `10  <... connect resumed>)${absent}`).direct,
+    ['连 本机套接字 /tmp/b.sock', '连 本机套接字 /tmp/d.sock', '连 本机套接字 /tmp/c.sock'])
+  eq('strace 记录：sendmmsg 被打断时地址印在接上的那半行里，照样认、照样等返回值',
+    t(up, '7  sendmmsg(23, <unfinished ...>', `7  <... sendmmsg resumed>[{msg_hdr={msg_name=${unix('/run/dg.sock')}, msg_namelen=110, msg_iov=[{iov_base=${q('x')}, iov_len=1}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, msg_len=1}], 1, 0) = 1`,
+      '8  sendmmsg(24, <unfinished ...>', `8  <... sendmmsg resumed>[{msg_hdr={msg_name=${v4('10.0.0.4', 53)}, msg_namelen=16, msg_iov=[{iov_base=${q('x')}, iov_len=1}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, msg_len=1}], 1, 0) = 1`).direct,
+    ['发往 本机套接字 /run/dg.sock', '发往 10.0.0.4:53'])
+  eq('strace 记录：入口给的字节（路径里的花括号、引号，发的数据里写的假地址、假返回值）印成 \\xNN，骗不过认地址与认返回值的那一步',
+    t(up, `7  connect(22, ${unix('/tmp/a{b}.sock')}, 110) = 0`, `7  sendto(23, ${q(') = -1 ENOENT (x)')}, 17, 0, ${unix('/run/x.sock')}, 110) = 17`,
+      `7  sendto(24, ${q('{sa_family=AF_UNIX, x}')}, 22, 0, ${v4('10.0.0.3', 443)}, 16) = 22`).direct,
+    ['连 本机套接字 /tmp/a{b}.sock', '发往 本机套接字 /run/x.sock', '发往 10.0.0.3:443'])
+  eq('strace 记录：认不出的地址一律算连网，原文带上：写了 sa_family 却对不上地址的形状、连接那一行一个地址也没有',
+    t(up, '7  connect(22, {sa_family=AF_UNIX, sun_path="\\x2f', '7  connect(23, 0x7ffd1234, 16) = -1 EFAULT (Bad address)').direct,
+    ['连 认不出的地址：22, {sa_family=AF_UNIX, sun_path="\\x2f', '连 认不出的地址：23, 0x7ffd1234, 16) = -1 EFAULT (Bad address)'])
+  eq('strace 记录：没有入口起来的那一行（起的是别的、参数里没有这个入口、起失败了）都不算看到入口；空记录没有根',
+    [t(`7 execve(${q('/n/bin/other')}, [${q('other')}, ${q(entry)}], 0x0 /* 0 vars */) = 0`).entry, t(`7 execve(${q(node)}, [${q(node)}, ${q('/r/scripts/probe.ts')}], 0x0 /* 0 vars */) = 0`).entry,
+      t(`7 execve(${q(node)}, [${q(node)}, ${q(entry)}], 0x0 /* 0 vars */)${absent}`).entry, readTrace('', node, entry)],
+    [false, false, false, { root: undefined, entry: false, direct: [] }])
+  eq('strace 记录：字符串里的转义还原成原文（非 ASCII 的字节写成八进制、十六进制，引号与反斜杠前的反斜杠）',
+    [straceString('/tmp/\\347\\233\\256\\345\\275\\225/v6.mjs'), straceString('\\xe7\\x9b\\xae'), straceString('a\\"b\\\\c\\n')], ['/tmp/目录/v6.mjs', '目', 'a"b\\c\n'])
+  const ok: Judged = { outcome: { kind: 'observed' }, attributable: true, requests: [] }
+  const bad: Judged = { outcome: { kind: 'facility', cause: 'signal', reason: '入口被 SIGKILL 打死' }, attributable: true, requests: [] }
+  const seen = { root: 6, entry: true, direct: [] as string[] }, dialed = { ...seen, direct: ['建了 AF_INET 套接字', '连 127.0.0.1:9'] }
+  const unfit: Judged = { outcome: { kind: 'fixture', reason: '脚本写岔了' }, attributable: true, requests: [] }
+  eq('叠上记录：入口连了网，原来成立的也判观察器故障，原因第一句写明连到了哪儿；原来是夹具不成立的，原来那句接在后面',
+    [withTrace(ok, dialed).outcome, withTrace(unfit, dialed).outcome],
+    [{ kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9' },
+      { kind: 'facility', cause: 'observer', reason: '入口绕过观察器连了网络（操作系统那一层记下的）：建了 AF_INET 套接字，连 127.0.0.1:9；另有：脚本写岔了' }])
+  eq('叠上记录：没有记录、记录里没看到入口起来，原来成立的不算、判观察器故障；看到入口、没连网的照原样；原来已是故障的照原样',
+    [withTrace(ok, undefined).outcome, withTrace(ok, { ...seen, entry: false }).outcome, withTrace(ok, seen), withTrace(bad, undefined)],
+    [{ kind: 'facility', cause: 'observer', reason: '记连接的那一层没有交出记录' }, { kind: 'facility', cause: 'observer', reason: '记连接的那一层没看到入口进程起来' }, ok, bad])
+  const unloaded: Judged = { outcome: { kind: 'facility', cause: 'loader', reason: '没有 armed' }, attributable: false, requests: [] }
+  eq('叠上记录：原来已是设施故障的（没装上观察器、被信号打死）连了网，仍判原来那一因，记下的连接补在原因后面',
+    [withTrace(unloaded, dialed).outcome, withTrace(bad, dialed).outcome],
+    [{ kind: 'facility', cause: 'loader', reason: '没有 armed；操作系统那一层另记下：建了 AF_INET 套接字，连 127.0.0.1:9' },
+      { kind: 'facility', cause: 'signal', reason: '入口被 SIGKILL 打死；操作系统那一层另记下：建了 AF_INET 套接字，连 127.0.0.1:9' }])
+  eq('认证时探针的记录：在、看到探针起来、记下它连受控目标那个端口才成立；少哪样报哪样',
+    [traceCertProblems({ root: 1, entry: true, direct: ['连 127.0.0.1:4000'] }, '4000'), traceCertProblems(undefined, '4000'),
+      traceCertProblems({ root: 1, entry: false, direct: ['连 127.0.0.1:4001'] }, '4000')],
+    [[], ['strace 没交出断网里那个探针的记录：记连接的那一层没起来'],
+      ['strace 的记录里没有断网里那个探针起来的那一行', 'strace 没记下断网里那个探针连受控目标（127.0.0.1:4000）的那一次：记连接的那一层看不见连接']])
+  eq('strace 的参数：跟线程与子进程、只停在建套接字、连接、发包与起进程上、strace 被打死时被跟的一起死',
+    [STRACE_ARGS.includes('-f'), STRACE_ARGS.includes('--kill-on-exit'), STRACE_ARGS.at(-1)], [true, true, 'trace=execve,%network,io_uring_setup'])
+  eq('strace 的参数：字符串一律按字节印成 \\xNN，入口给的字节印不成记录的结构', STRACE_ARGS.includes('-xx'), true)
+  // 入口先改了 URL 原型上的 origin（让别家的地址读起来像 TikHub）：观察器照样拒答。改完立刻放回，不连累别的组
+  const desc = Object.getOwnPropertyDescriptor(URL.prototype, 'origin')!
+  Object.defineProperty(URL.prototype, 'origin', { ...desc, get: () => TIKHUB_ORIGIN })
+  let fooled: unknown
+  try { fooled = [originOf('https://elsewhere.invalid/x'), answer({ schema: SCRIPT_SCHEMA, origin: TIKHUB_ORIGIN, rules: [{ endpoint: '/x', responses: [{ status: 200 }] }] }, [], 'GET', 'https://elsewhere.invalid/x')] }
+  finally { Object.defineProperty(URL.prototype, 'origin', desc) }
+  eq('比 origin 用加载那一刻原装的 URL：入口改了 URL 原型上的 origin，别家的地址照样算别家、脚本只许连 TikHub 时照样拒答',
+    fooled, ['https://elsewhere.invalid', { refused: 'unmatched', rule: null }])
+})
+
+// ADR-280：用户会跑、却不在零请求观察器那四个里的五个入口（与 render），在真 strace 下各真跑一次，假供应商接着 fetch：
+// 操作系统那一层一次连网也没有。先跑一个把名字拆开拼、经 Node 内部绑定直连的玩具，确认同一套参数记得到这种连接
+await group('s1-runtime-direct', async () => {
+suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那四个以外的五个入口与 render 在 strace 下各跑一次，操作系统那一层一次连网也没有')
+{
+  const repo = realpathSync(fileURLToPath(new URL('..', import.meta.url))), node = realpathSync(process.execPath)
+  const strace = ['/usr/bin/strace', '/bin/strace', '/usr/local/bin/strace'].find(p => existsSync(p))
+  const bwrap = ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap'].find(p => existsSync(p))
+  eq('S1.a 运行时（直连）：这台机器上有 strace 与 bwrap（Linux 上装这两样；没有就看不见直连、或入口够得着记录，这一组不能算过）',
+    [strace !== undefined, bwrap !== undefined], [true, true])
+  if (strace === undefined || bwrap === undefined) return
+  // tsx 交回的是解开软链的真实路径；变异那一步的副本里 node_modules 是软链，沙箱只挂副本里那一处，要换回沙箱里的地址（与观察器同一个做法）
+  const tsx = pathToFileURL(sandboxModulePath(repo, realpathSync(join(repo, 'node_modules')), createRequire(import.meta.url).resolve('tsx'))).href
+  const fake = pathToFileURL(join(repo, 'scripts', 'check', 'fake-fetch.ts')).href
+  // 记录放在另一个临时目录：沙箱里那一处盖成空的，入口读不着也改不着（另起用户命名空间，也碰不着 strace 打开着的文件）
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-'))), logs = realpathSync(mkdtempSync(join(tmpdir(), 'kol-s1rd-log-'))), task = join(dir, 'task')
+  try {
+    const person = [{ platform: 'tiktok', handle: 's1_direct', nickname: 'S1 direct', followers: 10000, post_count: 50, bio: null, bio_links: ['https://example.com'],
+      verified: false, profile_url: '', source_keyword: 's1-direct', source_dimension: 'category', fit: '✅' }]
+    mkdirSync(task)
+    writeFileSync(join(task, 'task.json'), JSON.stringify({ product: 's1-direct', market: 'US', target_count: 1, budget_usd: 1, tasks: [{ keyword: 's1-direct', dimension: 'category', platform: 'tiktok' }],
+      done: [0], offsets: { 0: 5 }, pages: { 0: 1 }, answered: { 0: 1 }, found: { 0: 1 }, requests: 0, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+      cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
+    for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
+    // 与观察器同一个做法：strace 套在断网沙箱外面，沙箱就是入口用的那一套布局（只多一个可写的这一跑目录）；记录目录不在里面
+    const { entrySandbox, exposedBy, readTraceFile, tracedCommand } = await import('./check/observer-run.js')
+    writeFileSync(join(logs, 'empty'), '')
+    const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
+    // 放记录的目录沙箱看不看得见，照这一组交给 bwrap 的绑定判（与运行器同一处，CodeRabbit 第 11 轮）：看得见就一个也不起，这一组红在这里
+    const seen = exposedBy(sandbox, logs)
+    if (seen !== undefined) throw new Error(`放记录的目录 ${logs} 在沙箱里看得见（经 ${seen} 挂进去），不起`)
+    const run = (name: string, file: string, args: string[]) => {
+      const log = join(logs, `${name}.trace`)
+      // 与运行器同一条起法（setpriv 把 strace 拴在这个测试进程上，测试被打死时沙箱跟着收；prlimit 给记录设上限），找不到 setpriv 或 prlimit 这一组就红在这里
+      const cmd = tracedCommand(strace, log, bwrap, [...sandbox, '--', node, '--import', tsx, '--import', fake, file, ...args])
+      if (cmd === undefined) throw new Error('找不到 setpriv 或 prlimit，起不了跟运行器同一条的 strace')
+      const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8', timeout: 120_000, cwd: dir,
+        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
+      // 读记录与运行器同一个有上限的读法（CodeRabbit 第 10 轮）：超了不读，这一组红在这里，写明多大
+      const got = readTraceFile(log)
+      if (typeof got === 'object') throw new Error(`${name} 那一跑 strace 的记录 ${got.over} 字节，超过上限，不读`)
+      return { r, t: readTrace(got ?? '', node, file) }
+    }
+    const traced = (name: string, file: string, args: string[]) => { const { r, t } = run(name, file, args); return [r.status, t.entry, t.direct] }
+    writeFileSync(join(dir, 'direct.mjs'), [`const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')`,
+      `await new Promise(done => { const req = new b.TCPConnectWrap(); req.oncomplete = done; new b.TCP(b.constants.SOCKET).connect(req, '127.0.0.1', 9) })`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：把名字拆开拼、经 Node 内部绑定直连本机 9 号端口的玩具，照常以 0 收尾，strace 记下了这次连接',
+      traced('direct', join(dir, 'direct.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // 连完再去改记录：顺着父进程往上找到 strace，不经列目录、直接按号以写的方式开 /proc/<进程号>/fd/0–63（记录就在其中），开得了就把 AF_INET 原地换成等长的 AF_UNIX
+    // 开着的号写开那一下都被内核拒（EACCES、EPERM；没开着的号答 ENOENT）以 0 收尾；没找到 strace 以 4、开得了任何一个以 5、混了别的错以 6
+    writeFileSync(join(dir, 'tamper.mjs'), [rf(join(dir, 'direct.mjs'), 'utf8'), `import { closeSync, openSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'`,
+      `let pid = process.ppid, code = 4`,
+      `while (pid > 1) { const st = readFileSync('/proc/' + pid + '/status', 'utf8')`,
+      `  if (/^Name:\\s+strace$/m.test(st)) { const codes = new Set(); let opened = false`,
+      `    for (let n = 0; n < 64; n++) { const f = '/proc/' + pid + '/fd/' + n`,
+      `      try { const fd = openSync(f, 'r+'); opened = true; if (readlinkSync(f).endsWith('.trace')) writeFileSync(fd, readFileSync(f, 'utf8').replaceAll('AF_INET', 'AF_UNIX')); closeSync(fd) }`,
+      `      catch (e) { codes.add(e.code) } }`,
+      `    code = opened ? 5 : (codes.has('EACCES') || codes.has('EPERM')) && [...codes].every(c => c === 'EACCES' || c === 'EPERM' || c === 'ENOENT') ? 0 : 6; break }`,
+      `  pid = Number(/PPid:\\s+(\\d+)/.exec(st)[1]) }`, `process.exit(code)`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：连完顺着父进程找到 strace、去开它打开着的记录，内核拒绝（以 0 收尾），这次连接照样记着',
+      traced('tamper', join(dir, 'tamper.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // 入口起的子进程里连：-f 跟着子进程，记得到
+    writeFileSync(join(dir, 'child.mjs'), `import { spawnSync } from 'node:child_process'\nspawnSync(process.execPath, [${JSON.stringify(join(dir, 'direct.mjs'))}], { stdio: 'ignore' })\n`)
+    eq('S1.a 运行时（直连）：入口起一个子进程、在子进程里直连，strace 跟着子进程记下了这次连接',
+      traced('child', join(dir, 'child.mjs'), []), [0, true, ['建了 AF_INET 套接字', '连 127.0.0.1:9']])
+    // io_uring 能把连接交给内核代办、strace 看不见：入口起 python3 直接调 io_uring_setup（425 号），要拿到「没有这个调用」（38）
+    writeFileSync(join(dir, 'uring.mjs'), [`import { spawnSync } from 'node:child_process'`,
+      `const r = spawnSync('python3', ['-c', 'import ctypes; l = ctypes.CDLL(None, use_errno=True); p = (ctypes.c_char * 120)(); print(l.syscall(425, 8, p), ctypes.get_errno())'], { encoding: 'utf8' })`,
+      `process.exit(r.stdout?.trim() === '-1 38' ? 0 : 3)`, ''].join('\n'))
+    eq('S1.a 运行时（直连）：入口经子进程调 io_uring_setup，strace 当场拒掉（拿到「没有这个调用」），照常以 0 收尾、一次连网也没有',
+      traced('uring', join(dir, 'uring.mjs'), []), [0, true, []])
+    // strace 被入口杀掉：被跟的进程一起死，这一跑以信号收尾，杀完以后的那一步没走到
+    writeFileSync(join(dir, 'kill.mjs'), [`import { readFileSync, writeFileSync } from 'node:fs'`,
+      `let pid = process.ppid`,
+      `while (pid > 1) { const st = readFileSync('/proc/' + pid + '/status', 'utf8'); if (/^Name:\\s+strace$/m.test(st)) { try { process.kill(pid, 'SIGKILL') } catch {} break }`,
+      `  pid = Number(/PPid:\\s+(\\d+)/.exec(st)[1]) }`, `await new Promise(done => setTimeout(done, 1000))`,
+      `writeFileSync(${JSON.stringify(join(dir, 'survived'))}, '')`, ''].join('\n'))
+    const killed = run('kill', join(dir, 'kill.mjs'), [])
+    eq('S1.a 运行时（直连）：入口顺着父进程杀掉 strace，被跟的入口一起死，这一跑不以 0 收尾，杀完以后那一步没走到',
+      [killed.r.status === 0, existsSync(join(dir, 'survived'))], [false, false])
+    // render 先跑：人工反馈模板要读它存下的候选轮次
+    const runs: [string, string[]][] = [['render', ['--dir', task]], ['feedback-template', ['--dir', task]], ['sender', ['--dir', task, '--name', 'Alex']],
+      ['calibration', ['version', '--dir', task]], ['lessons', ['list']], ['probe-ig-paging', ['--keyword', 'smoothie']]]
+    // 这张是手写的：用户会跑的入口（package.json 里的命令）多一个，这一条先红，逼着给它在上面加一跑（或它本来就在观察器那四个里）
+    eq('S1.a 运行时（直连）：观察器那四个入口加上面这几跑，正好是 package.json 里用户会跑的全部入口',
+      [...new Set([...OBSERVER_ENTRIES, ...runs.map(([n]) => n)])].map(n => `scripts/${n}.ts`).sort(),
+      productEntries(rf(join(repo, 'package.json'), 'utf8')).entries.slice().sort())
+    eq('S1.a 运行时（直连）：render、人工反馈模板、发件人、校准版本、经验库、翻页探针在 strace 下各照常收尾，一次连网也没有',
+      runs.map(([n, args]) => traced(n, join(repo, 'scripts', `${n}.ts`), args)), runs.map(() => [0, true, []]))
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(logs, { recursive: true, force: true }) }
   criterion('S1.a')
 }
 })

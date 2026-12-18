@@ -10,7 +10,8 @@
     "scripts/check/selfcheck-spawn-notes.ts": "自检记当前目录（ADR-212）：要把起进程的那几个函数换成先告诉自检这一次的参数再原样起，只能直接拿到那个模块（理由同计数预加载）；只许「测试文件」提到（ADR-222）",
     "scripts/check/product-outbound-rule.ts": "产品代码往外连的口的判定（ADR-278）：要认的「进程内部的口」名字写在常量里，本身不起进程，也不加载那个模块",
     "scripts/check/start-process.ts": "通用启动函数：挪过来的文件经它起进程，它起 git、经 shell、写法不对都当场抛错（ADR-219）",
-    "scripts/check/child-process-stand-in.ts": "起进程的替身：测试要看「交没交给 Node、交了什么」，得换掉模块对象上的函数、跑完换回，只能直接拿到那个模块；只交出替身、探子记下的参数与「现在换成了什么」，不交原函数；只许「测试文件」提到（ADR-223）"
+    "scripts/check/child-process-stand-in.ts": "起进程的替身：测试要看「交没交给 Node、交了什么」，得换掉模块对象上的函数、跑完换回，只能直接拿到那个模块；只交出替身、探子记下的参数与「现在换成了什么」，不交原函数；只许「测试文件」提到（ADR-223）",
+    "scripts/check/observer-rule.ts": "零请求观察器的判定：读 strace 的记录时要认 `execve` 这个系统调用的名字（看入口进程起来了没有，ADR-280），名字写在字符串里，本身不起进程"
   },
   "待挪": [],
   "测试文件": [

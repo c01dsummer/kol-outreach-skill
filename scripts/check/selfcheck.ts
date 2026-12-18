@@ -50,6 +50,7 @@ import {
 } from './claims.js'
 import { countingEnv, parseLaunchLog } from './launch-count.js'
 import { SELFCHECK_LAUNCHES_FILE, SELFCHECK_LAUNCHES_SCHEMA } from './launch-rule.js'
+import { sandboxWorks } from './observer-run.js'
 import { type Group, parseOnlyStrict, wanted } from './group-rule.js'
 import { type ShardRun, families, mergeShards, readShardReport, shardJobs, shardOrder } from './group-rule.js'
 import { type ProcessProbe, processEnded } from './jobs-rule.js'
@@ -13405,9 +13406,10 @@ group('lessons-entry', [], () => {
 
 // ---- 零请求观察器的认证入口（ADR-70「零请求观察器与外层断网」）----
 // 在临时目录里真起一遍认证入口，验的是接线：跑得完，汇总与退出码对得上，列出的证据都在、SHA256 对得上。这一跑**不是认证**。
-// 断网起不起得来随机器：另起一个最小的 bwrap 断网问一句，起得来就要认证成立、逐项成立；起不来就要认证不成立、
-// 一个入口也不起、以 1 退出 —— 两种都判，不跳过。期望的项数照认证入口的设计手数：断网 1、四个入口各两条、设施故障 10
-// （ADR-70「修复轮 1」从 6 加到 10：入口起线程、绕过 Worker 那一道起线程、起子进程、直连并吞掉失败）
+// 断网起不起得来随机器：拿入口用的那一整套（同一份 bwrap 布局、套着 strace）空跑一次问一句，起得来就要认证成立、逐项成立；起不来就要认证不成立、
+// 一个入口也不起、以 1 退出 —— 两种都判，不跳过。期望的项数照认证入口的设计手数：断网 1、四个入口各两条、设施故障 13
+// （ADR-70「修复轮 1」从 6 加到 10：入口起线程、绕过 Worker 那一道起线程、起子进程、直连并吞掉失败；
+// ADR-280 再加 3：经内部绑定直连由 strace 记下、直连后去改记录改不着、请求去了 TikHub 以外的别家）。ADR-280 起认证还要 strace，没装 strace 算起不来
 group('observer-cert-entry', [], () => {
   const out = join(tmp, 'observer-cert')
   const r = runToolBoth('observer-cert 在临时目录里跑一遍（接线，不是认证）', 'observer-cert', ['--out', out], process.cwd(), { status: 0, soft: [1] })
@@ -13416,14 +13418,15 @@ group('observer-cert-entry', [], () => {
   if (summary?.schema !== 'kol21-observer-cert/v1' || !Array.isArray(summary.items) || !Array.isArray(summary.evidence)) {
     failed++; console.error(`  ✗ observer-cert 汇总${SELFCHECK_FIXTURE_MARK}：summary.json 读不出或形状不对；${stderrTail(r.stderr)}`); return
   }
-  const netns = spawnSync('bwrap', ['--unshare-net', '--ro-bind', '/', '/', 'true'], { stdio: 'ignore', env: { PATH: '/usr/bin:/bin:/usr/local/bin' } }).status === 0
+  // 问的是入口用的那一整套（同一份 bwrap 布局、套着 strace），不是缩水的一句 bwrap（ADR-280 还上 ADR-222 那张「探针与认证用的沙箱参数不同」）
+  const netns = sandboxWorks()
   const items: { id: string; ok: boolean }[] = summary.items
   const ran = readdirSync(out).filter(n => /-(positive|zero)$|^fault-/.test(n))
-  console.log(`  · 本机${netns ? '起得来' : '起不来'} bwrap 断网；认证入口这一跑在临时目录里，不是认证`)
-  named('观察器认证入口：断网认证的结论与本机起不起得来 bwrap 断网一致，成立时四个入口的阳性、零记录与十条设施故障对照逐项成立，不成立时一个入口也不起',
-    netns ? summary.isolation?.certified === true && items.length === 19 && items.every(i => i.ok) && ran.length === 18
+  console.log(`  · 本机${netns ? '起得来' : '起不来'} bwrap 断网加 strace；认证入口这一跑在临时目录里，不是认证`)
+  named('观察器认证入口：断网认证的结论与本机起不起得来 bwrap 断网一致，成立时四个入口的阳性、零记录与十三条设施故障对照逐项成立，不成立时一个入口也不起',
+    netns ? summary.isolation?.certified === true && items.length === 22 && items.every(i => i.ok) && ran.length === 21
       : summary.isolation?.certified === false && items.length === 1 && ran.length === 0 && r.status === 1,
-    `bwrap 断网${netns ? '起得来' : '起不来'}，认证=${summary.isolation?.certified}，不成立的项：${items.filter(i => !i.ok).map(i => i.id).join('；') || '无'}，起过的对照目录 ${ran.length} 个`)
+    `bwrap 断网加 strace ${netns ? '起得来' : '起不来'}，认证=${summary.isolation?.certified}，不成立的项：${items.filter(i => !i.ok).map(i => i.id).join('；') || '无'}，起过的对照目录 ${ran.length} 个`)
   const head = askGit('rev-parse', 'HEAD')
   // 按字节算（证据里有 xlsx 这样的二进制文件）；不动本文件的 import 那几行
   const bytes = createRequire(import.meta.url)('node:crypto') as typeof import('node:crypto')

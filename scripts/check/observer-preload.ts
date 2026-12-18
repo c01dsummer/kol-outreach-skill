@@ -30,13 +30,15 @@ import { networkInterfaces } from 'node:os'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import {
-  API_KEY_PLACEHOLDER, OBSERVER_EXIT, OBSERVER_MARK, answer, scriptProblems, type ResponseScript, type ScriptResponse,
+  API_KEY_PLACEHOLDER, OBSERVER_EXIT, OBSERVER_MARK, answer, originOf, scriptProblems, type ResponseScript, type ScriptResponse,
 } from './observer-rule.js'
 import { BEAT_SOURCE } from '../lib/lock-beat-source.js'
 
 // 加载这一刻的写函数：入口后来换掉 fs 的，事件照样写得进
 const { openSync, writeSync, readFileSync, realpathSync } = fs
 const { getEnvironmentData, isMainThread, setEnvironmentData, threadId } = workerThreads
+// 加载这一刻 Request 取地址的读取器（ADR-280）：入口后来改了它，交给 fetch 的那个 Request 去哪儿照样读得准
+const requestUrl = Object.getOwnPropertyDescriptor(Request.prototype, 'url')!.get!, apply = Reflect.apply
 const raw = process.env.KOL_TEST_OBSERVER
 delete process.env.KOL_TEST_OBSERVER
 /** 主线程交给后起线程的那一份（运行 id、事件文件的描述符）用的键 */
@@ -44,10 +46,15 @@ const HANDOFF = 'kol-test-observer'
 
 let fd: number | undefined
 let run = ''
+// 加载那一刻的退出函数（ADR-280）：入口后来换掉 process.exit 或它最后调的 process.reallyExit，叫停照样退得出去
+type Exits = { exit: (code: number) => never; reallyExit: (code: number) => never }
+const { exit, reallyExit } = process as unknown as Exits
 /** 叫停。主线程里整个入口进程退出；别的线程里只结束那个线程 —— 故障已经记在事件里，判的一侧照样判观察器故障 */
 function stop(why: string): never {
   try { writeSync(2, `${OBSERVER_MARK} ${why}\n`) } catch { /* 照样叫停 */ }
-  process.exit(OBSERVER_EXIT)
+  // 走原装的 exit（退出时的回调照常跑，close 那一行写得进去）；它最后调的 reallyExit 被换掉、返回了，直接调原装的那一个
+  try { apply(exit, process, [OBSERVER_EXIT]) } catch { /* 下面兜底 */ }
+  return apply(reallyExit, process, [OBSERVER_EXIT]) as never
 }
 /** 写一行事件；写不进去就叫停 —— 不能让一次没记下的请求被答出去 */
 function put(event: Record<string, unknown>): void {
@@ -134,17 +141,20 @@ if (!isMainThread) {
     return res
   }
   const observed = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    let url: URL, method: string
+    let url: URL, href: string, origin: string, method: string
     try {
-      url = new URL(input instanceof Request ? input.url : String(input))
+      // 地址只取一次，origin 用加载这一刻原装的 URL 算（ADR-280）：入口改了 URL 的原型也骗不过去
+      href = input instanceof Request ? apply(requestUrl, input, []) as string : String(input)
+      url = new URL(href); origin = originOf(href)
       method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     } catch { put({ kind: 'fault', reason: '请求的地址或方法读不出' }); return stop('请求的地址或方法读不出') }
     const seq = ++requests
-    const got = answer(script, used, method, url.href)
-    const event = { kind: 'request', seq, method, origin: url.origin, endpoint: url.pathname, query_keys: [...new Set(url.searchParams.keys())].sort() }
+    const got = answer(script, used, method, href)
+    const event = { kind: 'request', seq, method, origin, endpoint: url.pathname, query_keys: [...new Set(url.searchParams.keys())].sort() }
     if ('refused' in got) {
       put({ ...event, rule: got.rule, index: null, outcome: { refused: got.refused } })
-      return stop(`脚本外的请求（${got.refused}）：${method} ${url.pathname}`)
+      return stop(script.origin !== undefined && origin !== script.origin
+        ? `请求去了只许连的 ${script.origin} 以外的地方：${method} ${origin}${url.pathname}` : `脚本外的请求（${got.refused}）：${method} ${url.pathname}`)
     }
     used[got.rule] = got.index + 1
     const r = got.response
