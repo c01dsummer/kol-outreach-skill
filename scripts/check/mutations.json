@@ -45631,8 +45631,8 @@
       "req": "harness",
       "why": "放记录的临时目录落在沙箱里可写的目录下面也照起 —— 入口按路径就改得着记录",
       "file": "scripts/check/observer-run.ts",
-      "find": "  if (writable !== undefined) {\n",
-      "replace": "  if (false) {\n",
+      "find": "if (writable !== undefined) {",
+      "replace": "if (false) {",
       "by": "test",
       "kills": [
         "观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处"

@@ -81,8 +81,7 @@ const toolOf = (given: string) => {
   return { path, sha256: sha(readFileSync(path)), version: (v.stdout ?? '').trim() }
 }
 /**
- * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里，读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
- * 「看不见」是起之前核过的：临时目录（解开软链后）落在这一跑任何一处可写的挂载（`rw`）里面或就是它，入口就能按路径改记录 —— 那样不起，`lost` 写明落在哪一处。
+ * 套上 strace 起一条命令：strace 的记录先写在沙箱看不见的一个临时目录里（起之前核过：落在这一跑可写的挂载 `rw` 里就不起），读回来、抄一份进证据目录、删掉临时目录（ADR-280）。
  * 记录这一步自己出错时不抛，`lost` 写明为什么：临时目录建不出来、起 strace 那一下抛出时命令没起（没有 `r`）；命令跑完以后读回、抄存出错时 `r` 照常交回
  * —— 入口已经跑过、改过文件，调用方要把这一跑判成设施故障，不能连结果一起丢掉
  */
@@ -90,10 +89,8 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
   let at: string
   try { at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-trace-'))) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
   const writable = rw.find(p => at === p || at.startsWith(p.endsWith('/') ? p : `${p}/`))
-  if (writable !== undefined) {
-    try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ }
-    return { lost: `放 strace 记录的临时目录落在沙箱里可写的 ${writable} 下面，入口按路径就改得着记录，没起` }
-  }
+  if (writable !== undefined) { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ }
+    return { lost: `放 strace 记录的临时目录落在沙箱里可写的 ${writable} 下面，入口按路径就改得着记录，没起` } }
   const log = join(at, 'trace.txt')
   try {
     let r: SpawnSyncReturns<string>
