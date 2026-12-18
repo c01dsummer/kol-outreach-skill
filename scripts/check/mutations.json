@@ -45631,8 +45631,8 @@
       "req": "harness",
       "why": "放记录的临时目录在沙箱里看得见也照起 —— 入口读得到、可写时还改得着记录",
       "file": "scripts/check/observer-run.ts",
-      "find": "  if (seen !== undefined) { try { rmSync(at",
-      "replace": "  if (false) { try { rmSync(at",
+      "find": "  if (ex.seen !== undefined || ex.unknown !== undefined) { try { rmSync(at",
+      "replace": "  if (ex.unknown !== undefined) { try { rmSync(at",
       "by": "test",
       "kills": [
         "观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处"
@@ -45775,7 +45775,7 @@
       "req": "harness",
       "why": "证据目录在沙箱里看得见也照起 —— 入口读得到证据，读得到同一处以前各跑留下的记录",
       "file": "scripts/check/observer-run.ts",
-      "find": "  if (seen !== undefined) return refuse(o, 'fixture', `证据目录",
+      "find": "  if (ex.seen !== undefined) return refuse(o, 'fixture', `证据目录",
       "replace": "  if (false) return refuse(o, 'fixture', `证据目录",
       "by": "test",
       "kills": [
@@ -45864,6 +45864,30 @@
       "by": "test",
       "kills": [
         "观察器运行器判沙箱看不看得见：按挂载表与内核给的挂载编号认宿主上另挂出来的同一处（来源里的子目录另挂到别处、挂在来源底下的另一块文件系统又挂到别处、挂载点带转义、旧挂载被后挂的盖住），同名前缀的兄弟与别处不算，读不懂的行与表里没有的编号当场抛"
+      ]
+    },
+    {
+      "id": "M-H280-ba",
+      "req": "harness",
+      "why": "判可见出错时照样抛给跑的一侧 —— 读不了来源这类错把整轮认证打断，已建的临时目录也留下（CodeRabbit 第 14 轮）",
+      "file": "scripts/check/observer-run.ts",
+      "find": "try { const seen = exposedBy(sandbox, path); return seen === undefined ? {} : { seen } } catch (e) { return { unknown: String(e) } }",
+      "replace": "const seen = exposedBy(sandbox, path); return seen === undefined ? {} : { seen }",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见交给跑的一侧时不抛：看得见交回经哪处、看不见交回空、判不了交回原因；只给执行权限的来源目录也认得出"
+      ]
+    },
+    {
+      "id": "M-H280-bb",
+      "req": "harness",
+      "why": "读挂载编号时按读的方式打开 —— 只给了执行权限的目录打不开（CodeRabbit 第 14 轮）",
+      "file": "scripts/check/observer-run.ts",
+      "find": "const fd = openSync(path, O_PATH | fsc.O_NOFOLLOW)",
+      "replace": "const fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW)",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见交给跑的一侧时不抛：看得见交回经哪处、看不见交回空、判不了交回原因；只给执行权限的来源目录也认得出"
       ]
     },
     {

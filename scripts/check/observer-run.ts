@@ -125,6 +125,8 @@ export function readTraceFile(path: string, max = TRACE_MAX_BYTES): string | und
   } finally { closeSync(fd) }
 }
 /** `sandboxArgs` 交出来的每一种 bwrap 选项各跟几个值：认得的只有这几种，撞见别的当场抛（以后谁加了一种会露宿主路径的写法，这里不会悄悄当没有） */
+/** Linux 的 O_PATH（asm-generic/fcntl.h 里是 010000000；x86、arm、riscv、s390、powerpc 都用这一份）：Node 的 fs.constants 没给 */
+const O_PATH = 0o10000000
 const BWRAP_ARITY: Record<string, number> = { '--unshare-net': 0, '--unshare-user': 0, '--die-with-parent': 0, '--new-session': 0,
   '--dev': 1, '--proc': 1, '--tmpfs': 1, '--chdir': 1, '--symlink': 2, '--ro-bind': 2, '--bind': 2 }
 /**
@@ -166,12 +168,19 @@ export function exposedBy(sandbox: readonly string[], path: string): string | un
  * 是内核按真实的挂载树解析出来的那一次，被后挂的盖住的旧挂载不会被认成它（CodeRabbit 第 13 轮：按挂载点字面最长前缀去推会认错）
  */
 export function mountIdOf(path: string): string {
-  const fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW)
+  const fd = openSync(path, O_PATH | fsc.O_NOFOLLOW) // 只拿个位置、不读内容：只给了执行权限的目录也打得开（CodeRabbit 第 14 轮）
   try {
     const got = /^mnt_id:\s*(\d+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8'))
     if (got === null) throw new Error(`判沙箱看不看得见：内核没给 ${path} 的挂载编号`)
     return got[1]
   } finally { closeSync(fd) }
+}
+/**
+ * 判可见交给跑的一侧的样子：看不见（空）、经哪处看得见（seen）、判不了（unknown，带原因）。不抛 —— 读不了来源、挂载表对不上这类
+ * 出错由调用方判成这一跑的结论并收拾已建的临时目录，不会把整轮认证或测试打断（CodeRabbit 第 14 轮）
+ */
+export function exposure(sandbox: readonly string[], path: string): { seen?: string; unknown?: string } {
+  try { const seen = exposedBy(sandbox, path); return seen === undefined ? {} : { seen } } catch (e) { return { unknown: String(e) } }
 }
 /** 挂载表里路径的转义（空格、制表、换行、反斜杠写成反斜杠加三位八进制）还原 */
 const unescapeMount = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))
@@ -203,9 +212,10 @@ export function mountsCover(mountinfo: string, sources: ReadonlyArray<{ path: st
 const traced = (strace: string, file: string, argv: readonly string[], evidence: string, sandbox: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
   let at: string
   try { at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-trace-'))) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
-  const seen = exposedBy(sandbox, at)
-  if (seen !== undefined) { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ }
-    return { lost: `放 strace 记录的临时目录在沙箱里看得见（经 ${seen} 挂进去），入口读得到、可写时还改得着记录，没起` } }
+  const ex = exposure(sandbox, at)
+  if (ex.seen !== undefined || ex.unknown !== undefined) { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ }
+    return { lost: ex.seen !== undefined ? `放 strace 记录的临时目录在沙箱里看得见（经 ${ex.seen} 挂进去），入口读得到、可写时还改得着记录，没起`
+      : `判不了放 strace 记录的临时目录在沙箱里看不看得见，没起：${ex.unknown}` } }
   const log = join(at, 'trace.txt')
   try {
     let r: SpawnSyncReturns<string>
@@ -404,8 +414,9 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   // 证据目录也不许在沙箱里看得见（落在仓库的 scripts、node 目录、系统目录这些照搬进去的地方，含经软链挂进去的）：入口读得到它，也读得到同一处以前各跑留下的记录。
   // 经 `exposedBy` 判（CodeRabbit 第 10、11 轮）。这一判在工作目录建出来之前，用的是同一份布局加当前目录拼的参数：工作目录与证据目录套不套在一起下面另判；
   // 盖 .env 的空文件此时还没建，拿 /dev/null 占那个位置（证据目录不会在它底下），真起时那一份只多这两样
-  const seen = exposedBy(sandboxArgs(o.isolation.layout ?? layoutNow(), { empty: '/dev/null', rw: [cwdReal], chdir: cwdReal }), dir)
-  if (seen !== undefined) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 在沙箱里看得见（经 ${seen} 挂进去），入口读得到证据`)
+  const ex = exposure(sandboxArgs(o.isolation.layout ?? layoutNow(), { empty: '/dev/null', rw: [cwdReal], chdir: cwdReal }), dir)
+  if (ex.unknown !== undefined) return refuse(o, 'facility', `判不了证据目录 ${o.evidenceDir} 在沙箱里看不看得见，没起：${ex.unknown}`)
+  if (ex.seen !== undefined) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 在沙箱里看得见（经 ${ex.seen} 挂进去），入口读得到证据`)
   if (!issued.has(o.isolation)) return refuse(o, 'facility', '没有经 certifyIsolation 认证的断网：不起入口，不降级成只靠换 fetch 或共享网络')
   // 入口能写的第二处：运行器这一跑新建的工作目录，与证据目录分开
   let work: string
