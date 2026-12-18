@@ -26666,8 +26666,8 @@
       "req": "harness",
       "why": "断网里的探针继承调用方的环境：宿主上的变量带进隔离里",
       "file": "scripts/check/observer-run.ts",
-      "find": "join(dir, 'probe-inside.trace'), { env,",
-      "replace": "join(dir, 'probe-inside.trace'), { env: { ...process.env, ...env },",
+      "find": "join(dir, 'probe-inside.trace'), [realpathSync(dir)], { env,",
+      "replace": "join(dir, 'probe-inside.trace'), [realpathSync(dir)], { env: { ...process.env, ...env },",
       "by": "test",
       "kills": ["观察器运行器认证：断网里的探针拿到的环境只有白名单那几样，一个都不从调用方继承"]
     },
