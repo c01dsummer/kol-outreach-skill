@@ -45785,13 +45785,26 @@
     {
       "id": "M-H280-at",
       "req": "harness",
-      "why": "判沙箱看不看得见时不解开绑定来源的软链 —— 经软链挂进去的真目录判成看不见",
+      "why": "判沙箱看不看得见时按字面路径比、不按设备号与 inode —— 经软链挂进去的、经软链指过去的都认不出",
       "file": "scripts/check/observer-run.ts",
-      "find": "    try { src = realpathSync(sandbox[i + 1]) } catch { continue }",
-      "replace": "    try { src = sandbox[i + 1] || '\\u0000' } catch { continue }",
+      "find": "    if (ids.has(`${st.dev}:${st.ino}`)) return s",
+      "replace": "    if (chain.includes(s)) return s",
       "by": "test",
       "kills": [
+        "观察器运行器判沙箱看不看得见：按设备号与 inode 认同一个目录（来源或位置经软链、位置还不存在都认得，同名前缀的兄弟不算），认不得的选项与非绝对路径的来源当场抛",
         "观察器运行器：证据目录在沙箱里看得见（落在照搬进去的只读挂载里，或落在仓库里软链指着、经软链挂进去的真目录里）判夹具失格、不建证据目录"
+      ]
+    },
+    {
+      "id": "M-H280-au",
+      "req": "harness",
+      "why": "判沙箱看不看得见时认不得的选项也跳过 —— 以后加一种会露宿主路径的写法，这一处悄悄当没有",
+      "file": "scripts/check/observer-run.ts",
+      "find": "    if (n === undefined || i + n >= sandbox.length) throw",
+      "replace": "    if (n === undefined) { i++; continue }; if (i + n >= sandbox.length) throw",
+      "by": "test",
+      "kills": [
+        "观察器运行器判沙箱看不看得见：按设备号与 inode 认同一个目录（来源或位置经软链、位置还不存在都认得，同名前缀的兄弟不算），认不得的选项与非绝对路径的来源当场抛"
       ]
     },
     {

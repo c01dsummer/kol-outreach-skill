@@ -29082,7 +29082,7 @@ await group('h-observer-preload', () => {
 
 await group('h-observer-run', async () => {
   harness('零请求观察器的运行器：没经认证就不起入口，调用方给的东西不对判夹具失格，都在建证据目录之前')
-  const { certifyIsolation, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, exposedBy, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
   const dir = mkdtempSync(join(tmpdir(), 'kol-obr-'))
   try {
     const repo = realpathSync('.')
@@ -29112,6 +29112,17 @@ await group('h-observer-run', async () => {
       [go({ evidenceDir: visible }), go({ isolation: linkedLayout, evidenceDir: join(realMods, 'ev') })]
         .map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('在沙箱里看得见')]).concat([[existsSync(visible), existsSync(join(realMods, 'ev'))]]),
       [['fixture', true], ['fixture', true], [false, false]])
+    // 判「沙箱看不看得见」的那一处直接喂参数表（独立复核第 7 轮）：来源是软链、位置经软链、位置还不存在、同名前缀的兄弟、来源是文件、位置正是来源；
+    // 认不得的选项（会露宿主路径的 --dev-bind 之类）与不是绝对路径的来源（空串交给 realpath 会被解成当前目录）都当场抛
+    const ex = join(dir, 'exposed'), shown = join(ex, 'shown'), sib = join(ex, 'shownx'), file = join(ex, 'file'), viaLink = join(ex, 'via')
+    mkdirSync(join(shown, 'in'), { recursive: true }); mkdirSync(sib); writeFileSync(file, ''); symlinkSync(shown, viaLink); symlinkSync(shown, join(ex, 'src-link'))
+    const thrown = (f: () => unknown) => { try { f(); return '没抛' } catch (e) { return String(e).includes('判沙箱看不看得见') ? '抛' : String(e) } }
+    eq('观察器运行器判沙箱看不看得见：按设备号与 inode 认同一个目录（来源或位置经软链、位置还不存在都认得，同名前缀的兄弟不算），认不得的选项与非绝对路径的来源当场抛',
+      [exposedBy(['--ro-bind', join(ex, 'src-link'), '/x'], join(shown, 'in')), exposedBy(['--bind', shown, shown], join(viaLink, 'new', 'deeper')),
+        exposedBy(['--bind', shown, shown], sib), exposedBy(['--ro-bind', file, '/f'], file), exposedBy(['--bind', shown, shown], shown),
+        exposedBy(['--unshare-net', '--tmpfs', '/tmp', '--symlink', 'usr/bin', '/bin', '--bind', shown, shown], sib),
+        thrown(() => exposedBy(['--dev-bind', shown, shown], sib)), thrown(() => exposedBy(['--ro-bind', '', '/x'], sib)), thrown(() => exposedBy(['--bind', shown], sib))],
+      [join(ex, 'src-link'), shown, undefined, file, shown, undefined, '抛', '抛', '抛'])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
@@ -32895,6 +32906,9 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
     const { entrySandbox, exposedBy, readTraceFile, tracedCommand } = await import('./check/observer-run.js')
     writeFileSync(join(logs, 'empty'), '')
     const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
+    // 放记录的目录沙箱看不看得见，照这一组交给 bwrap 的绑定判（与运行器同一处，CodeRabbit 第 11 轮）：看得见就一个也不起，这一组红在这里
+    const seen = exposedBy(sandbox, logs)
+    if (seen !== undefined) throw new Error(`放记录的目录 ${logs} 在沙箱里看得见（经 ${seen} 挂进去），不起`)
     const run = (name: string, file: string, args: string[]) => {
       const log = join(logs, `${name}.trace`)
       // 与运行器同一条起法（setpriv 把 strace 拴在这个测试进程上，测试被打死时沙箱跟着收；prlimit 给记录设上限），找不到 setpriv 或 prlimit 这一组就红在这里
@@ -32902,9 +32916,6 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       if (cmd === undefined) throw new Error('找不到 setpriv 或 prlimit，起不了跟运行器同一条的 strace')
       const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8', timeout: 120_000, cwd: dir,
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
-      // 放记录的目录沙箱看不看得见，照这一组交给 bwrap 的绑定判（与运行器同一处，CodeRabbit 第 11 轮）：看得见就不起，这一组红在这里
-      const seen = exposedBy(sandbox, logs)
-      if (seen !== undefined) throw new Error(`放记录的目录 ${logs} 在沙箱里看得见（经 ${seen} 挂进去），不起`)
       // 读记录与运行器同一个有上限的读法（CodeRabbit 第 10 轮）：超了不读，这一组红在这里，写明多大
       const got = readTraceFile(log)
       if (typeof got === 'object') throw new Error(`${name} 那一跑 strace 的记录 ${got.over} 字节，超过上限，不读`)

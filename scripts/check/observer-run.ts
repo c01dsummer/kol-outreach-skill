@@ -12,7 +12,7 @@
  */
 import { spawn, spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from './start-process.js'
 import { createHash, randomBytes } from 'node:crypto'
-import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { constants, homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
@@ -124,25 +124,36 @@ export function readTraceFile(path: string, max = TRACE_MAX_BYTES): string | und
     return buf.subarray(0, n).toString('utf8')
   } finally { closeSync(fd) }
 }
-/** 宿主上一个位置的真路径：还不存在的那几段照接在最近一个存在的上一级的真路径后面 */
-const realish = (p: string): string => {
-  const tail: string[] = []
-  let head = p
-  while (!existsSync(head) && dirname(head) !== head) { tail.unshift(basename(head)); head = dirname(head) }
-  return join(realpathSync(head), ...tail)
-}
+/** `sandboxArgs` 交出来的每一种 bwrap 选项各跟几个值：认得的只有这几种，撞见别的当场抛（以后谁加了一种会露宿主路径的写法，这里不会悄悄当没有） */
+const BWRAP_ARITY: Record<string, number> = { '--unshare-net': 0, '--unshare-user': 0, '--die-with-parent': 0, '--new-session': 0,
+  '--dev': 1, '--proc': 1, '--tmpfs': 1, '--chdir': 1, '--symlink': 2, '--ro-bind': 2, '--bind': 2 }
 /**
- * 沙箱看不看得见宿主上的一个位置（CodeRabbit 第 10、11 轮）：照这一跑真交给 bwrap 的那一份沙箱参数（`sandboxArgs` 交出来的，不含命令）里的每一处绑定
- * （`--bind`、`--ro-bind` 的来源，两边都按真路径算，经软链挂进去的也认得），位置落在其中一处里面（含就是它）就看得见，交回是哪一处；都不在交回 undefined。
- * 沙箱里别处（`/tmp`、`/dev`、`/proc`、盖成空的）都是新造的，不是宿主上的路径。证据目录、放 strace 记录的临时目录、测试自己放记录的目录都过这一处
+ * 沙箱看不看得见宿主上的一个位置（CodeRabbit 第 10、11 轮）：照交给 bwrap 的沙箱参数（`sandboxArgs` 交出来的，不含命令）按每种选项跟几个值逐个读，
+ * 收下每一处 `--bind`、`--ro-bind` 的来源（只有这两种把宿主路径露进去；`/tmp`、`/dev`、`/proc`、gh 配置目录是沙箱里新造的）。
+ * 判「是不是同一个目录」用设备号加 inode（`stat` 的 dev、ino）：要判的位置从最近一个存在的上一级起往上每一级，与每处来源比，
+ * 软链、宿主上同一个目录挂在两处都认得，不拼路径前缀。落在其中一处里面（含就是它）交回是哪一处，都不在交回 undefined。
+ * 来源不是绝对路径、选项认不得、值不够，都当场抛。证据目录、放 strace 记录的临时目录、测试自己放记录的目录都过这一处
  */
 export function exposedBy(sandbox: readonly string[], path: string): string | undefined {
-  const target = realish(path)
-  for (let i = 0; i + 2 < sandbox.length; i++) {
-    if (sandbox[i] !== '--bind' && sandbox[i] !== '--ro-bind') continue
-    let src: string
-    try { src = realpathSync(sandbox[i + 1]) } catch { continue } // 来源不存在：bwrap 自己起不来，这一处什么也露不出
-    if (target === src || target.startsWith(src.endsWith('/') ? src : `${src}/`)) return sandbox[i + 1]
+  const sources: string[] = []
+  for (let i = 0; i < sandbox.length;) {
+    const n = Object.hasOwn(BWRAP_ARITY, sandbox[i]) ? BWRAP_ARITY[sandbox[i]] : undefined
+    if (n === undefined || i + n >= sandbox.length) throw new Error(`判沙箱看不看得见：认不得沙箱参数 ${JSON.stringify(sandbox[i])}，或它后面的值不够`)
+    if (sandbox[i] === '--bind' || sandbox[i] === '--ro-bind') {
+      if (!isAbsolute(sandbox[i + 1])) throw new Error(`判沙箱看不看得见：绑定来源 ${JSON.stringify(sandbox[i + 1])} 不是绝对路径`)
+      sources.push(sandbox[i + 1])
+    }
+    i += n + 1
+  }
+  let head = path
+  while (!existsSync(head) && dirname(head) !== head) head = dirname(head)
+  const chain: string[] = []
+  for (let p = realpathSync(head); ; p = dirname(p)) { chain.push(p); if (dirname(p) === p) break }
+  const ids = new Set(chain.map(p => { const st = statSync(p); return `${st.dev}:${st.ino}` }))
+  for (const s of sources) {
+    let st: ReturnType<typeof statSync>
+    try { st = statSync(s) } catch { continue } // 来源不存在：bwrap 自己起不来，这一处什么也露不出
+    if (ids.has(`${st.dev}:${st.ino}`)) return s
   }
   return undefined
 }
@@ -348,8 +359,9 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const unsafe = rwProblems(o.isolation.layout ?? layoutNow(), [cwdReal])
   if (unsafe.length) return refuse(o, 'fixture', unsafe.join('；'))
   // 证据目录也不许在沙箱里看得见（落在仓库的 scripts、node 目录、系统目录这些照搬进去的地方，含经软链挂进去的）：入口读得到它，也读得到同一处以前各跑留下的记录。
-  // 照这一跑要交给 bwrap 的那一份绑定判（`exposedBy`，CodeRabbit 第 10、11 轮）；工作目录跑之前才建，与证据目录套不套在一起下面另判
-  const seen = exposedBy(sandboxArgs(o.isolation.layout ?? layoutNow(), { empty: '', rw: [cwdReal], chdir: cwdReal }), dir)
+  // 经 `exposedBy` 判（CodeRabbit 第 10、11 轮）。这一判在工作目录建出来之前，用的是同一份布局加当前目录拼的参数：工作目录与证据目录套不套在一起下面另判；
+  // 盖 .env 的空文件此时还没建，拿 /dev/null 占那个位置（证据目录不会在它底下），真起时那一份只多这两样
+  const seen = exposedBy(sandboxArgs(o.isolation.layout ?? layoutNow(), { empty: '/dev/null', rw: [cwdReal], chdir: cwdReal }), dir)
   if (seen !== undefined) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 在沙箱里看得见（经 ${seen} 挂进去），入口读得到证据`)
   if (!issued.has(o.isolation)) return refuse(o, 'facility', '没有经 certifyIsolation 认证的断网：不起入口，不降级成只靠换 fetch 或共享网络')
   // 入口能写的第二处：运行器这一跑新建的工作目录，与证据目录分开
