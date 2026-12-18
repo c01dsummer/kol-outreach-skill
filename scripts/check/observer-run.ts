@@ -318,16 +318,16 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const seen = trace === undefined ? undefined : readTrace(trace, NODE, target)
   const stdout = r.stdout ?? '', stderr = r.stderr ?? '', signal = r.signal ?? signalOf(r.status)
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
-  writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
-  writeFileSync(join(dir, 'argv.json'), json({ file: setprivPath(), argv: [...SETPRIV_ARGS, o.isolation.strace, ...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
-    env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
-  // 入口写在工作目录里的事件与观察记录：不跟软链读回（入口放的软链读成 undefined，不替它去读宿主别处），只新建地抄进证据目录
-  // 读回、抄存出错（盘满、证据目录里已有同名的）不抛：这一跑判观察器故障、写明证据不全，判定照样交回（CodeRabbit 第 7 轮）
+  // 入口跑完以后往证据目录写的每一样（两股输出、参数表、从工作目录读回再抄的事件与观察记录、最后的结果文件）出错都不抛（CodeRabbit 第 7、8 轮）：
+  // 这一跑判观察器故障、写明证据不全，判定照样交回。事件与观察记录不跟软链读回（入口放的软链读成 undefined，不替它去读宿主别处），只新建地抄
   let eventsText: string | undefined, carry: string | undefined
   try {
+    writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
+    writeFileSync(join(dir, 'argv.json'), json({ file: setprivPath(), argv: [...SETPRIV_ARGS, o.isolation.strace, ...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
+      env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
     const recordsText = readOwn(records); eventsText = readOwn(events)
     for (const [name, text] of [['events.jsonl', eventsText], [CONTRACT_RECORDS, recordsText]] as const) if (text !== undefined) writeFileSync(join(dir, name), text, { flag: 'wx' })
-  } catch (e) { carry = `跑完了，读回、抄存入口写的事件与观察记录时出错，证据不全：${String(e)}` }
+  } catch (e) { carry = `跑完了，往证据目录写两股输出、参数表或读回、抄存入口写的事件与观察记录时出错，证据不全：${String(e)}` }
   const lostAll = [lost, carry].filter(x => x !== undefined).join('；') || undefined
   // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
   const raw = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
@@ -338,8 +338,11 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const judged: Judged = lostAll === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
     reason: `入口${lostAll}${raw.outcome.kind === 'observed' ? '' : `；另有：${raw.outcome.reason}`}` } }
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
-  writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
-    outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
+  try {
+    writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
+      outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
+  } catch (e) { return { ...result, attributable: false, outcome: { kind: 'facility', cause: 'observer', reason: `入口跑完了，写结果文件时出错，证据不全：${String(e)}；原来的判定：${
+    judged.outcome.kind === 'observed' ? '观察成立' : judged.outcome.reason}` } } }
   return result
   } finally { // 删不掉（入口留下宿主进不去的子目录）不改判：结果已写，另记一份留下的工作目录（ADR-280）
     try { rmSync(work, { recursive: true, force: true }) } catch (e) { try { writeFileSync(join(dir, 'work-left.txt'), `${work}\n${String(e)}\n`, { flag: 'wx' }) } catch { /* 证据目录也写不进就只留下它 */ } } }

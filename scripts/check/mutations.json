@@ -45703,8 +45703,8 @@
       "req": "harness",
       "why": "抄入口写的事件与观察记录出错时抛出去 —— 调用方拿不到这一跑的判定，证据不全也没人说",
       "file": "scripts/check/observer-run.ts",
-      "find": "  } catch (e) { carry = `跑完了，读回、抄存入口写的事件与观察记录时出错",
-      "replace": "  } catch (e) { throw e; carry = `跑完了，读回、抄存入口写的事件与观察记录时出错",
+      "find": "  } catch (e) { carry = `跑完了，往证据目录写两股输出",
+      "replace": "  } catch (e) { throw e; carry = `跑完了，往证据目录写两股输出",
       "by": "test",
       "kills": [
         "观察器运行器起入口：把入口写的事件与观察记录抄进证据目录出错时不抛，判观察器故障、写明证据不全，请求不归这一跑，结果照写"
@@ -45720,6 +45720,18 @@
       "by": "test",
       "kills": [
         "观察器运行器读回入口写的文件：普通文件照读；不存在、软链、目录读成没有；别的错抛出去，不当成入口没写"
+      ]
+    },
+    {
+      "id": "M-H280-ao",
+      "req": "harness",
+      "why": "最后写结果文件出错时抛出去 —— 调用方拿不到这一跑的判定，证据不全也没人说",
+      "file": "scripts/check/observer-run.ts",
+      "find": "  } catch (e) { return { ...result, attributable: false, outcome: { kind: 'facility', cause: 'observer', reason: `入口跑完了，写结果文件时出错",
+      "replace": "  } catch (e) { throw e; return { ...result, attributable: false, outcome: { kind: 'facility', cause: 'observer', reason: `入口跑完了，写结果文件时出错",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：最后写结果文件出错时不抛，判观察器故障、写明证据不全，请求不归这一跑"
       ]
     },
     {
