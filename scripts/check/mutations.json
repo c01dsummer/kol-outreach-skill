@@ -45771,6 +45771,18 @@
       ]
     },
     {
+      "id": "M-H280-as",
+      "req": "harness",
+      "why": "证据目录落在沙箱照搬进去的只读挂载里也照起 —— 入口看得见证据，读得到同一处以前各跑留下的记录",
+      "file": "scripts/check/observer-run.ts",
+      "find": "  if (seen.length) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 落在沙箱照搬进去的地方",
+      "replace": "  if (false) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 落在沙箱照搬进去的地方",
+      "by": "test",
+      "kills": [
+        "观察器运行器：证据目录落在沙箱照搬进去的只读挂载里（入口看得见）判夹具失格、不建证据目录"
+      ]
+    },
+    {
       "id": "M-S1-bk",
       "req": "S1.a",
       "why": "假供应商比 origin 用的是入口能改的那个 URL",

@@ -324,6 +324,10 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   if (within(dir, cwdReal) || within(cwdReal, dir)) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 与当前目录 ${o.cwd} 套在一起：入口写得着当前目录，证据要放在它够不着的地方`)
   const unsafe = rwProblems(o.isolation.layout ?? layoutNow(), [cwdReal])
   if (unsafe.length) return refuse(o, 'fixture', unsafe.join('；'))
+  // 证据目录也不许落在沙箱照搬进去的地方（仓库的 scripts、node 目录、系统目录这些只读挂载里）：入口看得见它，也读得到同一处以前各跑留下的记录（CodeRabbit 第 10 轮）。
+  // 判法与可写目录同一张布局表；证据目录是新建的，盖不住任何已有的东西，这里只看「落在里面」那一种
+  const seen = rwProblems(o.isolation.layout ?? layoutNow(), [dir]).filter(p => p.includes('落在'))
+  if (seen.length) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 落在沙箱照搬进去的地方，入口看得见它：${seen.join('；')}`)
   if (!issued.has(o.isolation)) return refuse(o, 'facility', '没有经 certifyIsolation 认证的断网：不起入口，不降级成只靠换 fetch 或共享网络')
   // 入口能写的第二处：运行器这一跑新建的工作目录，与证据目录分开
   let work: string

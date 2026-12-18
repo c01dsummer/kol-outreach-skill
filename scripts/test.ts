@@ -29101,6 +29101,10 @@ await group('h-observer-run', async () => {
     eq('观察器运行器：证据目录落在当前目录里（含经软链指进去的）判夹具失格、不建证据目录',
       [go({ evidenceDir: join(dir, 'cwd', 'ev') }), go({ evidenceDir: join(dir, 'alias', 'ev2') })].map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('套在一起')]).concat([[existsSync(join(dir, 'cwd', 'ev')), existsSync(join(dir, 'cwd', 'ev2'))]]),
       [['fixture', true], ['fixture', true], [false, false]])
+    // 证据目录落在仓库的 scripts 里（沙箱照搬进去、只读、入口看得见）：判夹具失格、不建（CodeRabbit 第 10 轮）
+    const visible = join(repo, 'scripts', `kol-obr-ev-${process.pid}`)
+    eq('观察器运行器：证据目录落在沙箱照搬进去的只读挂载里（入口看得见）判夹具失格、不建证据目录',
+      [go({ evidenceDir: visible })].map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('入口看得见它')]).concat([[existsSync(visible)]]), [['fixture', true], [false]])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
