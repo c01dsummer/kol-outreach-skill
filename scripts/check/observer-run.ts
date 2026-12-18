@@ -7,10 +7,12 @@
  * 不降级成「只靠换 fetch」或共享网络（`runObserved` 只认 `certifyIsolation` 交出的那一份认证）。
  * 每次运行一个新的证据目录：脚本原字节、参数表、事件文件、两股输出与退出码都落在那里，判的结果也写进去。
  * 入口按 kol-test-observer/v1 写的测试观察记录也落在这个目录（`CONTRACT_RECORDS`），环境变量每一跑都给（ADR-186 末尾「第二片」）。
+ * 证据目录入口碰不到（ADR-280 第十节）：沙箱里可写的只有当前目录与运行器这一跑新建的工作目录，事件、观察记录先写在工作目录，
+ * 跑完由运行器（不跟软链）读回、只新建地抄进证据目录；证据目录一律按解开软链后的真路径写，不许与当前目录套在一起。
  */
 import { spawn, spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from './start-process.js'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { constants, homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
@@ -279,22 +281,31 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   if (!isAbsolute(o.cwd) || !existsSync(o.cwd)) return refuse(o, 'fixture', `当前目录 ${o.cwd} 不是存在的绝对路径`)
   if (!isAbsolute(o.evidenceDir) || existsSync(o.evidenceDir) || !existsSync(dirname(o.evidenceDir)))
     return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 不是绝对路径、已经存在，或它的上一级不存在`)
-  const rw = [...new Set([realpathSync(o.cwd), join(realpathSync(dirname(o.evidenceDir)), basename(o.evidenceDir))])]
-  const unsafe = rwProblems(o.isolation.layout ?? layoutNow(), rw)
+  // 证据目录按真路径定下来，之后只往这个真路径写；它与当前目录套在一起时入口写得着证据，判夹具失格（ADR-280 第十节）
+  const cwdReal = realpathSync(o.cwd), dir = join(realpathSync(dirname(o.evidenceDir)), basename(o.evidenceDir))
+  const within = (p: string, root: string) => p === root || p.startsWith(root.endsWith('/') ? root : `${root}/`)
+  if (within(dir, cwdReal) || within(cwdReal, dir)) return refuse(o, 'fixture', `证据目录 ${o.evidenceDir} 与当前目录 ${o.cwd} 套在一起：入口写得着当前目录，证据要放在它够不着的地方`)
+  const unsafe = rwProblems(o.isolation.layout ?? layoutNow(), [cwdReal])
   if (unsafe.length) return refuse(o, 'fixture', unsafe.join('；'))
   if (!issued.has(o.isolation)) return refuse(o, 'facility', '没有经 certifyIsolation 认证的断网：不起入口，不降级成只靠换 fetch 或共享网络')
-  mkdirSync(o.evidenceDir)
-  const dir = o.evidenceDir, run = randomBytes(16).toString('hex'), apiKey = o.apiKey ?? 'placeholder'
-  const scriptFile = join(dir, 'script.json'), events = join(dir, 'events.jsonl'), empty = join(dir, 'empty')
+  // 入口能写的第二处：运行器这一跑新建的工作目录，与证据目录分开
+  let work: string
+  try { work = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-work-'))) } catch (e) { return refuse(o, 'facility', `入口的工作目录建不出来，没起：${String(e)}`) }
+  const rw = [cwdReal, work], workUnsafe = rwProblems(o.isolation.layout ?? layoutNow(), [work])
+  if (workUnsafe.length || within(dir, work)) { rmSync(work, { recursive: true, force: true }); return refuse(o, 'facility', `入口的工作目录不能用，没起：${workUnsafe.join('；') || '盖住了证据目录'}`) }
+  try {
+  mkdirSync(dir)
+  const run = randomBytes(16).toString('hex'), apiKey = o.apiKey ?? 'placeholder'
+  const scriptFile = join(work, 'script.json'), events = join(work, 'events.jsonl'), empty = join(work, 'empty'), records = join(work, CONTRACT_RECORDS)
   const scriptText = JSON.stringify(script)
-  writeFileSync(scriptFile, scriptText); writeFileSync(empty, '')
-  if (o.entry === 'control') { writeFileSync(join(dir, 'control.mjs'), CONTROL); writeFileSync(join(dir, 'control-thread.mjs'), CONTROL_THREAD) }
+  writeFileSync(scriptFile, scriptText); writeFileSync(join(dir, 'script.json'), scriptText); writeFileSync(empty, '')
+  if (o.entry === 'control') { writeFileSync(join(work, 'control.mjs'), CONTROL); writeFileSync(join(work, 'control-thread.mjs'), CONTROL_THREAD) }
   if (knob === 'channel-taken') writeFileSync(events, '')
-  const target = o.entry === 'control' ? join(dir, 'control.mjs') : join(REPO, 'scripts', `${o.entry}.ts`)
+  const target = o.entry === 'control' ? join(work, 'control.mjs') : join(REPO, 'scripts', `${o.entry}.ts`)
   const execArgv = knob === 'no-preload' ? EXEC_ARGV.slice(0, 2) : EXEC_ARGV
   const env: Record<string, string> = { ...observerEnv({ nodeBin: dirname(NODE), home: '/tmp', tmp: '/tmp', tsconfig: join(REPO, 'tsconfig.json'), apiKey,
-    records: join(dir, CONTRACT_RECORDS) }), KOL_TEST_OBSERVER: JSON.stringify({ run, events, script: scriptFile, target }) }
-  const argv = [...sandboxArgs(o.isolation.layout, { empty, rw, chdir: rw[0] }), '--', NODE, ...execArgv, target, ...o.args]
+    records }), KOL_TEST_OBSERVER: JSON.stringify({ run, events, script: scriptFile, target }) }
+  const argv = [...sandboxArgs(o.isolation.layout, { empty, rw, chdir: cwdReal }), '--', NODE, ...execArgv, target, ...o.args]
   // 套着 strace 起 bwrap（ADR-280）：strace 在沙箱外，记录写在沙箱看不见的地方，入口改不着；strace 的退出码与信号照搬被跟的那一个
   const { r, text: trace, lost } = traced(o.isolation.strace, o.isolation.bwrap, argv, join(dir, 'connections.txt'), rw,
     { env, cwd: o.cwd, encoding: 'utf8', timeout: o.timeoutMs ?? 120_000, killSignal: 'SIGKILL', maxBuffer: 1 << 26 })
@@ -305,10 +316,13 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
   writeFileSync(join(dir, 'argv.json'), json({ file: setprivPath(), argv: [...SETPRIV_ARGS, o.isolation.strace, ...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
+  // 入口写在工作目录里的事件与观察记录：不跟软链读回（入口放的软链读成 undefined，不替它去读宿主别处），只新建地抄进证据目录
+  const eventsText = readOwn(events), recordsText = readOwn(records)
+  for (const [name, text] of [['events.jsonl', eventsText], [CONTRACT_RECORDS, recordsText]] as const) if (text !== undefined) writeFileSync(join(dir, name), text, { flag: 'wx' })
   // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
   const raw = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
     execArgv: EXEC_ARGV, apiKey, launcher: seen?.root, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
-    stderr, events: existsSync(events) ? readFileSync(events, 'utf8') : undefined })
+    stderr, events: eventsText })
   // 跑过了、记录却没读回来（ADR-280）：判观察器故障，原因第一句写明出了什么错，原来的判词接在「另有」后面 —— 原来那一判本身靠着记录
   // （上一级是不是起的那个进程、入口连没连网都从记录里读），记录没了，它说的因由也不作数。没有记录就说不准请求归不归这一跑，一律不归
   const judged: Judged = lost === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
@@ -317,6 +331,14 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
     outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
   return result
+  } finally { rmSync(work, { recursive: true, force: true }) }
+}
+
+/** 读入口写的文件：不跟软链（O_NOFOLLOW）、不等管道（O_NONBLOCK），不存在、是软链或不是普通文件都交回 undefined —— 不替入口去读宿主别处的文件 */
+function readOwn(path: string): string | undefined {
+  let fd: number
+  try { fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK) } catch { return undefined }
+  try { return fstatSync(fd).isFile() ? readFileSync(fd, 'utf8') : undefined } finally { closeSync(fd) }
 }
 
 /** 在认证过的沙箱里起一个真实入口（或对照夹具），交回判过的观察 */

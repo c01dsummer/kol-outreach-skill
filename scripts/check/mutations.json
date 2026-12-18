@@ -26709,7 +26709,7 @@
       "find": "'--', NODE, ...execArgv, target, ...o.args]",
       "replace": "'--', NODE, ...execArgv, target]",
       "by": "test",
-      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录；可写的另一处是运行器新建、跑完就删的工作目录，证据目录不在沙箱里", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-cb",
@@ -26719,7 +26719,7 @@
       "find": "{ env, cwd: o.cwd, encoding",
       "replace": "{ env, cwd: dirname(o.cwd), encoding",
       "by": "test",
-      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录"]
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录；可写的另一处是运行器新建、跑完就删的工作目录，证据目录不在沙箱里"]
     },
     {
       "id": "M-H70-cc",
@@ -26746,8 +26746,8 @@
       "req": "harness",
       "why": "起入口时不给测试观察记录的位置：入口写不下记录，对不上请求",
       "file": "scripts/check/observer-run.ts",
-      "find": "records: join(dir, CONTRACT_RECORDS) })",
-      "replace": "records: undefined })",
+      "find": "    records }), KOL_TEST_OBSERVER",
+      "replace": "    records: undefined }), KOL_TEST_OBSERVER",
       "by": "test",
       "kills": ["观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承", "观察器运行器起入口：入口装上了观察器，认的是运行器起的那个进程、这一跑的运行 id，判词走到网卡那一条（只有 lo 的机器上判观察到）"]
     },
@@ -45623,7 +45623,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "观察器运行器起入口：放 strace 记录的临时目录建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方"
+        "观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处"
       ]
     },
     {
@@ -45641,13 +45641,13 @@
     {
       "id": "M-H280-ai",
       "req": "harness",
-      "why": "抄记录时照常覆盖写 —— 入口先在证据目录放下的软链被跟着写到宿主别处，留档的那份也不是判时用的那份",
+      "why": "读入口写的事件文件时跟着软链 —— 入口把它换成指向宿主别处的软链，宿主那个文件就被读进证据、当成事件",
       "file": "scripts/check/observer-run.ts",
-      "find": "writeFileSync(evidence, text ?? '', { flag: 'wx' })",
-      "replace": "writeFileSync(evidence, text ?? '')",
+      "find": "fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK",
+      "replace": "fsc.O_RDONLY | fsc.O_NONBLOCK",
       "by": "test",
       "kills": [
-        "观察器运行器起入口：入口在证据目录里先放了 connections.txt 时，抄记录不跟着它写到别处，判观察器故障、请求不归这一跑"
+        "观察器运行器起入口：入口把工作目录里的事件文件换成指向宿主别处的软链时，运行器不跟着读：宿主那个文件不进证据目录，这一跑不算观察到"
       ]
     },
     {
@@ -45660,6 +45660,30 @@
       "by": "test",
       "kills": [
         "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"
+      ]
+    },
+    {
+      "id": "M-H280-ak",
+      "req": "harness",
+      "why": "证据目录与当前目录套在一起也照起 —— 入口写得着证据目录",
+      "file": "scripts/check/observer-run.ts",
+      "find": "  if (within(dir, cwdReal) || within(cwdReal, dir)) return refuse(",
+      "replace": "  if (false) return refuse(",
+      "by": "test",
+      "kills": [
+        "观察器运行器：证据目录落在当前目录里（含经软链指进去的）判夹具失格、不建证据目录"
+      ]
+    },
+    {
+      "id": "M-H280-al",
+      "req": "harness",
+      "why": "跑完不删工作目录 —— 入口留下的东西留在宿主的临时目录里",
+      "file": "scripts/check/observer-run.ts",
+      "find": "  } finally { rmSync(work, { recursive: true, force: true }) }\n}",
+      "replace": "  } finally { }\n}",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：工作目录是临时目录下新建的、跑完就删，证据目录不出现在沙箱的任何一处挂载里"
       ]
     },
     {

@@ -29088,13 +29088,19 @@ await group('h-observer-run', async () => {
     const repo = realpathSync('.')
     // 伪造的认证：字段齐全，只是不是 certifyIsolation 交出来的那个对象；bwrap 指一个不存在的文件，万一被当真去起也起不来
     const forged = { id: 'forged', bwrap: join(dir, 'no-such-bwrap'), strace: join(dir, 'no-such-strace'), layout: { system: [], node: dirname(dirname(realpathSync(process.execPath))), repoRoot: repo, repo: [], ghDirs: [] } }
-    const go = (over: object) => runObserved({ isolation: forged, entry: 'render', args: [], cwd: dir, script: { schema: SCRIPT_SCHEMA, rules: [] }, evidenceDir: join(dir, 'ev'), ...over })
+    mkdirSync(join(dir, 'cwd'))
+    const go = (over: object) => runObserved({ isolation: forged, entry: 'render', args: [], cwd: join(dir, 'cwd'), script: { schema: SCRIPT_SCHEMA, rules: [] }, evidenceDir: join(dir, 'ev'), ...over })
     const r = go({})
     eq('观察器运行器：不是认证入口交出的那一份断网认证就不起入口，判隔离故障，证据目录不建', [r.outcome.kind === 'facility' ? r.outcome.cause : r.outcome.kind, existsSync(join(dir, 'ev'))],
       ['isolation', false])
     eq('观察器运行器：当前目录盖住仓库根时判夹具失格、不起入口', [go({ cwd: repo }).outcome.kind, existsSync(join(dir, 'ev'))], ['fixture', false])
     eq('观察器运行器：响应脚本不合格、入口认不得、证据目录已存在，各判夹具失格',
       [go({ script: { schema: 'x', rules: [] } }), go({ entry: 'zzz' }), go({ evidenceDir: dir })].map(x => x.outcome.kind), ['fixture', 'fixture', 'fixture'])
+    // 证据目录与当前目录套在一起（证据目录在当前目录里，或经当前目录里的软链指过去也一样按真路径算）：入口写得着证据，判夹具失格、不建（ADR-280 第十节）
+    symlinkSync(join(dir, 'cwd'), join(dir, 'alias'))
+    eq('观察器运行器：证据目录落在当前目录里（含经软链指进去的）判夹具失格、不建证据目录',
+      [go({ evidenceDir: join(dir, 'cwd', 'ev') }), go({ evidenceDir: join(dir, 'alias', 'ev2') })].map(x => [x.outcome.kind, x.outcome.kind === 'fixture' && x.outcome.reason.includes('套在一起')]).concat([[existsSync(join(dir, 'cwd', 'ev')), existsSync(join(dir, 'cwd', 'ev2'))]]),
+      [['fixture', true], ['fixture', true], [false, false]])
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
@@ -29245,11 +29251,16 @@ await group('h-observer-spawn-run', async () => {
     const r = runObserved({ isolation: cert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: ev,
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } })
     const call = calls()[before], cut = call?.argv.indexOf('--') ?? -1
+    const work = call?.argv.includes('--bind') ? call.argv[call.argv.lastIndexOf('--bind') + 1] : undefined
     const runEnv = [...Object.keys(observerEnv({ nodeBin: 'x', home: 'x', tmp: 'x', tsconfig: 'x', apiKey: 'placeholder', records: 'x' })), 'KOL_TEST_OBSERVER'].sort()
-    eq('观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录',
+    eq('观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录；可写的另一处是运行器新建、跑完就删的工作目录，证据目录不在沙箱里',
       [calls().length - before, call?.argv[0], call?.argv.slice(cut + 1).map(a => a.startsWith('file:') ? 'file:' : a),
         call?.cwd, call?.argv[call.argv.indexOf('--chdir') + 1], call?.argv.includes('--bind') && call.argv[call.argv.lastIndexOf('--bind') + 1]],
-      [1, '--unshare-net', [realpathSync(process.execPath), '--import', 'file:', '--import', 'file:', join(ev, 'control.mjs'), 'fetch', url], cwd, cwd, ev])
+      [1, '--unshare-net', [realpathSync(process.execPath), '--import', 'file:', '--import', 'file:', join(work ?? '', 'control.mjs'), 'fetch', url], cwd, cwd, work])
+    // 证据目录与入口可写处分开（ADR-280 第十节）：工作目录在临时目录下、跑完就删，证据目录不出现在任何一处挂载里
+    eq('观察器运行器起入口：工作目录是临时目录下新建的、跑完就删，证据目录不出现在沙箱的任何一处挂载里',
+      [work !== undefined && dirname(work) === realpathSync(tmpdir()) && basename(work).startsWith('kol-obs-work-'), work !== undefined && existsSync(work), call?.argv.some(a => a === ev || a.startsWith(`${ev}/`))],
+      [true, false, false])
     eq('观察器运行器起入口：入口拿到的环境是白名单加观察器那一个，一个都不从调用方继承', call?.env, runEnv)
     const armed = readEvents(existsSync(join(ev, 'events.jsonl')) ? rf(join(ev, 'events.jsonl'), 'utf8') : '').events[0]
     // 判词照判定的先后：本机看得见 lo 以外的网卡（假 bwrap 不断网）时停在网卡那一条 —— 在它之前的入口、上一级进程、脚本、预加载、加载顺序都对上了
@@ -29291,13 +29302,13 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     const cwd = join(dir, 'cwd'), url = 'https://observer-control.invalid/observer-control'
     mkdirSync(cwd)
     // 入口跑完后记录读不回来：另存一份假 strace，起入口那一跑把 -o 那个路径建成目录（认证那几跑照常写）；
-    // 证据目录叫 run-planted 的那一跑照常写记录，再替入口在证据目录里先放一个指向宿主别处的 connections.txt 软链
+    // 网址带 /planted 的那一跑照常写记录，跑完再替入口把工作目录里的事件文件换成指向宿主别处的软链
     const lossy = join(dir, 'lossy-strace'), victim = join(dir, 'victim')
     writeFileSync(victim, 'keep')
     writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
-      `const planted = rest.find(p => p.endsWith('/run-planted'))\n` +
+      `const planted = rest.some(p => p.endsWith('/planted')) ? rest.find(p => /\\/kol-obs-work-[^/]+$/.test(p)) : undefined\n` +
       `if (cmd[1]?.endsWith('/probe.mjs') || planted) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
-      `if (planted) fs.symlinkSync(${JSON.stringify(victim)}, planted + '/connections.txt')`)); chmodSync(lossy, 0o755)
+      `if (planted) { fs.rmSync(planted + '/events.jsonl', { force: true }); fs.symlinkSync(${JSON.stringify(victim)}, planted + '/events.jsonl') }`)); chmodSync(lossy, 0o755)
     const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
     if (!lossyCert.certified) { eq('记录出错那一组的前提：同一个假 bwrap 下认证成立', lossyCert.problems, []); return }
     // 记录那一步自己出错（ADR-280）：放记录的临时目录建不出来 —— 入口不起、判隔离故障；交回判过的结果，不抛出去
@@ -29308,9 +29319,9 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) }
     catch (e) { noTmp = `抛出：${String(e)}` }
     finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
-    eq('观察器运行器起入口：放 strace 记录的临时目录建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方',
+    eq('观察器运行器起入口：入口的工作目录（与放 strace 记录的临时目录同在临时目录下）建不出来时入口不起，判隔离故障、写明是哪一步，不抛给调用方',
       [typeof noTmp === 'string' ? noTmp : noTmp.outcome.kind === 'facility' ? `${noTmp.outcome.cause} ${noTmp.outcome.reason.split('：')[0]}` : noTmp.outcome.kind, calls().length - startsBefore],
-      ['isolation 入口没起', 0])
+      ['isolation 入口的工作目录建不出来，没起', 0])
     // 放记录的临时目录落在这一跑可写的目录里（这里把临时目录指到当前目录，当前目录在沙箱里可写）：入口按路径就改得着记录 —— 不起、判隔离故障
     const startsInside = calls().length
     process.env.TMPDIR = cwd
@@ -29329,14 +29340,13 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
         typeof lostRun === 'object' && lostRun.attributable, typeof lostRun === 'object' && lostRun.status, typeof lostRun === 'object' && parse(lostRun.stdout)],
       [[], 'observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 0, { status: 200, body: 'ok' }])
-    // 入口在证据目录里先放了 connections.txt（这里是指向宿主别处的软链）：运行器抄记录时不跟着写过去，判观察器故障
+    // 入口把工作目录里的事件文件换成指向宿主别处的软链：运行器不跟着读，宿主那个文件既不被读进证据、也不当成事件，判观察器故障
     let planted: ReturnType<typeof runObserved> | string | undefined
-    try { planted = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-planted'),
+    try { planted = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/planted'], cwd, evidenceDir: join(dir, 'run-planted'),
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { planted = `抛出：${String(e)}` }
-    eq('观察器运行器起入口：入口在证据目录里先放了 connections.txt 时，抄记录不跟着它写到别处，判观察器故障、请求不归这一跑',
-      [typeof planted === 'object' && planted.outcome.kind === 'facility' ? `${planted.outcome.cause} ${planted.outcome.reason.split('：')[0]}` : planted,
-        typeof planted === 'object' && planted.attributable, rf(victim, 'utf8')],
-      ['observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 'keep'])
+    eq('观察器运行器起入口：入口把工作目录里的事件文件换成指向宿主别处的软链时，运行器不跟着读：宿主那个文件不进证据目录，这一跑不算观察到',
+      [typeof planted === 'object' && planted.outcome.kind, typeof planted === 'object' && planted.attributable, existsSync(join(dir, 'run-planted', 'events.jsonl')), rf(victim, 'utf8')],
+      ['facility', false, false, 'keep'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
