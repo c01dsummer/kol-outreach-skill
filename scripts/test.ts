@@ -29353,7 +29353,7 @@ await group('h-observer-spawn-run', async () => {
 // 记录那一步自己出错（ADR-280）单成一组：起进程那一组的启动数乘它的负片数会过上限（ADR-145）
 await group('h-observer-spawn-run-trace-loss', async () => {
   harness('零请求观察器运行器起入口之记录出错：放记录的临时目录建不出来、跑完读不回记录，都交回判过的结果（换假的 bwrap 与 strace）')
-  const { certifyIsolation, runObserved, TRACE_MAX_BYTES } = await import('./check/observer-run.js')
+  const { certifyIsolation, runObserved, sandboxWorks, TRACE_MAX_BYTES } = await import('./check/observer-run.js')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obl-')))
   try {
     const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
@@ -29396,6 +29396,17 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     eq('观察器运行器起入口：放 strace 记录的临时目录落在沙箱里可写的目录下面时入口不起，判隔离故障、写明落在哪一处',
       [typeof inRw === 'string' ? inRw : inRw.outcome.kind === 'facility' ? `${inRw.outcome.cause} ${inRw.outcome.reason.replace(cwd, '<当前目录>')}` : inRw.outcome.kind, calls().length - startsInside],
       ['isolation 入口没起：放 strace 记录的临时目录在沙箱里看得见（经 <当前目录> 挂进去），入口读得到、可写时还改得着记录，没起', 0])
+    // 自检问「起不起得来」与认证起断网里那一跑走同一段：临时目录在沙箱里看得见时认证不起那一跑，这里也要答起不来（CodeRabbit 第 15 轮）。
+    // 这里把放临时目录的那一处当成系统目录挂进沙箱；对照：同一套假 bwrap、假 strace、同一份布局，临时目录照常时答起得来
+    const shownTmp = join(dir, 'shown'), seenLayout = { ...lossyCert.isolation.layout, system: [...lossyCert.isolation.layout.system, { path: shownTmp, kind: 'dir' as const }] }
+    mkdirSync(shownTmp)
+    const canPlain = sandboxWorks({ bwrap: fake, strace: lossy, layout: seenLayout })
+    process.env.TMPDIR = shownTmp
+    let canShown: boolean | string
+    try { canShown = sandboxWorks({ bwrap: fake, strace: lossy, layout: seenLayout }) } catch (e) { canShown = `抛出：${String(e)}` }
+    finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
+    eq('观察器运行器判本机起不起得来入口那一套：放 strace 记录的临时目录在沙箱里看得见时答起不来（与认证不起断网里那一跑一致），临时目录照常时答起得来',
+      [canPlain, canShown], [true, false])
     let lostRun: ReturnType<typeof runObserved> | string | undefined
     try { lostRun = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', url], cwd, evidenceDir: join(dir, 'run-lossy'),
       script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { lostRun = `抛出：${String(e)}` }

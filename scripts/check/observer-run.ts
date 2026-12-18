@@ -238,17 +238,20 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
 export const entrySandbox = (run: { empty: string; rw: readonly string[]; chdir: string }): string[] => sandboxArgs(layoutNow(), run)
 
 /**
- * 这台机器起不起得来入口用的那一套：与认证、入口同一份 bwrap 布局（`sandboxArgs`），套着同一套 strace 参数，里面起 node 空跑一次。
- * 自检拿它判「认证该不该成立」—— 只问一句缩水的 bwrap，会在允许断网、却不让挂 proc 或另起用户命名空间的机器上假红
+ * 这台机器起不起得来入口用的那一套：与认证、入口同一份 bwrap 布局（`sandboxArgs`），经认证起断网里那一跑的同一段代码（`traced`）套 strace，
+ * 里面起 node 空跑一次。放 strace 记录的临时目录在沙箱里看得见、判不了看不看得见时，认证不起断网里那一跑，这里也判起不来（CodeRabbit 第 15 轮）。
+ * 自检拿它判「认证该不该成立」—— 只问一句缩水的 bwrap，会在允许断网、却不让挂 proc 或另起用户命名空间的机器上假红。
+ * `bwrap`、`strace`、`layout` 只为了让测试能换别的进来，缺省按固定的几个位置找、按此刻的布局
  */
-export function sandboxWorks(): boolean {
-  const bwrap = BWRAPS.find(p => existsSync(p)), strace = STRACES.find(p => existsSync(p))
+export function sandboxWorks(o: { bwrap?: string; strace?: string; layout?: Layout } = {}): boolean {
+  const bwrap = o.bwrap ?? BWRAPS.find(p => existsSync(p)), strace = o.strace ?? STRACES.find(p => existsSync(p))
   if (bwrap === undefined || strace === undefined) return false
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-can-'))), empty = join(at, 'empty'), w = join(at, 'w')
   try {
     writeFileSync(empty, ''); mkdirSync(w)
-    const cmd = tracedCommand(strace, join(at, 'trace.txt'), bwrap, [...sandboxArgs(layoutNow(), { empty, rw: [w], chdir: w }), '--', NODE, '-e', '0'])
-    return cmd !== undefined && spawnSync(cmd.file, cmd.args, { stdio: 'ignore', timeout: 30_000 }).status === 0
+    const box = sandboxArgs(o.layout ?? layoutNow(), { empty, rw: [w], chdir: w })
+    const t = traced(strace, bwrap, [...box, '--', NODE, '-e', '0'], join(at, 'trace.txt'), box, { stdio: 'ignore', timeout: 30_000, encoding: 'utf8' })
+    return t.lost === undefined && t.r?.status === 0
   } finally { rmSync(at, { recursive: true, force: true }) }
 }
 
