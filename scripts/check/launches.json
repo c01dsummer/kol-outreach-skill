@@ -254,7 +254,7 @@
     {"config":"[\"test\",[\"h-observer-spawn-cert-strace\",\"h-observer-trace\"]]","launches":5,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"h-observer-spawn-cert-strace\"]]","launches":5,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"h-observer-spawn-run\"]]","launches":7,"maxPaid":null,"running":14,"stopping":0},
-    {"config":"[\"test\",[\"h-observer-spawn-run-trace-loss\"]]","launches":9,"maxPaid":null,"running":6,"stopping":0},
+    {"config":"[\"test\",[\"h-observer-spawn-run-trace-loss\"]]","launches":10,"maxPaid":null,"running":9,"stopping":0},
     {"config":"[\"test\",[\"h-observer-trace\",\"s1-runtime-direct\"]]","launches":11,"maxPaid":null,"running":4,"stopping":0},
     {"config":"[\"test\",[\"h-observer-trace\"]]","launches":0,"maxPaid":null,"running":16,"stopping":0},
     {"config":"[\"test\",[\"h-order-rule\"]]","launches":0,"maxPaid":null,"running":55,"stopping":0},
