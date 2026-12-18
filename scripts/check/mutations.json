@@ -45751,8 +45751,8 @@
       "req": "harness",
       "why": "strace 的记录超过上限也当成读回来了 —— 判定照着一份没读的记录走",
       "file": "scripts/check/observer-run.ts",
-      "find": "      if (typeof got === 'object') return { r, lost: `跑完了，strace 的记录",
-      "replace": "      if (false) return { r, lost: `跑完了，strace 的记录",
+      "find": "      if (typeof got === 'object') return { r, lost: `的 strace 记录",
+      "replace": "      if (false) return { r, lost: `的 strace 记录",
       "by": "test",
       "kills": [
         "观察器运行器起入口：strace 的记录超过上限时不读，判观察器故障、写明多大，请求不归这一跑；strace 起来时单个文件的大小上限是记录上限多一字节"
@@ -45761,25 +45761,13 @@
     {
       "id": "M-H280-ar",
       "req": "harness",
-      "why": "往证据目录搬运出了错也照样交回事件与观察记录 —— 调用方拿着一份没搬全的记录往下判",
+      "why": "往证据目录搬运出了错也照样交回观察记录 —— 调用方拿着一份没搬全的记录往下判",
       "file": "scripts/check/observer-run.ts",
-      "find": "    ...(carry === undefined ? { records: recordsText, events: eventsText } : {}) }",
-      "replace": "    ...{ records: recordsText, events: eventsText } }",
+      "find": "    ...(carry === undefined ? { records: recordsText } : {}) }",
+      "replace": "    ...{ records: recordsText } }",
       "by": "test",
       "kills": [
-        "观察器运行器起入口：往证据目录搬运出错的那一跑不交回事件与观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）"
-      ]
-    },
-    {
-      "id": "M-H280-as",
-      "req": "harness",
-      "why": "读回来的事件不随结果交回 —— 调用方又得自己去证据目录重读",
-      "file": "scripts/check/observer-run.ts",
-      "find": "{ records: recordsText, events: eventsText } : {}) }",
-      "replace": "{ records: recordsText } : {}) }",
-      "by": "test",
-      "kills": [
-        "观察器运行器起入口：入口写的事件读回后随结果交回，与证据目录里那份相同"
+        "观察器运行器起入口：往证据目录搬运出错的那一跑不交回观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）"
       ]
     },
     {

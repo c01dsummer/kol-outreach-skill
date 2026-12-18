@@ -29354,9 +29354,6 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
         typeof lostRun === 'object' && lostRun.attributable, typeof lostRun === 'object' && lostRun.status, typeof lostRun === 'object' && parse(lostRun.stdout)],
       [[], 'observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 0, { status: 200, body: 'ok' }])
-    // 搬运没出错的那一跑：读回来的事件原文随结果交回，与抄进证据目录的那份一字不差，调用方不必再去证据目录读（CodeRabbit 第 9 轮）
-    eq('观察器运行器起入口：入口写的事件读回后随结果交回，与证据目录里那份相同',
-      [typeof lostRun === 'object' && typeof lostRun.events === 'string' && lostRun.events.length > 0 && lostRun.events === rf(join(dir, 'run-lossy', 'events.jsonl'), 'utf8')], [true])
     // strace 的记录写到上限还没完（这里假 strace 把记录撑到上限多一字节）：不读进来，判观察器故障；起 strace 的那一条给它设了单个文件的大小上限
     let huge: ReturnType<typeof runObserved> | string | undefined
     try { huge = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/huge'], cwd, evidenceDir: join(dir, 'run-huge'),
@@ -29365,7 +29362,7 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     eq('观察器运行器起入口：strace 的记录超过上限时不读，判观察器故障、写明多大，请求不归这一跑；strace 起来时单个文件的大小上限是记录上限多一字节',
       [typeof huge === 'object' && huge.outcome.kind === 'facility' ? `${huge.outcome.cause} ${huge.outcome.reason.split('；')[0]}` : huge,
         typeof huge === 'object' && huge.attributable, existsSync(join(dir, 'run-huge', 'connections.txt')), limit?.slice(1)],
-      [`observer 入口跑完了，strace 的记录 ${TRACE_MAX_BYTES + 1} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读`, false, false, [String(TRACE_MAX_BYTES + 1), String(TRACE_MAX_BYTES + 1)]])
+      [`observer 入口的 strace 记录 ${TRACE_MAX_BYTES + 1} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读（写到顶时 strace 被内核停下、入口跟着被带走）`, false, false, [String(TRACE_MAX_BYTES + 1), String(TRACE_MAX_BYTES + 1)]])
     // 入口把工作目录里的事件文件换成指向宿主别处的软链：运行器不跟着读，宿主那个文件既不被读进证据、也不当成事件，判观察器故障
     let planted: ReturnType<typeof runObserved> | string | undefined
     try { planted = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/planted'], cwd, evidenceDir: join(dir, 'run-planted'),
@@ -29381,8 +29378,8 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [typeof occupied === 'object' && occupied.outcome.kind === 'facility' ? `${occupied.outcome.cause} ${occupied.outcome.reason.split('：')[0]}` : occupied,
         typeof occupied === 'object' && occupied.attributable, existsSync(join(dir, 'run-occupied', 'result.json'))],
       ['observer 入口跑完了，往证据目录写两股输出、参数表或读回、抄存入口写的事件与观察记录时出错，证据不全', false, true])
-    eq('观察器运行器起入口：往证据目录搬运出错的那一跑不交回事件与观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）',
-      [typeof occupied === 'object' && ['records', 'events'].filter(k => Object.hasOwn(occupied as object, k))], [[]])
+    eq('观察器运行器起入口：往证据目录搬运出错的那一跑不交回观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）',
+      [typeof occupied === 'object' && Object.hasOwn(occupied, 'records')], [false])
     // 最后写结果文件那一下出错（这里假 strace 跑时在证据目录里先占了结果文件的名字）：不抛，判观察器故障、写明证据不全，原来的判定接在后面
     let noResult: ReturnType<typeof runObserved> | string | undefined
     try { noResult = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/no-result'], cwd, evidenceDir: join(dir, 'run-no-result'),

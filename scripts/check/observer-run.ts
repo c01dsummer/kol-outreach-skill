@@ -117,10 +117,11 @@ export function readTraceFile(path: string, max = TRACE_MAX_BYTES): string | und
   try {
     const size = fstatSync(fd).size
     if (size > max) return { over: size }
-    const buf = Buffer.alloc(Math.min(size, max) + 1)
+    const buf = Buffer.alloc(size + 1)
     let n = 0
     for (let k; n < buf.length && (k = readSync(fd, buf, n, buf.length - n, null)) > 0;) n += k
-    return n > max ? { over: n } : buf.subarray(0, n).toString('utf8')
+    if (n !== size) throw new Error(`读的时候 strace 的记录还在变：开时 ${size} 字节，读到 ${n} 字节`) // strace 此时已退出，走到这里就是有别的东西在写
+    return buf.subarray(0, n).toString('utf8')
   } finally { closeSync(fd) }
 }
 const traced = (strace: string, file: string, argv: readonly string[], evidence: string, rw: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
@@ -137,7 +138,7 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
     try { r = spawnSync(cmd.file, cmd.args, opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
     try {
       const got = readTraceFile(log)
-      if (typeof got === 'object') return { r, lost: `跑完了，strace 的记录 ${got.over} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读` }
+      if (typeof got === 'object') return { r, lost: `的 strace 记录 ${got.over} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读（写到顶时 strace 被内核停下、入口跟着被带走）` }
       writeFileSync(evidence, got ?? '', { flag: 'wx' }) // 只新建：证据目录入口写得着，它先放下的同名文件或软链不跟（ADR-280）
       return { r, text: got }
     } catch (e) { return { r, lost: `跑完了，读回、抄存 strace 的记录时出错：${String(e)}` } }
@@ -226,8 +227,11 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string; strac
 
 /** 一次观察：判的结果，加上证据目录、运行身份与两股输出 */
 export interface ObservedRun extends Observation { run: string; evidenceDir: string; status: number | null; signal: string | null; stdout: string; stderr: string
-  /** 入口写的测试观察记录与观察器事件，运行器读回的原文：没写、不是普通文件、或往证据目录搬运出了错（这一跑已判观察器故障）时没有。调用方读它，不去证据目录重读 */
-  records?: string; events?: string }
+  /**
+   * 入口写的测试观察记录，运行器读回的原文：没写、不是普通文件、或往证据目录搬运出了错（这一跑已判观察器故障）时没有。接线与认证读它，不去证据目录重读。
+   * 观察器事件运行器自己已判过，不交回；冻结用例要看事件时仍读证据目录里那份，只在这一跑判观察成立时读（搬运出错的那一跑走不到）
+   */
+  records?: string }
 export interface RunOptions {
   isolation: Isolation
   /** 四个真实入口之一；`control` 是观察器自带的对照夹具（参数 `[模式, URL]`，作者只用 `fetch`；别的模式是设施故障对照，见 `runFaultControl`） */
@@ -366,9 +370,9 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   // （上一级是不是起的那个进程、入口连没连网都从记录里读），记录没了，它说的因由也不作数。没有记录就说不准请求归不归这一跑，一律不归
   const judged: Judged = lostAll === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
     reason: `入口${lostAll}${raw.outcome.kind === 'observed' ? '' : `；另有：${raw.outcome.reason}`}` } }
-  // 读回来的事件与观察记录直接交回，调用方不再去证据目录重读（CodeRabbit 第 9 轮）；搬运出过错就都不交，调用方照「记录不在」接着走、看判定
+  // 读回来的观察记录直接交回，接线与认证不再去证据目录重读（CodeRabbit 第 9 轮）；搬运出过错就不交，调用方照「记录不在」接着走、看判定
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr,
-    ...(carry === undefined ? { records: recordsText, events: eventsText } : {}) }
+    ...(carry === undefined ? { records: recordsText } : {}) }
   try {
     writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
       outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
