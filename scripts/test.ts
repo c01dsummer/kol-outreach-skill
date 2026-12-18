@@ -29082,7 +29082,7 @@ await group('h-observer-preload', () => {
 
 await group('h-observer-run', async () => {
   harness('零请求观察器的运行器：没经认证就不起入口，调用方给的东西不对判夹具失格，都在建证据目录之前')
-  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, readOwn, runObserved } = await import('./check/observer-run.js')
   const dir = mkdtempSync(join(tmpdir(), 'kol-obr-'))
   try {
     const repo = realpathSync('.')
@@ -29104,6 +29104,12 @@ await group('h-observer-run', async () => {
     eq('观察器运行器：产品入口的响应脚本自己写了 origin（哪怕写的就是 TikHub）判夹具失格、不起入口；只有运行器能给产品入口钉 origin',
       [go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://h.invalid', rules: [] } }), go({ script: { schema: SCRIPT_SCHEMA, origin: 'https://api.tikhub.io', rules: [] } })]
         .map(x => [x.outcome.kind, existsSync(join(dir, 'ev'))]), [['fixture', false], ['fixture', false]])
+    // 读回入口写的文件：只有「没有这个文件」「是软链」「不是普通文件」读成没有；别的错（这里拿「路径中间那一段是文件」的 ENOTDIR 代表没权限、读出错这一类）抛出去，由运行器判证据不全
+    const own = join(dir, 'own'); writeFileSync(own, 'mine'); symlinkSync(own, join(dir, 'own-link'))
+    let odd: string
+    try { odd = `读成 ${String(readOwn(join(own, 'x')))}` } catch (e) { odd = `抛出 ${(e as NodeJS.ErrnoException).code}` }
+    eq('观察器运行器读回入口写的文件：普通文件照读；不存在、软链、目录读成没有；别的错抛出去，不当成入口没写',
+      [readOwn(own), readOwn(join(dir, 'no-such')), readOwn(join(dir, 'own-link')), readOwn(join(dir, 'cwd')), odd], ['mine', undefined, undefined, undefined, '抛出 ENOTDIR'])
     const cert = certifyIsolation({ evidenceDir: join(dir, 'iso'), bwrap: join(dir, 'no-such-bwrap') })
     eq('观察器运行器：bwrap 读不出时认证不成立，交回原因，不起任何探针', [cert.certified, cert.problems.length, existsSync(join(dir, 'iso', 'probe.mjs'))], [false, 1, false])
     // node_modules 是指向别处的软链（worktree、变异的 worker 目录都这样建）：照这个建法另搭一棵只有运行器与判定的树，不靠本仓库

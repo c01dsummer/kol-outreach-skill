@@ -45711,6 +45711,18 @@
       ]
     },
     {
+      "id": "M-H280-an",
+      "req": "harness",
+      "why": "读回入口写的文件时什么错都读成没有 —— 没权限、读出错也当成入口没写，证据不全没人说",
+      "file": "scripts/check/observer-run.ts",
+      "find": "    if (code === 'ENOENT' || code === 'ELOOP') return undefined\n    throw e",
+      "replace": "    return undefined",
+      "by": "test",
+      "kills": [
+        "观察器运行器读回入口写的文件：普通文件照读；不存在、软链、目录读成没有；别的错抛出去，不当成入口没写"
+      ]
+    },
+    {
       "id": "M-S1-bk",
       "req": "S1.a",
       "why": "假供应商比 origin 用的是入口能改的那个 URL",

@@ -345,10 +345,17 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
     try { rmSync(work, { recursive: true, force: true }) } catch (e) { try { writeFileSync(join(dir, 'work-left.txt'), `${work}\n${String(e)}\n`, { flag: 'wx' }) } catch { /* 证据目录也写不进就只留下它 */ } } }
 }
 
-/** 读入口写的文件：不跟软链（O_NOFOLLOW）、不等管道（O_NONBLOCK），不存在、是软链或不是普通文件都交回 undefined —— 不替入口去读宿主别处的文件 */
-function readOwn(path: string): string | undefined {
+/**
+ * 读入口写的文件：不跟软链（O_NOFOLLOW）、不等管道（O_NONBLOCK）。只有内核答「没有这个文件」（ENOENT）、「是软链」（ELOOP）或开出来不是普通文件
+ * 时交回 undefined —— 入口没写或换成了别的，不替它去读宿主别处的文件；别的错（没权限、读出错）抛给调用方，判证据不全（CodeRabbit 第 8 轮）
+ */
+export function readOwn(path: string): string | undefined {
   let fd: number
-  try { fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK) } catch { return undefined }
+  try { fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK) } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ELOOP') return undefined
+    throw e
+  }
   try { return fstatSync(fd).isFile() ? readFileSync(fd, 'utf8') : undefined } finally { closeSync(fd) }
 }
 
