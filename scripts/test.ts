@@ -32885,7 +32885,7 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } }))
     for (const f of ['creators.json', 'creators.raw.json']) writeFileSync(join(task, f), JSON.stringify(person))
     // 与观察器同一个做法：strace 套在断网沙箱外面，沙箱就是入口用的那一套布局（只多一个可写的这一跑目录）；记录目录不在里面
-    const { entrySandbox, tracedCommand } = await import('./check/observer-run.js')
+    const { entrySandbox, readTraceFile, tracedCommand } = await import('./check/observer-run.js')
     writeFileSync(join(logs, 'empty'), '')
     const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
     const run = (name: string, file: string, args: string[]) => {
@@ -32895,7 +32895,10 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
       if (cmd === undefined) throw new Error('找不到 setpriv 或 prlimit，起不了跟运行器同一条的 strace')
       const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8', timeout: 120_000, cwd: dir,
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
-      return { r, t: readTrace(existsSync(log) ? rf(log, 'utf8') : '', node, file) }
+      // 读记录与运行器同一个有上限的读法（CodeRabbit 第 10 轮）：超了不读，这一组红在这里，写明多大
+      const got = readTraceFile(log)
+      if (typeof got === 'object') throw new Error(`${name} 那一跑 strace 的记录 ${got.over} 字节，超过上限，不读`)
+      return { r, t: readTrace(got ?? '', node, file) }
     }
     const traced = (name: string, file: string, args: string[]) => { const { r, t } = run(name, file, args); return [r.status, t.entry, t.direct] }
     writeFileSync(join(dir, 'direct.mjs'), [`const p = (0)['constru' + 'ctor']['constru' + 'ctor']('return pro' + 'cess')(), b = p['bind' + 'ing']('tcp' + '_wrap')`,
