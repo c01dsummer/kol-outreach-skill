@@ -29262,12 +29262,13 @@ await group('h-observer-spawn-run', async () => {
     const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
     const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
     const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
-    // 起的是套在外面的 strace（ADR-280）：参数表先记 strace 的参数，-- 后面是认证那一份 bwrap 与它收到的整条参数
-    const viaStrace = (a: string[] | undefined) => a === undefined ? undefined : a.slice(a.indexOf('--') + 1)
-    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
-      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr, argvFile?.file,
+    // 起的是 setpriv（挂上父进程一死就收 SIGKILL）换成的 strace（ADR-280）：参数表先记 setpriv 的参数与 strace，再记 strace 的参数，第二个 -- 后面是认证那一份 bwrap 与它收到的整条参数
+    const viaStrace = (a: string[] | undefined) => a === undefined ? undefined : a.slice(a.indexOf('--', a.indexOf('--') + 1) + 1)
+    const setpriv = ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p))
+    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr, argvFile?.file, argvFile?.argv?.slice(0, 4),
         JSON.stringify(viaStrace(argvFile?.argv)) === JSON.stringify([cert.isolation.bwrap, ...call?.argv ?? []]), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
-      [0, { status: 200, body: 'ok' }, true, true, cert.isolation.strace, true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
+      [0, { status: 200, body: 'ok' }, true, true, setpriv, ['--pdeathsig', 'KILL', '--', cert.isolation.strace], true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
     // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
     const t0 = Date.now()
     const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,

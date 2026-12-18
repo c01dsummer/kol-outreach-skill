@@ -85,6 +85,12 @@ const toolOf = (given: string) => {
  * 记录这一步自己出错时不抛，`lost` 写明为什么：临时目录建不出来、起 strace 那一下抛出时命令没起（没有 `r`）；命令跑完以后读回、抄存出错时 `r` 照常交回
  * —— 入口已经跑过、改过文件，调用方要把这一跑判成设施故障，不能连结果一起丢掉
  */
+/**
+ * strace 与运行器同生死（ADR-280）：经 setpriv 给它挂上「父进程一死就收 SIGKILL」再换成 strace（这一挂跨 execve 留着）；
+ * strace 一死，`--kill-on-exit` 带走被跟的 bwrap 与入口。不挂的话运行器自己被打死时，strace 与沙箱会接着跑、过了时限也没人收
+ */
+export const SETPRIV_ARGS = ['--pdeathsig', 'KILL', '--'] as const
+export const setprivPath = (): string | undefined => ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p))
 const traced = (strace: string, file: string, argv: readonly string[], evidence: string, rw: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
   let at: string
   try { at = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-trace-'))) } catch (e) { return { lost: `放 strace 记录的临时目录建不出来，没起：${String(e)}` } }
@@ -94,7 +100,9 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
   const log = join(at, 'trace.txt')
   try {
     let r: SpawnSyncReturns<string>
-    try { r = spawnSync(strace, [...STRACE_ARGS, '-o', log, '--', file, ...argv], opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
+    const setpriv = setprivPath()
+    if (setpriv === undefined) return { lost: '找不到 setpriv（util-linux 里那个），strace 拴不到运行器上，没起' }
+    try { r = spawnSync(setpriv, [...SETPRIV_ARGS, strace, ...STRACE_ARGS, '-o', log, '--', file, ...argv], opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
     try {
       const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
       writeFileSync(evidence, text ?? '', { flag: 'wx' }) // 只新建：证据目录入口写得着，它先放下的同名文件或软链不跟（ADR-280）
@@ -295,7 +303,7 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const stdout = r.stdout ?? '', stderr = r.stderr ?? '', signal = r.signal ?? signalOf(r.status)
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
   writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
-  writeFileSync(join(dir, 'argv.json'), json({ file: o.isolation.strace, argv: [...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
+  writeFileSync(join(dir, 'argv.json'), json({ file: setprivPath(), argv: [...SETPRIV_ARGS, o.isolation.strace, ...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
   // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
   const raw = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
