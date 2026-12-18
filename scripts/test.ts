@@ -29139,10 +29139,14 @@ await group('h-observer-run', async () => {
       ['/data/job', '/data/job', '/data/job', undefined, undefined, undefined, '抛', '抛'])
     // 判可见不抛给跑的一侧（CodeRabbit 第 14 轮）：判不了交回原因；来源是只给了执行权限、读不了的目录（普通用户跑时才拦得住读），照样认得出挂载编号、判得出看得见、看不见
     const xOnly = join(dir, 'x-only'); mkdirSync(join(xOnly, 'in'), { recursive: true }); chmodSync(xOnly, 0o311)
-    const exposures = [exposure(['--bind', xOnly, xOnly], join(xOnly, 'in')), exposure(['--bind', xOnly, xOnly], sib), exposure(['--bind', shown, shown], sib), exposure(['--dev-bind', shown, shown], sib)]
-    chmodSync(xOnly, 0o755)
+    const noThrow = (f: () => ReturnType<typeof exposure>): ReturnType<typeof exposure> | '抛了' => { try { return f() } catch { return '抛了' } }
+    let exposures: Array<ReturnType<typeof noThrow>>
+    try {
+      exposures = [noThrow(() => exposure(['--bind', xOnly, xOnly], join(xOnly, 'in'))), noThrow(() => exposure(['--bind', xOnly, xOnly], sib)),
+        noThrow(() => exposure(['--bind', shown, shown], sib)), noThrow(() => exposure(['--dev-bind', shown, shown], sib))]
+    } finally { chmodSync(xOnly, 0o755) }
     eq('观察器运行器判沙箱看不看得见交给跑的一侧时不抛：看得见交回经哪处、看不见交回空、判不了交回原因；只给执行权限的来源目录也认得出',
-      exposures.map(x => x.unknown === undefined ? x : { unknown: x.unknown.includes('判沙箱看不看得见') }), [{ seen: xOnly }, {}, {}, { unknown: true }])
+      exposures.map(x => typeof x === 'string' || x.unknown === undefined ? x : { unknown: x.unknown.includes('判沙箱看不看得见') }), [{ seen: xOnly }, {}, {}, { unknown: true }])
     // 挂载编号由内核给：/proc 是一次挂载，打开它读到的编号就是挂载表里挂在 /proc 的那一行（不经路径前缀推）
     const procLine = rf('/proc/self/mountinfo', 'utf8').split('\n').filter(l => l.split(' ')[4] === '/proc').at(-1)?.split(' ')[0]
     eq('观察器运行器读挂载编号：打开路径读内核记的 mnt_id，/proc 读到的就是挂载表里挂在 /proc 的那一行', [mountIdOf('/proc'), mountIdOf('/proc') === mountIdOf('/')], [procLine, false])
