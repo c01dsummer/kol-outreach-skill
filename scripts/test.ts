@@ -29307,7 +29307,9 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     writeFileSync(victim, 'keep')
     writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
       `const planted = rest.some(p => p.endsWith('/planted')) ? rest.find(p => /\\/kol-obs-work-[^/]+$/.test(p)) : undefined\n` +
-      `if (cmd[1]?.endsWith('/probe.mjs') || planted) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
+      `const occupied = rest.some(p => p.endsWith('/occupied'))\n` +
+      `if (cmd[1]?.endsWith('/probe.mjs') || planted || occupied) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
+      `if (occupied) fs.mkdirSync(${JSON.stringify(join(dir, 'run-occupied', 'events.jsonl'))})\n` +
       `if (planted) { fs.rmSync(planted + '/events.jsonl', { force: true }); fs.symlinkSync(${JSON.stringify(victim)}, planted + '/events.jsonl') }`)); chmodSync(lossy, 0o755)
     const lossyCert = certifyIsolation({ evidenceDir: join(dir, 'cert-lossy'), bwrap: fake, strace: lossy })
     if (!lossyCert.certified) { eq('记录出错那一组的前提：同一个假 bwrap 下认证成立', lossyCert.problems, []); return }
@@ -29347,6 +29349,14 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     eq('观察器运行器起入口：入口把工作目录里的事件文件换成指向宿主别处的软链时，运行器不跟着读：宿主那个文件不进证据目录，这一跑不算观察到',
       [typeof planted === 'object' && planted.outcome.kind, typeof planted === 'object' && planted.attributable, existsSync(join(dir, 'run-planted', 'events.jsonl')), rf(victim, 'utf8')],
       ['facility', false, false, 'keep'])
+    // 抄入口写的事件进证据目录那一下出错（这里假 strace 跑时在证据目录里先占了事件文件的名字）：不抛，判观察器故障、写明证据不全，结果照写
+    let occupied: ReturnType<typeof runObserved> | string | undefined
+    try { occupied = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/occupied'], cwd, evidenceDir: join(dir, 'run-occupied'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/observer-control', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { occupied = `抛出：${String(e)}` }
+    eq('观察器运行器起入口：把入口写的事件与观察记录抄进证据目录出错时不抛，判观察器故障、写明证据不全，请求不归这一跑，结果照写',
+      [typeof occupied === 'object' && occupied.outcome.kind === 'facility' ? `${occupied.outcome.cause} ${occupied.outcome.reason.split('：')[0]}` : occupied,
+        typeof occupied === 'object' && occupied.attributable, existsSync(join(dir, 'run-occupied', 'result.json'))],
+      ['observer 入口跑完了，读回、抄存入口写的事件与观察记录时出错，证据不全', false, true])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

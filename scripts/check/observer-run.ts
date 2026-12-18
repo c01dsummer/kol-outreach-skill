@@ -322,16 +322,21 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   writeFileSync(join(dir, 'argv.json'), json({ file: setprivPath(), argv: [...SETPRIV_ARGS, o.isolation.strace, ...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
     env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
   // 入口写在工作目录里的事件与观察记录：不跟软链读回（入口放的软链读成 undefined，不替它去读宿主别处），只新建地抄进证据目录
-  const eventsText = readOwn(events), recordsText = readOwn(records)
-  for (const [name, text] of [['events.jsonl', eventsText], [CONTRACT_RECORDS, recordsText]] as const) if (text !== undefined) writeFileSync(join(dir, name), text, { flag: 'wx' })
+  // 读回、抄存出错（盘满、证据目录里已有同名的）不抛：这一跑判观察器故障、写明证据不全，判定照样交回（CodeRabbit 第 7 轮）
+  let eventsText: string | undefined, carry: string | undefined
+  try {
+    const recordsText = readOwn(records); eventsText = readOwn(events)
+    for (const [name, text] of [['events.jsonl', eventsText], [CONTRACT_RECORDS, recordsText]] as const) if (text !== undefined) writeFileSync(join(dir, name), text, { flag: 'wx' })
+  } catch (e) { carry = `跑完了，读回、抄存入口写的事件与观察记录时出错，证据不全：${String(e)}` }
+  const lostAll = [lost, carry].filter(x => x !== undefined).join('；') || undefined
   // 入口的上一级是 bwrap：它是 strace 起的第一个进程，进程号从记录里读
   const raw = judgeRun({ run, target: realpathSync(target), script, scriptSha: sha(scriptText), preloadSha: sha(readFileSync(PRELOAD)),
     execArgv: EXEC_ARGV, apiKey, launcher: seen?.root, error: r.error && !timedOut ? String(r.error) : undefined, status: r.status, signal, timedOut,
     stderr, events: eventsText })
   // 跑过了、记录却没读回来（ADR-280）：判观察器故障，原因第一句写明出了什么错，原来的判词接在「另有」后面 —— 原来那一判本身靠着记录
   // （上一级是不是起的那个进程、入口连没连网都从记录里读），记录没了，它说的因由也不作数。没有记录就说不准请求归不归这一跑，一律不归
-  const judged: Judged = lost === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
-    reason: `入口${lost}${raw.outcome.kind === 'observed' ? '' : `；另有：${raw.outcome.reason}`}` } }
+  const judged: Judged = lostAll === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
+    reason: `入口${lostAll}${raw.outcome.kind === 'observed' ? '' : `；另有：${raw.outcome.reason}`}` } }
   const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
   writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
     outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))
