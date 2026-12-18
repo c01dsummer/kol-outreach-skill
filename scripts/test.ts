@@ -420,6 +420,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-spawn-cert-strace', needs: [] },
   { id: 'h-observer-spawn-run', needs: [] },
   { id: 'h-observer-spawn-run-trace-loss', needs: [] },
+  { id: 'h-observer-ready-trace-placement', needs: [] },
   { id: 'h-observer-pin', needs: [] },
   { id: 'h-observer-contexts', needs: [] },
   { id: 'h-observer-records', needs: [] },
