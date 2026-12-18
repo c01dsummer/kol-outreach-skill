@@ -249,7 +249,7 @@
     {"config":"[\"test\",[\"h-observer-preload\"]]","launches":7,"maxPaid":null,"running":7,"stopping":0},
     {"config":"[\"test\",[\"h-observer-records\"]]","launches":0,"maxPaid":null,"running":29,"stopping":0},
     {"config":"[\"test\",[\"h-observer-rule\"]]","launches":0,"maxPaid":null,"running":27,"stopping":0},
-    {"config":"[\"test\",[\"h-observer-run\"]]","launches":1,"maxPaid":null,"running":13,"stopping":0},
+    {"config":"[\"test\",[\"h-observer-run\"]]","launches":1,"maxPaid":null,"running":14,"stopping":0},
     {"config":"[\"test\",[\"h-observer-spawn-cert\"]]","launches":10,"maxPaid":null,"running":8,"stopping":0},
     {"config":"[\"test\",[\"h-observer-spawn-cert-strace\",\"h-observer-trace\"]]","launches":5,"maxPaid":null,"running":1,"stopping":0},
     {"config":"[\"test\",[\"h-observer-spawn-cert-strace\"]]","launches":5,"maxPaid":null,"running":1,"stopping":0},
