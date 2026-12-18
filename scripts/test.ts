@@ -29459,6 +29459,13 @@ await group('h-observer-ready-trace-placement', async () => {
     finally { if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp }
     eq('观察器运行器判本机起不起得来入口那一套：放 strace 记录的临时目录在沙箱里看得见时答起不来（与认证不起断网里那一跑一致），临时目录照常时答起得来',
       [canPlain, canShown], [true, false])
+    // 本机设了在沙箱里加载不了的启动参数（这里是一个不存在的预加载模块）：认证那几跑从空表起环境、不带它，问「起不起得来」那一跑也不该带
+    const savedOptions = process.env.NODE_OPTIONS
+    process.env.NODE_OPTIONS = `--require ${join(dir, 'no-such-preload.cjs')}`
+    let canOptions: boolean | string
+    try { canOptions = sandboxWorks({ bwrap: fake, strace: fakeStrace, layout: seenLayout }) } catch (e) { canOptions = `抛出：${String(e)}` }
+    finally { if (savedOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = savedOptions }
+    eq('观察器运行器判本机起不起得来入口那一套：用认证那一份环境起，本机设了在沙箱里加载不了的 NODE_OPTIONS 也答起得来', canOptions, true)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

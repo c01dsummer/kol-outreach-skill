@@ -45895,11 +45895,23 @@
       "req": "harness",
       "why": "自检判起不起得来时绕开认证那一段、直接起 strace —— 放记录的临时目录在沙箱里看得见也答起得来，与认证对不上（CodeRabbit 第 15 轮）",
       "file": "scripts/check/observer-run.ts",
-      "find": "const t = traced(strace, bwrap, [...box, '--', NODE, '-e', '0'], join(at, 'trace.txt'), box, { stdio: 'ignore', timeout: 30_000, encoding: 'utf8' })\n    return t.lost === undefined && t.r?.status === 0",
+      "find": "const t = traced(strace, bwrap, [...box, '--', NODE, '-e', '0'], join(at, 'trace.txt'), box, { env: certEnv(), stdio: 'ignore', timeout: 30_000, encoding: 'utf8' })\n    return t.lost === undefined && t.r?.status === 0",
       "replace": "const cmd = tracedCommand(strace, join(at, 'trace.txt'), bwrap, [...box, '--', NODE, '-e', '0'])\n    return cmd !== undefined && spawnSync(cmd.file, cmd.args, { stdio: 'ignore', timeout: 30_000 }).status === 0",
       "by": "test",
       "kills": [
         "观察器运行器判本机起不起得来入口那一套：放 strace 记录的临时目录在沙箱里看得见时答起不来（与认证不起断网里那一跑一致），临时目录照常时答起得来"
+      ]
+    },
+    {
+      "id": "M-H280-bd",
+      "req": "harness",
+      "why": "自检判起不起得来那一跑带着本机的环境（含 NODE_OPTIONS）起，认证那几跑不带 —— 本机启动参数在沙箱里加载不了时两边对不上（CodeRabbit 第 16 轮）",
+      "file": "scripts/check/observer-run.ts",
+      "find": "box, { env: certEnv(), stdio: 'ignore', timeout: 30_000, encoding: 'utf8' })",
+      "replace": "box, { stdio: 'ignore', timeout: 30_000, encoding: 'utf8' })",
+      "by": "test",
+      "kills": [
+        "观察器运行器判本机起不起得来入口那一套：用认证那一份环境起，本机设了在沙箱里加载不了的 NODE_OPTIONS 也答起得来"
       ]
     },
     {
