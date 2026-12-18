@@ -22,8 +22,8 @@
  * - `reviews`：一条复核都不给。语义复核要独立复核方对着本跑的文本写（GAP-25 也只是复核记录的键，不是前提登记），
  *   依赖它的断言落在 review-pending。not-judged、review-pending 都不算过、也不算红。
  * - `creatorCheck`：只照公开的 `Creator` 类型声明核 G5、G6 的夹具记录是不是合法 `Creator`（冻结单 :1586 的「公开的夹具资格检查」）。
- * - `e2`、`e3`：都从观察器每一跑交给入口的测试观察记录文件读（证据目录里的 `CONTRACT_RECORDS`；`observer-run.ts` 起入口时经
- *   `KOL_TEST_OBSERVER_EVENTS` 给），由 `observer-rule.ts` 的 `readContractRecords` 照原文逐行核。`e2.arm` 在当前目录写控制文件，
+ * - `e2`、`e3`：都从观察器每一跑交给入口的测试观察记录读（`observer-run.ts` 起入口时经 `KOL_TEST_OBSERVER_EVENTS` 给，跑完读回原文、
+ *   随结果交回 `records`，这里不去证据目录重读），由 `observer-rule.ts` 的 `readContractRecords` 照原文逐行核。`e2.arm` 在当前目录写控制文件，
  *   选〈保存点，第 k 次〉；`e2.hits` 交回命中与未命中记录：命中记录去掉 `kind`、`contract`，`not_written` 改叫 `notWritten`；
  *   未命中记录只交保存点、次数与入口，标上 `miss`、`notWritten` 记 false（冻结类型里没有 `seen`、`why` 的位置）。
  *   `e3` 走记录文件那一路（`channel: 'events'`，不剥 stderr）：就绪看那一条就绪记录，预留事件是预留记录去掉 `kind`、`contract`。
@@ -41,14 +41,14 @@
  * 种子：本文件 import 的 `scripts/lib/rows.ts` 及其依赖会跟着进闭包，现有指着它们的 `by: "selfcheck"` 负片会被当成自己验自己拦下。
  * 所以指着本文件或冻结目录的变异不该写 `by: "selfcheck"` —— 那是拿被改坏的验证接线给自己判分，判据拦不住，靠写的人不写。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { CASES, runSuite } from './independent-blackbox-tests/suite.ts'
 import type {
   ConditionId, E2Adapter, E2HitRecord, E3Adapter, ObservedRun, ObserverFacility, Resolution, SavePoint, SortForOutput,
 } from './independent-blackbox-tests/lib/contract.ts'
-import { certifyIsolation, facilityFiles, runObserved } from './check/observer-run.js'
-import { CONTRACT_RECORDS, readContractRecords, readEvents, zeroVerdict, type ContractRecord } from './check/observer-rule.js'
+import { certifyIsolation, facilityFiles, runObserved, type ObservedRun as RunnerObserved } from './check/observer-run.js'
+import { readContractRecords, readEvents, zeroVerdict, type ContractRecord } from './check/observer-rule.js'
 import { sortForOutput } from './lib/rows.js'
 import type { AdoptionPriority, Creator, Dimension, Eligibility, Fit, Platform, RecentPost, ReviewStatus, Tier } from './lib/types.js'
 
@@ -151,8 +151,9 @@ const records = new Map<string, ContractRecord[] | undefined>()
 const recordProblems: { evidenceDir: string; problems: string[] }[] = []
 function recordsOf(run: ObservedRun): ContractRecord[] | undefined {
   if (records.has(run.evidenceDir)) return records.get(run.evidenceDir)
-  const file = join(run.evidenceDir, CONTRACT_RECORDS)
-  const got = existsSync(file) ? readContractRecords(readFileSync(file, 'utf8'), run.entry) : { records: [], problems: ['记录文件不在'] }
+  // 读运行器交回的原文，不去证据目录重读（CodeRabbit 第 9 轮）：搬运出错的那一跑没有原文、已判观察器故障，这里照「不在」记下，套件接着跑
+  const text = (run as ObservedRun & Pick<RunnerObserved, 'records'>).records
+  const got = text !== undefined ? readContractRecords(text, run.entry) : { records: [], problems: ['记录文件不在，或运行器搬运时出错（那一跑判了观察器故障）'] }
   if (got.problems.length) recordProblems.push({ evidenceDir: run.evidenceDir, problems: got.problems })
   records.set(run.evidenceDir, got.problems.length ? undefined : got.records)
   return records.get(run.evidenceDir)

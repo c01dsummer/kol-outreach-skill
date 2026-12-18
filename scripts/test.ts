@@ -29082,7 +29082,7 @@ await group('h-observer-preload', () => {
 
 await group('h-observer-run', async () => {
   harness('零请求观察器的运行器：没经认证就不起入口，调用方给的东西不对判夹具失格，都在建证据目录之前')
-  const { certifyIsolation, readOwn, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, readOwn, readTraceFile, runObserved } = await import('./check/observer-run.js')
   const dir = mkdtempSync(join(tmpdir(), 'kol-obr-'))
   try {
     const repo = realpathSync('.')
@@ -29110,6 +29110,9 @@ await group('h-observer-run', async () => {
     try { odd = `读成 ${String(readOwn(join(own, 'x')))}` } catch (e) { odd = `抛出 ${(e as NodeJS.ErrnoException).code}` }
     eq('观察器运行器读回入口写的文件：普通文件照读；不存在、软链、目录读成没有；别的错抛出去，不当成入口没写',
       [readOwn(own), readOwn(join(dir, 'no-such')), readOwn(join(dir, 'own-link')), readOwn(join(dir, 'cwd')), odd], ['mine', undefined, undefined, undefined, '抛出 ENOTDIR'])
+    // 读 strace 的记录有上限（CodeRabbit 第 9 轮）：正好到上限照读，多一字节交回多大、不读进来；没有这个文件读成没有
+    eq('观察器运行器读 strace 的记录：到上限为止照读，超过上限交回大小不读，文件不在读成没有',
+      [readTraceFile(own, 4), readTraceFile(own, 3), readTraceFile(join(dir, 'no-such'), 4)], ['mine', { over: 4 }, undefined])
     const cert = certifyIsolation({ evidenceDir: join(dir, 'iso'), bwrap: join(dir, 'no-such-bwrap') })
     eq('观察器运行器：bwrap 读不出时认证不成立，交回原因，不起任何探针', [cert.certified, cert.problems.length, existsSync(join(dir, 'iso', 'probe.mjs'))], [false, 1, false])
     // node_modules 是指向别处的软链（worktree、变异的 worker 目录都这样建）：照这个建法另搭一棵只有运行器与判定的树，不靠本仓库
@@ -29241,7 +29244,7 @@ await group('h-observer-spawn-cert-strace', async () => {
 // 起入口那一半：先在同一个假 bwrap 下认证一次（前提），再起入口两次（照常跑完、时限到了被杀）
 await group('h-observer-spawn-run', async () => {
   harness('零请求观察器运行器起进程那一半之起入口：拼沙箱参数与环境、收证据、时限到了打死（换一个假的 bwrap，不要真 bwrap）')
-  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, runObserved, TRACE_MAX_BYTES } = await import('./check/observer-run.js')
   const os = await import('node:os')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obs-')))
   try {
@@ -29279,13 +29282,14 @@ await group('h-observer-spawn-run', async () => {
     const evText = (f: string) => { try { return rf(join(ev, f), 'utf8') } catch { return undefined } }
     const argvFile = (() => { try { return JSON.parse(rf(join(ev, 'argv.json'), 'utf8')) } catch { return undefined } })()
     const result = (() => { try { return JSON.parse(rf(join(ev, 'result.json'), 'utf8')) } catch { return undefined } })()
-    // 起的是 setpriv（挂上父进程一死就收 SIGKILL）换成的 strace（ADR-280）：参数表先记 setpriv 的参数与 strace，再记 strace 的参数，第二个 -- 后面是认证那一份 bwrap 与它收到的整条参数
-    const viaStrace = (a: string[] | undefined) => a === undefined ? undefined : a.slice(a.indexOf('--', a.indexOf('--') + 1) + 1)
-    const setpriv = ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p))
-    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
-      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr, argvFile?.file, argvFile?.argv?.slice(0, 4),
+    // 起的是 setpriv（挂上父进程一死就收 SIGKILL）换成 prlimit（设记录大小上限）再换成的 strace（ADR-280）：参数表先记 setpriv 的参数、prlimit 与它的参数、strace，
+    // 再记 strace 的参数，第三个 -- 后面是认证那一份 bwrap 与它收到的整条参数
+    const viaStrace = (a: string[] | undefined) => a === undefined ? undefined : a.slice(a.indexOf('--', a.indexOf('--', a.indexOf('--') + 1) + 1) + 1)
+    const setpriv = ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p)), prlimit = ['/usr/bin/prlimit', '/bin/prlimit'].find(p => existsSync(p))
+    eq('观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码',
+      [r.status, parse(r.stdout), evText('stdout.txt') === r.stdout, evText('stderr.txt') === r.stderr, argvFile?.file, argvFile?.argv?.slice(0, 7),
         JSON.stringify(viaStrace(argvFile?.argv)) === JSON.stringify([cert.isolation.bwrap, ...call?.argv ?? []]), argvFile?.cwd, argvFile?.env?.TIKHUB_API_KEY, result?.run === r.run, result?.status],
-      [0, { status: 200, body: 'ok' }, true, true, setpriv, ['--pdeathsig', 'KILL', '--', cert.isolation.strace], true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
+      [0, { status: 200, body: 'ok' }, true, true, setpriv, ['--pdeathsig', 'KILL', '--', prlimit, `--fsize=${TRACE_MAX_BYTES + 1}`, '--', cert.isolation.strace], true, cwd, '<占位串，见 API_KEY_PLACEHOLDER>', true, 0])
     // 假 bwrap 在参数末尾倒数第二个是 hang 时不理 SIGTERM、四秒后才自己退：给的时限一到就该用 SIGKILL 打死，不等它
     const t0 = Date.now()
     const hung = runObserved({ isolation: cert.isolation, entry: 'control', args: ['hang', url], cwd, evidenceDir: join(dir, 'run-hang'), timeoutMs: 300,
@@ -29300,7 +29304,7 @@ await group('h-observer-spawn-run', async () => {
 // 记录那一步自己出错（ADR-280）单成一组：起进程那一组的启动数乘它的负片数会过上限（ADR-145）
 await group('h-observer-spawn-run-trace-loss', async () => {
   harness('零请求观察器运行器起入口之记录出错：放记录的临时目录建不出来、跑完读不回记录，都交回判过的结果（换假的 bwrap 与 strace）')
-  const { certifyIsolation, runObserved } = await import('./check/observer-run.js')
+  const { certifyIsolation, runObserved, TRACE_MAX_BYTES } = await import('./check/observer-run.js')
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kol-obl-')))
   try {
     const { fake, fakeStrace, calls } = fakeBwrapIn(dir)
@@ -29313,8 +29317,9 @@ await group('h-observer-spawn-run-trace-loss', async () => {
     writeFileSync(victim, 'keep')
     writeFileSync(lossy, rf(fakeStrace, 'utf8').replace(`fs.writeFileSync(out, lines.join('\\n') + '\\n')`,
       `const planted = rest.some(p => p.endsWith('/planted')) ? rest.find(p => /\\/kol-obs-work-[^/]+$/.test(p)) : undefined\n` +
-      `const occupied = rest.some(p => p.endsWith('/occupied')), noResult = rest.some(p => p.endsWith('/no-result'))\n` +
-      `if (cmd[1]?.endsWith('/probe.mjs') || planted || occupied || noResult) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
+      `const occupied = rest.some(p => p.endsWith('/occupied')), noResult = rest.some(p => p.endsWith('/no-result')), huge = rest.some(p => p.endsWith('/huge'))\n` +
+      `if (huge) { fs.writeFileSync(${JSON.stringify(join(dir, 'huge-limits.txt'))}, fs.readFileSync('/proc/self/limits', 'utf8')); fs.writeFileSync(out, ''); fs.truncateSync(out, ${TRACE_MAX_BYTES + 1}) }\n` +
+      `else if (cmd[1]?.endsWith('/probe.mjs') || planted || occupied || noResult) fs.writeFileSync(out, lines.join('\\n') + '\\n'); else fs.mkdirSync(out)\n` +
       `if (occupied) fs.mkdirSync(${JSON.stringify(join(dir, 'run-occupied', 'events.jsonl'))})\n` +
       `if (noResult) { fs.mkdirSync(${JSON.stringify(join(dir, 'run-no-result', 'result.json'))}) }\n` +
       `if (planted) { fs.rmSync(planted + '/events.jsonl', { force: true }); fs.symlinkSync(${JSON.stringify(victim)}, planted + '/events.jsonl') }`)); chmodSync(lossy, 0o755)
@@ -29349,6 +29354,18 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [lossyCert.problems, typeof lostRun === 'object' && lostRun.outcome.kind === 'facility' ? `${lostRun.outcome.cause} ${lostRun.outcome.reason.split('：')[0]}` : lostRun,
         typeof lostRun === 'object' && lostRun.attributable, typeof lostRun === 'object' && lostRun.status, typeof lostRun === 'object' && parse(lostRun.stdout)],
       [[], 'observer 入口跑完了，读回、抄存 strace 的记录时出错', false, 0, { status: 200, body: 'ok' }])
+    // 搬运没出错的那一跑：读回来的事件原文随结果交回，与抄进证据目录的那份一字不差，调用方不必再去证据目录读（CodeRabbit 第 9 轮）
+    eq('观察器运行器起入口：入口写的事件读回后随结果交回，与证据目录里那份相同',
+      [typeof lostRun === 'object' && typeof lostRun.events === 'string' && lostRun.events.length > 0 && lostRun.events === rf(join(dir, 'run-lossy', 'events.jsonl'), 'utf8')], [true])
+    // strace 的记录写到上限还没完（这里假 strace 把记录撑到上限多一字节）：不读进来，判观察器故障；起 strace 的那一条给它设了单个文件的大小上限
+    let huge: ReturnType<typeof runObserved> | string | undefined
+    try { huge = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/huge'], cwd, evidenceDir: join(dir, 'run-huge'),
+      script: { schema: SCRIPT_SCHEMA, rules: [{ endpoint: '/huge', responses: [{ status: 200, body: 'ok' }] }] } }) } catch (e) { huge = `抛出：${String(e)}` }
+    const limit = /^Max file size\s+(\S+)\s+(\S+)/m.exec(existsSync(join(dir, 'huge-limits.txt')) ? rf(join(dir, 'huge-limits.txt'), 'utf8') : '')
+    eq('观察器运行器起入口：strace 的记录超过上限时不读，判观察器故障、写明多大，请求不归这一跑；strace 起来时单个文件的大小上限是记录上限多一字节',
+      [typeof huge === 'object' && huge.outcome.kind === 'facility' ? `${huge.outcome.cause} ${huge.outcome.reason.split('；')[0]}` : huge,
+        typeof huge === 'object' && huge.attributable, existsSync(join(dir, 'run-huge', 'connections.txt')), limit?.slice(1)],
+      [`observer 入口跑完了，strace 的记录 ${TRACE_MAX_BYTES + 1} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读`, false, false, [String(TRACE_MAX_BYTES + 1), String(TRACE_MAX_BYTES + 1)]])
     // 入口把工作目录里的事件文件换成指向宿主别处的软链：运行器不跟着读，宿主那个文件既不被读进证据、也不当成事件，判观察器故障
     let planted: ReturnType<typeof runObserved> | string | undefined
     try { planted = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/planted'], cwd, evidenceDir: join(dir, 'run-planted'),
@@ -29364,6 +29381,8 @@ await group('h-observer-spawn-run-trace-loss', async () => {
       [typeof occupied === 'object' && occupied.outcome.kind === 'facility' ? `${occupied.outcome.cause} ${occupied.outcome.reason.split('：')[0]}` : occupied,
         typeof occupied === 'object' && occupied.attributable, existsSync(join(dir, 'run-occupied', 'result.json'))],
       ['observer 入口跑完了，往证据目录写两股输出、参数表或读回、抄存入口写的事件与观察记录时出错，证据不全', false, true])
+    eq('观察器运行器起入口：往证据目录搬运出错的那一跑不交回事件与观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）',
+      [typeof occupied === 'object' && ['records', 'events'].filter(k => Object.hasOwn(occupied as object, k))], [[]])
     // 最后写结果文件那一下出错（这里假 strace 跑时在证据目录里先占了结果文件的名字）：不抛，判观察器故障、写明证据不全，原来的判定接在后面
     let noResult: ReturnType<typeof runObserved> | string | undefined
     try { noResult = runObserved({ isolation: lossyCert.isolation, entry: 'control', args: ['fetch', 'https://observer-control.invalid/no-result'], cwd, evidenceDir: join(dir, 'run-no-result'),
@@ -32870,9 +32889,9 @@ suite('S1', '产品入口真跑时不绕开 fetch 直连：零请求观察器那
     const sandbox = entrySandbox({ empty: join(logs, 'empty'), rw: [dir], chdir: dir })
     const run = (name: string, file: string, args: string[]) => {
       const log = join(logs, `${name}.trace`)
-      // 与运行器同一条起法（setpriv 把 strace 拴在这个测试进程上，测试被打死时沙箱跟着收），找不到 setpriv 这一组就红在这里
+      // 与运行器同一条起法（setpriv 把 strace 拴在这个测试进程上，测试被打死时沙箱跟着收；prlimit 给记录设上限），找不到 setpriv 或 prlimit 这一组就红在这里
       const cmd = tracedCommand(strace, log, bwrap, [...sandbox, '--', node, '--import', tsx, '--import', fake, file, ...args])
-      if (cmd === undefined) throw new Error('找不到 setpriv，起不了跟运行器同一条的 strace')
+      if (cmd === undefined) throw new Error('找不到 setpriv 或 prlimit，起不了跟运行器同一条的 strace')
       const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8', timeout: 120_000, cwd: dir,
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, TIKHUB_API_KEY: 'placeholder', FAKE_FETCH_NO_429: '1' } })
       return { r, t: readTrace(existsSync(log) ? rf(log, 'utf8') : '', node, file) }

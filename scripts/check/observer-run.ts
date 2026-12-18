@@ -12,7 +12,7 @@
  */
 import { spawn, spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from './start-process.js'
 import { createHash, randomBytes } from 'node:crypto'
-import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { constants, homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
@@ -93,10 +93,35 @@ const toolOf = (given: string) => {
  */
 export const SETPRIV_ARGS = ['--pdeathsig', 'KILL', '--'] as const
 export const setprivPath = (): string | undefined => ['/usr/bin/setpriv', '/bin/setpriv'].find(p => existsSync(p))
-/** 套着 strace 起一个程序的那一整条：setpriv 把 strace 拴在起它的进程上，strace 跟着这个程序。运行器、自检探针、`s1-runtime-direct` 都经这一处起，不各拼各的（ADR-280）；找不到 setpriv 交回 undefined */
+/**
+ * strace 记录的上限（CodeRabbit 第 9 轮）：记录写到这么大还没完，这一跑判观察器故障，不读、不拆行。写的一侧由内核拦：prlimit 给 strace 设单个文件的大小上限
+ * （RLIMIT_FSIZE，比上限多一字节；被跟的 bwrap 与入口照样继承，入口写的单个文件也不能更大），记录写到顶 strace 收 SIGXFSZ 死掉，`--kill-on-exit` 带走入口；
+ * 读的一侧只读到上限多一字节为止
+ */
+export const TRACE_MAX_BYTES = 1 << 26
+export const PRLIMIT_ARGS = [`--fsize=${TRACE_MAX_BYTES + 1}`, '--'] as const
+export const prlimitPath = (): string | undefined => ['/usr/bin/prlimit', '/bin/prlimit'].find(p => existsSync(p))
+/**
+ * 套着 strace 起一个程序的那一整条：setpriv 把 strace 拴在起它的进程上，prlimit 给记录设大小上限，strace 跟着这个程序。
+ * 运行器、自检探针、`s1-runtime-direct` 都经这一处起，不各拼各的（ADR-280）；找不到 setpriv 或 prlimit 交回 undefined
+ */
 export const tracedCommand = (strace: string, log: string, file: string, argv: readonly string[]): { file: string; args: string[] } | undefined => {
-  const setpriv = setprivPath()
-  return setpriv === undefined ? undefined : { file: setpriv, args: [...SETPRIV_ARGS, strace, ...STRACE_ARGS, '-o', log, '--', file, ...argv] }
+  const setpriv = setprivPath(), prlimit = prlimitPath()
+  return setpriv === undefined || prlimit === undefined ? undefined
+    : { file: setpriv, args: [...SETPRIV_ARGS, prlimit, ...PRLIMIT_ARGS, strace, ...STRACE_ARGS, '-o', log, '--', file, ...argv] }
+}
+/** 读 strace 的记录，最多读到上限多一字节：超了交回 `over`，不把整份读进内存（CodeRabbit 第 9 轮）；文件不在交回 undefined */
+export function readTraceFile(path: string, max = TRACE_MAX_BYTES): string | undefined | { over: number } {
+  let fd: number
+  try { fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW) } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw e }
+  try {
+    const size = fstatSync(fd).size
+    if (size > max) return { over: size }
+    const buf = Buffer.alloc(Math.min(size, max) + 1)
+    let n = 0
+    for (let k; n < buf.length && (k = readSync(fd, buf, n, buf.length - n, null)) > 0;) n += k
+    return n > max ? { over: n } : buf.subarray(0, n).toString('utf8')
+  } finally { closeSync(fd) }
 }
 const traced = (strace: string, file: string, argv: readonly string[], evidence: string, rw: readonly string[], opts: SpawnSyncOptions & { encoding: 'utf8' }): { r?: SpawnSyncReturns<string>; text?: string; lost?: string } => {
   let at: string
@@ -108,12 +133,13 @@ const traced = (strace: string, file: string, argv: readonly string[], evidence:
   try {
     let r: SpawnSyncReturns<string>
     const cmd = tracedCommand(strace, log, file, argv)
-    if (cmd === undefined) return { lost: '找不到 setpriv（util-linux 里那个），strace 拴不到运行器上，没起' }
+    if (cmd === undefined) return { lost: '找不到 setpriv 或 prlimit（util-linux 里那两个），strace 拴不到运行器上、记录设不了上限，没起' }
     try { r = spawnSync(cmd.file, cmd.args, opts) } catch (e) { return { lost: `起 strace 时出错，没起：${String(e)}` } }
     try {
-      const text = existsSync(log) ? readFileSync(log, 'utf8') : undefined
-      writeFileSync(evidence, text ?? '', { flag: 'wx' }) // 只新建：证据目录入口写得着，它先放下的同名文件或软链不跟（ADR-280）
-      return { r, text }
+      const got = readTraceFile(log)
+      if (typeof got === 'object') return { r, lost: `跑完了，strace 的记录 ${got.over} 字节，超过上限 ${TRACE_MAX_BYTES} 字节，不读` }
+      writeFileSync(evidence, got ?? '', { flag: 'wx' }) // 只新建：证据目录入口写得着，它先放下的同名文件或软链不跟（ADR-280）
+      return { r, text: got }
     } catch (e) { return { r, lost: `跑完了，读回、抄存 strace 的记录时出错：${String(e)}` } }
   } finally { try { rmSync(at, { recursive: true, force: true }) } catch { /* 删不掉只是留一个临时目录 */ } }
 }
@@ -199,7 +225,9 @@ export function certifyIsolation(o: { evidenceDir: string; bwrap?: string; strac
 }
 
 /** 一次观察：判的结果，加上证据目录、运行身份与两股输出 */
-export interface ObservedRun extends Observation { run: string; evidenceDir: string; status: number | null; signal: string | null; stdout: string; stderr: string }
+export interface ObservedRun extends Observation { run: string; evidenceDir: string; status: number | null; signal: string | null; stdout: string; stderr: string
+  /** 入口写的测试观察记录与观察器事件，运行器读回的原文：没写、不是普通文件、或往证据目录搬运出了错（这一跑已判观察器故障）时没有。调用方读它，不去证据目录重读 */
+  records?: string; events?: string }
 export interface RunOptions {
   isolation: Isolation
   /** 四个真实入口之一；`control` 是观察器自带的对照夹具（参数 `[模式, URL]`，作者只用 `fetch`；别的模式是设施故障对照，见 `runFaultControl`） */
@@ -320,12 +348,13 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
   // 入口跑完以后往证据目录写的每一样（两股输出、参数表、从工作目录读回再抄的事件与观察记录、最后的结果文件）出错都不抛（CodeRabbit 第 7、8 轮）：
   // 这一跑判观察器故障、写明证据不全，判定照样交回。事件与观察记录不跟软链读回（入口放的软链读成 undefined，不替它去读宿主别处），只新建地抄
-  let eventsText: string | undefined, carry: string | undefined
+  let eventsText: string | undefined, recordsText: string | undefined, carry: string | undefined
   try {
     writeFileSync(join(dir, 'stdout.txt'), stdout); writeFileSync(join(dir, 'stderr.txt'), stderr)
-    writeFileSync(join(dir, 'argv.json'), json({ file: setprivPath(), argv: [...SETPRIV_ARGS, o.isolation.strace, ...STRACE_ARGS, '-o', '<记录，抄在 connections.txt>', '--', o.isolation.bwrap, ...argv], cwd: o.cwd,
+    const shown = tracedCommand(o.isolation.strace, '<记录，抄在 connections.txt>', o.isolation.bwrap, argv)
+    writeFileSync(join(dir, 'argv.json'), json({ file: shown?.file, argv: shown?.args, cwd: o.cwd,
       env: { ...env, ...(env.TIKHUB_API_KEY === undefined ? {} : { TIKHUB_API_KEY: '<占位串，见 API_KEY_PLACEHOLDER>' }) } }))
-    const recordsText = readOwn(records); eventsText = readOwn(events)
+    recordsText = readOwn(records); eventsText = readOwn(events)
     for (const [name, text] of [['events.jsonl', eventsText], [CONTRACT_RECORDS, recordsText]] as const) if (text !== undefined) writeFileSync(join(dir, name), text, { flag: 'wx' })
   } catch (e) { carry = `跑完了，往证据目录写两股输出、参数表或读回、抄存入口写的事件与观察记录时出错，证据不全：${String(e)}` }
   const lostAll = [lost, carry].filter(x => x !== undefined).join('；') || undefined
@@ -337,7 +366,9 @@ function launch(o: RunOptions, knob?: 'channel-taken' | 'no-preload'): ObservedR
   // （上一级是不是起的那个进程、入口连没连网都从记录里读），记录没了，它说的因由也不作数。没有记录就说不准请求归不归这一跑，一律不归
   const judged: Judged = lostAll === undefined ? withTrace(raw, seen) : { ...raw, attributable: false, outcome: { kind: 'facility', cause: 'observer',
     reason: `入口${lostAll}${raw.outcome.kind === 'observed' ? '' : `；另有：${raw.outcome.reason}`}` } }
-  const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr }
+  // 读回来的事件与观察记录直接交回，调用方不再去证据目录重读（CodeRabbit 第 9 轮）；搬运出过错就都不交，调用方照「记录不在」接着走、看判定
+  const result: ObservedRun = { ...judged, entry: o.entry, isolation: o.isolation.id, run, evidenceDir: dir, status: r.status, signal, stdout, stderr,
+    ...(carry === undefined ? { records: recordsText, events: eventsText } : {}) }
   try {
     writeFileSync(join(dir, 'result.json'), json({ run, entry: o.entry, isolation: result.isolation, status: r.status, signal, timedOut,
       outcome: judged.outcome, attributable: judged.attributable, requests: judged.requests.length }))

@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, write
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { runGit } from './git-entry.js'
 import { certifyIsolation, facilityFiles, facilityIdentity, runFaultControl, runObserved, type FaultControl, type Isolation, type ObservedRun } from './observer-run.js'
-import { CONTRACT_RECORDS, SCRIPT_SCHEMA, recordsAgainstRequests, zeroVerdict, type FacilityCause, type ObserverEntry, type ResponseScript, type ScriptResponse } from './observer-rule.js'
+import { SCRIPT_SCHEMA, recordsAgainstRequests, zeroVerdict, type FacilityCause, type ObserverEntry, type ResponseScript, type ScriptResponse } from './observer-rule.js'
 
 const at = process.argv.indexOf('--out'), given = process.argv[at + 1]
 if (at < 0 || !given || given.startsWith('--') || process.argv.length !== 4 || existsSync(resolve(given))) {
@@ -123,8 +123,7 @@ const runControl = (isolation: Isolation, entry: ObserverEntry, side: 'positive'
 }
 /** 这一跑的测试观察记录对照观察器记下的请求，交回不成立的地方 */
 const records = (r: ObservedRun, entry: ObserverEntry): string[] => {
-  const f = join(r.evidenceDir, CONTRACT_RECORDS)
-  return recordsAgainstRequests(existsSync(f) ? readFileSync(f, 'utf8') : undefined, entry, r.requests.length)
+  return recordsAgainstRequests(r.records, entry, r.requests.length) // 运行器交回的原文，不去证据目录重读（CodeRabbit 第 9 轮）
 }
 
 /**

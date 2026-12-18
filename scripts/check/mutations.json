@@ -26709,7 +26709,7 @@
       "find": "'--', NODE, ...execArgv, target, ...o.args]",
       "replace": "'--', NODE, ...execArgv, target]",
       "by": "test",
-      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录；可写的另一处是运行器新建、跑完就删的工作目录，证据目录不在沙箱里", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：经认证那一份 bwrap 起，参数以断网打头，-- 后面是 node、两道预加载、对照夹具、调用方给的参数；bwrap 自己的当前目录与 --chdir 都是调用方给的目录；可写的另一处是运行器新建、跑完就删的工作目录，证据目录不在沙箱里", "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-cb",
@@ -26759,7 +26759,7 @@
       "find": "writeFileSync(join(dir, 'stdout.txt'), stdout)",
       "replace": "writeFileSync(join(dir, 'stdout.txt'), stderr)",
       "by": "test",
-      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-cg",
@@ -26769,7 +26769,7 @@
       "find": "...(env.TIKHUB_API_KEY === undefined ? {} :",
       "replace": "...(true ? {} :",
       "by": "test",
-      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-ch",
@@ -26779,7 +26779,7 @@
       "find": "writeFileSync(join(dir, 'result.json'), json({ run, entry",
       "replace": "writeFileSync(join(dir, 'result.json'), json({ run: '', entry",
       "by": "test",
-      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
+      "kills": ["观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"]
     },
     {
       "id": "M-H70-ci",
@@ -45659,7 +45659,7 @@
       "replace": "export const SETPRIV_ARGS = ['--pdeathsig', 'keep', '--'] as const",
       "by": "test",
       "kills": [
-        "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"
+        "观察器运行器起入口：两股输出原样落进证据目录，参数表记的是经 setpriv 挂上父进程一死就收 SIGKILL、经 prlimit 设上记录大小上限、套着 strace 起的那份 bwrap、整条参数与当前目录，key 换成占位说明，结果记下运行 id 与退出码"
       ]
     },
     {
@@ -45732,6 +45732,54 @@
       "by": "test",
       "kills": [
         "观察器运行器起入口：最后写结果文件出错时不抛，判观察器故障、写明证据不全，请求不归这一跑"
+      ]
+    },
+    {
+      "id": "M-H280-ap",
+      "req": "harness",
+      "why": "起 strace 时不给记录设大小上限 —— 入口撑大记录能写满运行器的盘",
+      "file": "scripts/check/observer-run.ts",
+      "find": "    : { file: setpriv, args: [...SETPRIV_ARGS, prlimit, ...PRLIMIT_ARGS, strace,",
+      "replace": "    : { file: setpriv, args: [...SETPRIV_ARGS, strace,",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：strace 的记录超过上限时不读，判观察器故障、写明多大，请求不归这一跑；strace 起来时单个文件的大小上限是记录上限多一字节"
+      ]
+    },
+    {
+      "id": "M-H280-aq",
+      "req": "harness",
+      "why": "strace 的记录超过上限也当成读回来了 —— 判定照着一份没读的记录走",
+      "file": "scripts/check/observer-run.ts",
+      "find": "      if (typeof got === 'object') return { r, lost: `跑完了，strace 的记录",
+      "replace": "      if (false) return { r, lost: `跑完了，strace 的记录",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：strace 的记录超过上限时不读，判观察器故障、写明多大，请求不归这一跑；strace 起来时单个文件的大小上限是记录上限多一字节"
+      ]
+    },
+    {
+      "id": "M-H280-ar",
+      "req": "harness",
+      "why": "往证据目录搬运出了错也照样交回事件与观察记录 —— 调用方拿着一份没搬全的记录往下判",
+      "file": "scripts/check/observer-run.ts",
+      "find": "    ...(carry === undefined ? { records: recordsText, events: eventsText } : {}) }",
+      "replace": "    ...{ records: recordsText, events: eventsText } }",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：往证据目录搬运出错的那一跑不交回事件与观察记录，调用方照「记录不在」接着走、看判定（CodeRabbit 第 9 轮）"
+      ]
+    },
+    {
+      "id": "M-H280-as",
+      "req": "harness",
+      "why": "读回来的事件不随结果交回 —— 调用方又得自己去证据目录重读",
+      "file": "scripts/check/observer-run.ts",
+      "find": "{ records: recordsText, events: eventsText } : {}) }",
+      "replace": "{ records: recordsText } : {}) }",
+      "by": "test",
+      "kills": [
+        "观察器运行器起入口：入口写的事件读回后随结果交回，与证据目录里那份相同"
       ]
     },
     {
