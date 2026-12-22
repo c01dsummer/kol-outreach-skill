@@ -411,7 +411,7 @@ const jsonFile = (path: string): any => {
   try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return undefined }
 }
 /** 把新建出来的任务状态就地退回旧记法：没有 progress_version，还没有记录的任务在表里没有键（ADR-283）。
- * 造「上一版留下的目录」都先过它，再删要删的那几张表 —— 只删表、留着版本号的是被改坏的新目录，会被拒绝（D19.o）。 */
+ * 造「上一版留下的目录」都先过它，再删要删的那几张表 —— 只删表、留着版本号的是被改坏的新目录，会被拒绝（D19.p）。 */
 const toOldProgress = (state: any): any => {
   delete state.progress_version
   for (const field of ['offsets', 'answered', 'found', 'pages']) for (const key of Object.keys(state[field] ?? {}))
@@ -3728,8 +3728,8 @@ group('first-page-before-target-stop', [], () => {
   // 只能这样真跑：缺省那个验证者（scripts/test.ts）够不到入口脚本的调度循环。
   // scripts/test.ts 那一头断言的是「续跑会去抓哪些」那份判定本身（D6.g、F9.c～F9.e）。
   //
-  // 「这个任务问过第一页没有」不另外数请求，读 task.json 的分页记录表：写下那个键本身
-  // 就是这个任务抓过第一页的记录（F9），所以键在不在就是答案。
+  // 「这个任务问过第一页没有」不另外数请求，读 task.json 的分页记录表：那一格换成数
+  // 就是这个任务抓过第一页的记录（F9），所以看它是不是数。
   const firstPage = join(tmp, 'firstpage')
   mkdirSync(join(firstPage, 'memory'), { recursive: true })
   const F9_TASKS = 6
@@ -6069,7 +6069,7 @@ group('resume-progress-collect-bad', ['resume-progress-collect-control'], () => 
   }
 })
 
-// D6.ac、D19.o：新建的目录把「还没有记录」写出来，丢一格就拒绝；没有 progress_version 的旧目录不改写（ADR-283）。
+// D6.ac、D6.ae、D19.p：新建的目录把「还没有记录」写出来，丢一格就拒绝；没有 progress_version 的旧目录不改写（ADR-283）。
 // 期望只出自判据原文与夹具里的字面值；只能端到端跑：建表、续跑写表、render 读表都在入口里
 group('progress-none-yet', [], () => {
   const TABLES = ['offsets', 'answered', 'found', 'pages']
@@ -6090,6 +6090,7 @@ group('progress-none-yet', [], () => {
       tablesOf() === JSON.stringify([2, blank, blank, blank, blank]), `盘上是 ${tablesOf()}`)
     const shown = runBoth('render 新目录：两个词都没搜过', [S('render.ts'), '--dir', join(cwd, dir)], cwd, { status: 0 },
       costEnv(join(cwd, 'render.tsv'), { TIKHUB_API_KEY: undefined }))
+    criterion('D6.ac')
     const rows = shown.ok ? jsonFile(join(cwd, dir, 'meta.json'))?.keywords?.map((k: any) => [k.status, k.found]) : undefined
     if (shown.ok) named('新目录里没搜过的词，报告的数据里是未查询、条数空着，不是 0 也不是查过',
       JSON.stringify(rows) === JSON.stringify([['unqueried', null], ['unqueried', null]]) && tablesOf() === JSON.stringify([2, blank, blank, blank, blank]),
@@ -6116,7 +6117,7 @@ group('progress-none-yet', [], () => {
             && fetchAttempts(lostLog).length === 0 && fileText(file) === before,
           `${name}：exit=${lost.status}，attempts=${fetchAttempts(lostLog).length}，stderr=${stderrTail(lost.stderr)}`)
       }
-      criterion('D19.o')
+      criterion('D19.p')
     }
   }
 
@@ -6133,7 +6134,7 @@ group('progress-none-yet', [], () => {
       kept.status === 3 && t !== undefined && t.updated_at !== '2026-01-01T00:00:00.000Z' && !Object.hasOwn(t, 'progress_version')
         && !fileText(old.task).includes('none_yet') && t.pages?.[0] === 2 && TABLES.every(f => JSON.stringify(Object.keys(t[f])) === '["0"]'),
       `exit=${kept.status}，盘上是 ${JSON.stringify(t)}`)
-    if (dir !== undefined) criterion('D6.ac')
+    criterion('D6.ae')
   }
 })
 

@@ -93,7 +93,7 @@ creators.json  [{"platform":"tiktok","handle":"alice","nickname":"Alice","follow
 
 `answered` 写成 `null` 或别的不是对象的值，不算「没有表」，算进度损坏：render 以 2 拒收，stderr 写「answered 必须是按任务索引记录的对象」，什么都不写。
 
-`task.json` 根上有 `"progress_version":2` 的是新记法：四张进度表给每个任务各写一格，还没有记录的写 `"none_yet"`，少一格也算进度损坏。上面那个最小目录没有这个字段，按旧记法读，所以第二个词没有下标就是没搜过（D19.o）。
+`task.json` 根上有 `"progress_version":2` 的是新记法：四张进度表给每个任务各写一格，还没有记录的写 `"none_yet"`，少一格也算进度损坏。上面那个最小目录没有这个字段，按旧记法读，所以第二个词没有下标就是没搜过（D19.o–q）。
 
 上面那个最小目录导出后，第一行是找到 1、入围 1、语义通过 1，第二行（Instagram 那个词）是未查询；入围、语义通过两格在没查过的行印「无从确认」，不印 0（P5.i）。
 

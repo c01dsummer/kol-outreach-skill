@@ -1875,7 +1875,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
   ok('正好到上限 → 不能再翻', !underPageCap(st({ pages: { 0: MAX_PAGES } }), 0))
   ok('超过上限（上一版写下的数）→ 同样不能再翻', !underPageCap(st({ pages: { 0: MAX_PAGES + 5 } }), 0))
   ok('无从确认 → 不能再翻，不是「随便翻」', !underPageCap(st({ pages: undefined, offsets: { 0: 9 } }), 0))
-  // D6.ac：第 2 版记法 —— 还没有记录的那一格写着 "none_yet"，读起来与旧记法里没有这个键同一个意思；期望出自 D6.ac 原文
+  // D6.ac、D6.ad：第 2 版记法 —— 还没有记录的那一格写着 "none_yet"，读起来与旧记法里没有这个键同一个意思；期望出自两条原文
   {
     const fresh = freshProgress(2)
     eq('新建任务的进度：版本号是 2，四张表里每个任务各有一格，都写着 none_yet', JSON.parse(JSON.stringify(fresh)), {
@@ -1895,6 +1895,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
     eq('接着往上加：写着 none_yet 与没有这个键都从 0 数起，有数的从那个数数起', [countSoFar('none_yet'), countSoFar(undefined), countSoFar(7)], [0, 0, 7])
   }
   criterion('D6.ac')
+  criterion('D6.ad')
   criterion('D6.h')
   criterion('D6.m')
   // F9.d 是范围边界：第一页之后照旧按达标停。上面「都抓过第一页 → 一个都不会抓」
@@ -9704,7 +9705,7 @@ suite('D19', '续跑进度字段先验校验')
       found: { 1: null }, pages: { 2: 12 } }, 3), [])
   criterion('D19.d')
 
-  // D19.o：根上有 progress_version 的目录。期望只出自判据原文：只认 2；四张表、每个任务一格都不许缺；"none_yet" 只在这一版合法
+  // D19.o–q：根上有 progress_version 的目录，与它丢了的目录。期望只出自判据原文：只认 2；四张表、每个任务一格都不许缺；"none_yet" 只在这一版合法
   {
     const v2 = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ done: [0], progress_version: 2,
       offsets: { 0: 40, 1: 'none_yet' }, answered: { 0: 2, 1: 'none_yet' }, found: { 0: null, 1: 'none_yet' }, pages: { 0: 2, 1: 'none_yet' }, ...over })
@@ -9728,7 +9729,20 @@ suite('D19', '续跑进度字段先验校验')
       return got.length === 1 && got[0].startsWith('progress_version') && got[0].includes(JSON.stringify(version))
     }), [true, true, true, true, true])
   }
+  {
+    // 原文写法：走 collect 与 render 的同一接法，按数字原文判，不看读入后舍入成几
+    const problemsOf = (token: string): string[] => {
+      const parsed: any = readCostDocument(`{"progress_version":${token},"done":[],"offsets":{"0":"none_yet"},"answered":{"0":"none_yet"},"found":{"0":"none_yet"},"pages":{"0":"none_yet"}}`)
+      return resumeProgressProblems(parsed, 1, (holder, key) => sourceNumberToken(parsed, holder, key))
+    }
+    eq('progress_version 按数字原文认：2.0 就是 2；2.00000000000000000001 读入后舍入成 2，仍拒绝并印原文',
+      [problemsOf('2.0').length, problemsOf('2.00000000000000000001').map(p => p.includes('2.00000000000000000001'))], [0, [true]])
+  }
+  ok('没有 progress_version 而写着 none_yet：诊断叫人补回版本号，不要改成数', resumeProgressProblems({ ...base(), offsets: { 0: 'none_yet' } }, 3)
+    .some(p => p.includes('补回 "progress_version": 2') && p.includes('不要把这一格改成数')))
   criterion('D19.o')
+  criterion('D19.p')
+  criterion('D19.q')
 
   // D19.k：进度键写了不止一次。JSON.parse 只留最后一处 —— "found":{"917":1e400,"917":4.00e1} 读进来是合法的 40，1e400 不见了。
   // 走 collect 与 render 的同一接法（readCostDocument 读入，按原文 token 与原文里的重复键判）。期望只来自判据原文与下面写进夹具的字面值：

@@ -238,10 +238,10 @@ export const MAX_PAGES = 4          // 实测值：第 4 页后新增人数明�
  */
 export function pagesFetched(state: TaskState, i: number): number | null {
   const pages = state.pages
-  // **先问键在不在，再验值。** 合起来写成 `pages?.[i]` 认不出就往下掉的话，
-  // 一个写脏的值（`-1`、小数、字符串）会在分页游标里恰好**没有**这个键时落进
+  // **先问有没有记录，再验值。** 合起来写成 `pages?.[i]` 认不出就往下掉的话，
+  // 一个写脏的值（`-1`、小数、字符串）会在分页游标里恰好**没有**记录时落进
   // 下面那句的 `0` —— 「认不出」当场变成「确知一页都没抓过」，再给一份满配额。
-  // 评审指出；而我原来那条断言只试了游标里**有**键的情形，偶然被救回来（M-D6-aa 守着）。
+  // 评审指出；而我原来那条断言只试了游标里**有**记录的情形，偶然被救回来（M-D6-aa 守着）。
   if (pages !== undefined && hasRecord(pages, i)) {
     const n = pages[i]
     return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null

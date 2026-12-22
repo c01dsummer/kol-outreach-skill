@@ -2,7 +2,7 @@
  * task.json 四张进度表（`offsets`、`answered`、`found`、`pages`）的两种记法，写和读都只此一份（ADR-283）。
  *
  * - **第 2 版**（根上有 `progress_version: 2`）：建目录时就给任务列表里的每个任务在四张表里各写一格，还没有记录的写
- *   `"none_yet"`。少一张表、少一格都是坏数据，由 `resumeProgressProblems` 拒绝（D19.o），不当成「没问过」。
+ *   `"none_yet"`。少一张表、少一格都是坏数据，由 `resumeProgressProblems` 拒绝（D19.p），不当成「没问过」。
  * - **旧记法**（没有 `progress_version`，之前建的目录）：整张表不在＝无从确认，表在、没有这一格＝还没有记录。
  *   这种目录不换成第 2 版：该留白的地方是事实丢了，补上什么都是编的（D6.j、D6.m）。
  *

@@ -46636,7 +46636,7 @@
     },
     {
       "id": "M-D6-cd",
-      "req": "D6.ac",
+      "req": "D6.ad",
       "why": "把写着「还没有记录」的那一格读成有记录 —— 一次没搜过的词被当成搜过，达标后再也不给它抓第一页，报告上还印成查过",
       "file": "scripts/lib/progress-format.ts",
       "find": "  i in table && table[i] !== NONE_YET",
@@ -46661,7 +46661,7 @@
     },
     {
       "id": "M-D6-cf",
-      "req": "D6.ac",
+      "req": "D6.ad",
       "why": "往上加的时候把「还没有记录」那几个字直接拿去做加法，盘上写下的不再是数",
       "file": "scripts/lib/progress-format.ts",
       "find": "  typeof cell === 'number' ? cell : 0",
@@ -46673,7 +46673,7 @@
     },
     {
       "id": "M-D6-cg",
-      "req": "D6.ac",
+      "req": "D6.ae",
       "why": "续跑旧目录时给它补上进度版本 —— 旧目录里缺着的那些事实早就丢了，标成新版等于说「每格都是照实写的」，下次续跑还会因为缺格被拒绝",
       "file": "scripts/collect.ts",
       "find": "  const exhausted = new Set<number>(state.done)\n  const addedBy",
@@ -46685,7 +46685,7 @@
     },
     {
       "id": "M-D6-ch",
-      "req": "D6.ac",
+      "req": "D6.ad",
       "why": "条数那一格还写着「还没有记录」时，把那几个字当成条数交给报告",
       "file": "scripts/lib/pipeline.ts",
       "find": "      found: status === 'queried' && typeof cell === 'number' ? cell : null,",
@@ -46697,7 +46697,7 @@
     },
     {
       "id": "M-D19-bj",
-      "req": "D19.o",
+      "req": "D19.p",
       "why": "新记法的目录丢了一格时不报，照「没问过」读下去 —— 付过钱的那几页会被再买一遍",
       "file": "scripts/lib/resume-progress.ts",
       "find": "    if (explicit) for (let i = 0; i < taskCount; i++)",
@@ -46709,7 +46709,7 @@
     },
     {
       "id": "M-D19-bk",
-      "req": "D19.o",
+      "req": "D19.p",
       "why": "新记法的目录丢了一整张表时不报，照「无从确认」读下去",
       "file": "scripts/lib/resume-progress.ts",
       "find": "      if (explicit) out.push(`${field} 整张表缺席",
@@ -46721,7 +46721,7 @@
     },
     {
       "id": "M-D19-bl",
-      "req": "D19.o",
+      "req": "D19.q",
       "why": "旧目录里也放过 none_yet —— 新目录丢了版本号时本来会被拒绝，现在照旧记法读下去",
       "file": "scripts/lib/resume-progress.ts",
       "find": "!(explicit && value === NONE_YET)",
@@ -46741,6 +46741,30 @@
       "by": "test",
       "kills": [
         "progress_version 不是 2 一律拒绝并点名，不按哪一版硬读"
+      ]
+    },
+    {
+      "id": "M-D19-bn",
+      "req": "D19.o",
+      "why": "版本号只看读入后的值、不看文件里的原文 —— 一个舍入后才等于 2 的写法被当成 2 认下",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "(nonnegative(raw.progress_version, raw, 'progress_version') && raw.progress_version === PROGRESS_VERSION)",
+      "replace": "(raw.progress_version === PROGRESS_VERSION)",
+      "by": "test",
+      "kills": [
+        "progress_version 按数字原文认：2.0 就是 2；2.00000000000000000001 读入后舍入成 2，仍拒绝并印原文"
+      ]
+    },
+    {
+      "id": "M-D19-bo",
+      "req": "D19.q",
+      "why": "版本号丢了的新目录被拒时不说该补回版本号 —— 人照字面把「还没有记录」改成 0，没搜过的词就成了「查过、0 条」",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "value === NONE_YET ? `；这是",
+      "replace": "value === undefined ? `；这是",
+      "by": "test",
+      "kills": [
+        "没有 progress_version 而写着 none_yet：诊断叫人补回版本号，不要改成数"
       ]
     }
   ],

@@ -1,6 +1,6 @@
 {
   "$comment": "编号的唯一真相来源。docs/SPEC.md 是它的渲染，两者不一致以本文件为准。content_hash 是派生字段，由 spec-sync --write 写，不要手改 —— 改了需求不回写，npm run check 当场变红。字段含义见 process/1-REQUIREMENTS.md。",
-  "content_hash": "76cca3f57b3e",
+  "content_hash": "e555aa4aab1f",
   "categories": {
     "P": "红线 —— 不参与任何取舍",
     "S": "范围 —— 明确不做什么",
@@ -673,7 +673,15 @@
         },
         {
           "id": "D6.ac",
-          "text": "collect 新建的任务目录在 task.json 根上写 `progress_version: 2`，并在搜索请求痕迹（answered）、累计返回条目数（found）、分页游标（offsets）、已抓页数（pages）四张表里给任务列表的每个任务各写一格：还没有记录的写 `\"none_yet\"`，有了记录才换成数（found 另有 D6.l 的 `null`）。读这四张表的地方把 `\"none_yet\"` 当作「还没有记录」：没发出过搜索请求、一页都没抓过，不当成 0 也不当成有记录。没有 `progress_version` 的是这一条之前建的目录，照 D6.j、D6.m、F9.e 按「表在不在、键在不在」读，续跑后不补 `progress_version`、不补 `\"none_yet\"`。"
+          "text": "collect 新建的任务目录在 task.json 根上写 `progress_version: 2`，并在搜索请求痕迹（answered）、累计返回条目数（found）、分页游标（offsets）、已抓页数（pages）四张表里给任务列表的每个任务各写一格：还没有记录的写 `\"none_yet\"`，有了记录才换成数（found 另有 D6.l 的 `null`）。"
+        },
+        {
+          "id": "D6.ad",
+          "text": "读 D6.ac 那四张表的地方把 `\"none_yet\"` 当作「还没有记录」：盘上没有它发出过搜索请求或抓过页的记录，照没搜过处理，不当成 0 也不当成有记录。"
+        },
+        {
+          "id": "D6.ae",
+          "text": "没有 `progress_version` 的是 D6.ac 之前建的任务目录，照 D6.j、D6.m、F9.e 按「表在不在、键在不在」读，续跑后不补 `progress_version`、不补 `\"none_yet\"`。"
         }
       ],
       "adr": [
@@ -1580,7 +1588,7 @@
         },
         {
           "id": "D19.b",
-          "text": "offsets、answered、found、pages 任一整表可缺席；若存在，必须是非数组对象，键为任务列表范围内的标准十进制非负索引，值的原始 JSON 数字须精确等于非负安全整数，仅 found 的项另允许 null；整数值可用小数或指数写法。根上有 progress_version 的任务目录整表不可缺席、每格另许 `\"none_yet\"`，见 D19.o。"
+          "text": "offsets、answered、found、pages 任一整表可缺席；若存在，必须是非数组对象，键为任务列表范围内的标准十进制非负索引，值的原始 JSON 数字须精确等于非负安全整数，仅 found 的项另允许 null；整数值可用小数或指数写法。根上有 progress_version 的任务目录整表不可缺席、每格另许 `\"none_yet\"`，见 D19.o–p。"
         },
         {
           "id": "D19.c",
@@ -1612,7 +1620,7 @@
         },
         {
           "id": "D19.j",
-          "text": "render 判进度不比 collect 严：按 D19.a–b 与 D19.o 合规的进度照常以 0 结束并生成交付物，包括 D19.d 缺整张表的旧目录与用小数或指数写成的整数。"
+          "text": "render 判进度不比 collect 严：按 D19.a–b 与 D19.o–q 合规的进度照常以 0 结束并生成交付物，包括 D19.d 缺整张表的旧目录与用小数或指数写成的整数。"
         },
         {
           "id": "D19.k",
@@ -1632,7 +1640,15 @@
         },
         {
           "id": "D19.o",
-          "text": "task.json 根上有 `progress_version` 时，collect --resume 与 render 只认 2，别的值按坏进度拒绝。是 2 时 offsets、answered、found、pages 四张表一张不许缺，任务列表里的每个任务在每张表里都要有一格，缺哪张、缺哪一格都点名；一格的值除 D19.b 许的以外另许 `\"none_yet\"`。没有 `progress_version` 时照 D19.b、D19.d 判，`\"none_yet\"` 不是合法的值。拒绝的退出码、先后与原字节不变照 D19.e、D19.h。"
+          "text": "task.json 根上有 `progress_version` 时，collect --resume 与 render 按数字原文只认等于 2 的，别的值按坏进度拒绝并点名，四张进度表不再往下判。没有 `progress_version` 时照 D19.b、D19.d 判。拒绝的退出码、先后与原字节不变照 D19.e、D19.h，D19.p、D19.q 同。"
+        },
+        {
+          "id": "D19.p",
+          "text": "progress_version 是 2 时，offsets、answered、found、pages 四张表一张不许缺，任务列表里的每个任务在每张表里都要有一格，缺哪张、缺哪一格都按坏进度拒绝并点名；一格的值除 D19.b 许的以外另许 `\"none_yet\"`。"
+        },
+        {
+          "id": "D19.q",
+          "text": "没有 `progress_version` 而某一格写着 `\"none_yet\"` 时按坏进度拒绝并点名那一格，诊断写明多半是根上的 `progress_version` 丢了、该补回它，不要把那一格改成数。"
         }
       ],
       "adr": [

@@ -67,15 +67,17 @@ duplicates?: readonly SourceDuplicate[] | null): string[] {
     }
   }
 
-  // D19.o：有 progress_version 的目录按它说的那一版判，不认得的版本不猜四张表该长什么样；没有的是旧记法，照 D19.b 判
+  // D19.o、D19.p：有 progress_version 的目录按它说的那一版判，不认得的版本不猜四张表该长什么样；没有的是旧记法，照 D19.b 判
   const explicit = Object.hasOwn(raw, 'progress_version')
   const known = !explicit || (nonnegative(raw.progress_version, raw, 'progress_version') && raw.progress_version === PROGRESS_VERSION)
   if (!known) out.push(`progress_version 只认 ${PROGRESS_VERSION}，这里是 ${shown(raw.progress_version, raw, 'progress_version')}`
-    + ' —— 可能是更新的版本写的，换那一版来跑；四张进度表按哪种记法读无从确认，没有往下判')
+    + (typeof raw.progress_version === 'number' && raw.progress_version > PROGRESS_VERSION
+      ? ' —— 可能是更新的版本写的，换那一版来跑' : ' —— 这个字段被改坏了，从备份找回原来的 task.json')
+    + '；四张进度表按哪种记法读无从确认，没有往下判')
   for (const field of known ? ['offsets', 'answered', 'found', 'pages'] as const : []) {
     if (!Object.hasOwn(raw, field)) {
       // 旧目录缺整张表＝无从确认；绝不补空表。第 2 版每张表都写，缺了就是丢了
-      if (explicit) out.push(`${field} 整张表缺席 —— progress_version 是 ${PROGRESS_VERSION} 的目录四张进度表都在，缺了是这份文件被改坏了`)
+      if (explicit) out.push(`${field} 整张表缺席 —— progress_version 是 ${PROGRESS_VERSION} 的目录四张进度表都在，缺了是这份文件被改坏了，从备份找回这张表，不要自己编`)
       continue
     }
     const table = raw[field]
@@ -90,7 +92,9 @@ duplicates?: readonly SourceDuplicate[] | null): string[] {
       }
       if (!(field === 'found' && value === null) && !(explicit && value === NONE_YET)
         && !nonnegative(value, table, key)) {
-        out.push(`${field}[${JSON.stringify(key)}] 必须是非负安全整数${field === 'found' ? '或 null' : ''}${explicit ? `，还没有记录时写 "${NONE_YET}"` : ''}，这里是 ${shown(value, table, key)}`)
+        out.push(`${field}[${JSON.stringify(key)}] 必须是非负安全整数${field === 'found' ? '或 null' : ''}${explicit ? `，还没有记录时写 "${NONE_YET}"` : ''}，这里是 ${shown(value, table, key)}`
+          // D19.q：照字面把它改成 0，没搜过就成了「查过、0 条」（P1）
+          + (value === NONE_YET ? `；这是 progress_version ${PROGRESS_VERSION} 的写法，多半是根上的 progress_version 丢了，补回 "progress_version": ${PROGRESS_VERSION}，不要把这一格改成数` : ''))
       }
     }
     // 少一格不当成「没问过」：丢了的记录和真没问过在这里长得一样，猜错就把付过钱的再买一遍
