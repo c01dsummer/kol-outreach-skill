@@ -3992,6 +3992,16 @@ group('raise-target-entry', [], () => {
       jsonFile(tight.task)?.target_count === 20 && jsonFile(tight.task)?.budget_usd === 0.002,
       `盘上 target_count=${jsonFile(tight.task)?.target_count}，budget_usd=${jsonFile(tight.task)?.budget_usd}`)
   }
+  // 发请求途中被强行结束留下的没结清的一次：续跑付不了钱，调高要拒绝，并照实说
+  const stuck = costFixture('raise-pending',
+    knownCosts(1_000_000, [], { endpoint: TT_PROFILE, price_version: COST_VERSION, unit_micro_usd: 1000, attempt_id: 1 }),
+    { target_count: 1, done: [] }, [costPerson()])
+  const frozen = fileText(stuck.task)
+  const refused = go(stuck, '有没结清的一次请求', ['--target', '9'], 2)
+  if (refused.ok) named('有没结清的费用时 --target 以 2 拒绝：说不能再发付费请求，任务不变、不发请求',
+    refused.status === 2 && refused.stderr.includes('没有能接着搜的关键词（费用账核不了')
+      && fileText(stuck.task) === frozen && fileText(stuck.log) === '',
+    `退出 ${refused.status}：${refused.stderr.trim().slice(-300)}`)
   criterion('F10.a')
   criterion('F10.b')
   criterion('F10.c')

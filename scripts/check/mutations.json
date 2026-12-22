@@ -1923,6 +1923,18 @@
       ]
     },
     {
+      "id": "M-F10-t",
+      "req": "F10.b",
+      "why": "费用账核不了（账缺失，或强行结束留下没结清的一次）时仍说还能接着搜、还收下新目标：Agent 去问用户加多少钱，用户答应后命令一次都搜不了",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "  costBlock(costView(state)) !== undefined ? 0 : keywordsResumeWillRun(",
+      "replace": "  keywordsResumeWillRun(",
+      "by": "test",
+      "kills": [
+        "费用账核不了 → 不说还能搜，拒绝，也不说去掉 --target 会接着搜或补资料"
+      ]
+    },
+    {
       "id": "M-F1-a",
       "req": "F1.a",
       "why": "开工前的必问表多了一问（不加粗也算）：用户在第一页要多答一个问题",

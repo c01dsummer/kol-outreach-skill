@@ -1797,11 +1797,16 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
   ok('--target 用在新建上 → 拒绝，写出给的值，指到配置的 target_count',
      ['80', '--resume', 'target_count'].every(x => refused('80', false).includes(x)))
 
-  const st = (over: Partial<TaskState> = {}): TaskState => ({
+  const bare = (over: Partial<TaskState> = {}): TaskState => ({
     product: 'p', market: 'US', target_count: 50, budget_usd: 1,
     tasks: ['a', 'b', 'c'].map(keyword => ({ keyword, dimension: 'category' as const, platform: 'tiktok' as const })),
     done: [], offsets: {}, pages: {}, requests: 0, created_at: '', updated_at: '', ...over,
   })
+  const st = (over: Partial<TaskState> = {}): TaskState => {
+    const state = bare(over)
+    startBudget(state, 1_000_000, 'task', () => {})
+    return state
+  }
   const paged = { offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } }
 
   const why = (target: number | undefined, qualified: number, over: Partial<TaskState> = paged) =>
@@ -1821,6 +1826,10 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
      why(undefined, 99).includes('接着搜的关键词 3 个') && why(undefined, 10, over).includes('没有能接着搜的关键词'))
   ok('没有分页记录的旧目录：拒绝并说无从确认',
      why(80, 52, { offsets: undefined }).includes('没有分页记录，查过哪些无从确认'))
+  ok('费用账核不了 → 不说还能搜，拒绝，也不说去掉 --target 会接着搜或补资料',
+     ['没有能接着搜的关键词（费用账核不了', '另建一个任务', '也不会再搜、再补资料']
+       .every(x => (raiseTargetProblem(80, bare(paged), 52) ?? '放行').includes(x)))
+  ok('问现状时写出钱用到哪了', why(undefined, 48).includes('估算占用 $0 / 总上限 $1'))
   ok('页数到顶或无从确认的词不算还能接着搜',
      why(undefined, 52, { offsets: { 0: 9, 1: 9 }, pages: { 0: MAX_PAGES } }).includes('接着搜的关键词 1 个'))
   criterion('F10.b')
@@ -1839,8 +1848,7 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
 
   // ── F10 × P3：调高目标不等于同意多花钱 ──
   // 这里证单元那一半：调高以后，续跑那句话照实说要花钱。预算不变、不够就退 3，由自检组 raise-target-entry 真跑（F10.c）
-  const cost = (target: number) => resumeCostLine('d', readCostDocument<TaskState>(JSON.stringify(st({ ...paged, target_count: target,
-    cost_ledger: { schema: 1, currency: 'USD', unit: 'micro_usd', scope: 'task', limit_micro_usd: 1_000_000, next_attempt_id: 1, entries: [] } } as Partial<TaskState>))), 52, [])
+  const cost = (target: number) => resumeCostLine('d', st({ ...paged, target_count: target }), 52, [])
   ok('目标没调高时达标、续跑不花钱；调高以后照实说还要花钱',
      cost(50).includes('续跑不产生新的请求') && cost(80).includes('继续花钱'))
   tension('F10', 'P3')
