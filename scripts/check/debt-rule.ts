@@ -14,22 +14,22 @@
  * 状态行的认法（`isStatusLine`）也给它，状态行里的引用同样单列。
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
-import { PLAIN_INDEX_FILE } from './adr-plain-index.js'
+import { join } from 'node:path'
 import { quotedMask } from './quoted.js'
 
 /** 决策记录目录。`audit.ts` 还拿它把决策记录排出下游引用的语料（那一段写着为什么）。 */
 export const ADR_DIR = 'docs/adr/'
 
 /**
- * 台账读不读这份文件：`docs/adr/` 下的 `*.md` 都读，只有白话目录不读。目录那一格是照台账写的白话，张数还要拿台账核（ADR-281）；
- * 台账反过来读它的话，在格里写一句「已还」就能把欠条关上，写一句「重启条件：」台账就多出一条，记录里却都没有。
+ * 台账读不读这份文件：只读决策记录（主文件与历史文件，`ADR-编号-….md`，编号怎么认见 `recordNum`）。目录下别的 `.md` ——
+ * 索引 `README.md`、白话目录 —— 是照记录写的汇总，不是登记的地方，一律不读：读了的话，在汇总里写一句「已还」就能把欠条关上，
+ * 写一句「重启条件：」台账就多出一条，记录里却都没有（ADR-281 第八节）。
  * 读工作区（`adrDocs`）与读某个提交（`revisit-raw-rule.ts` 的 `adrTree`）用的是这同一句。
  */
-export const ledgerReads = (path: string): boolean => path.endsWith('.md') && basename(path) !== PLAIN_INDEX_FILE
+export const ledgerReads = (path: string): boolean => path.endsWith('.md') && recordNum(path) !== null
 
 /**
- * 读进 `dir` 下台账要读的全部 `*.md`（含子目录，白话目录除外，见 `ledgerReads`）。键是 `dir` 接上文件在它下面的相对路径 ——
+ * 读进 `dir` 下的全部决策记录（含子目录；哪些算，见 `ledgerReads`）。键是 `dir` 接上文件在它下面的相对路径 ——
  * 不给 `dir`、在仓库根上跑时，就是全表每行开头那个 `docs/adr/…`。
  *
  * 审计与只读入口读的是**同一批**，所以读哪些文件也在这里、不在两个入口里：各走各的目录的话，

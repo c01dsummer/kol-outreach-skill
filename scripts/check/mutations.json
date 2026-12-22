@@ -8811,7 +8811,7 @@
       "replace": "      if (statSync(p).isDirectory()) continue\n",
       "by": "test",
       "kills": [
-        "读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀"
+        "读进目录下的决策记录，子目录也收，索引、白话目录与别的不收，键带目录前缀"
       ]
     },
     {
@@ -8823,7 +8823,7 @@
       "replace": "      else if (ledgerReads(p)) out.set(e, readFileSync(p, 'utf8'))\n",
       "by": "test",
       "kills": [
-        "读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀",
+        "读进目录下的决策记录，子目录也收，索引、白话目录与别的不收，键带目录前缀",
         "不给目录时读的就是 docs/adr/ 下那一批"
       ]
     },
@@ -38094,25 +38094,25 @@
     {
       "id": "M-H281-zd",
       "req": "harness",
-      "why": "台账把白话目录也读进来",
+      "why": "台账把索引与白话目录也读进来",
       "file": "scripts/check/debt-rule.ts",
       "find": "else if (ledgerReads(p))",
       "replace": "else if (p.endsWith('.md'))",
       "by": "test",
       "kills": [
-        "读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀"
+        "读进目录下的决策记录，子目录也收，索引、白话目录与别的不收，键带目录前缀"
       ]
     },
     {
       "id": "M-H281-ze",
       "req": "harness",
-      "why": "读某个提交上的记录时把白话目录也读进来",
+      "why": "读某个提交上的记录时把索引与白话目录也读进来",
       "file": "scripts/check/revisit-raw-rule.ts",
       "find": "filter(ledgerReads)",
       "replace": "filter(p => p.endsWith('.md'))",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，索引、白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {
@@ -39293,7 +39293,7 @@
       "replace": "names.split('\\0').filter(Boolean)",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，索引、白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {
@@ -39305,7 +39305,7 @@
       "replace": "['ls-tree', '-z', '--full-tree', '--name-only', rev",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，索引、白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {
@@ -39317,7 +39317,7 @@
       "replace": "at = nl + 1 + size",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，索引、白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {

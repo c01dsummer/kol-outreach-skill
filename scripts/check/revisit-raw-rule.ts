@@ -21,7 +21,7 @@ export interface RawGit {
   /** `rev` 第一亲代链上提交时间早于 `before` 的最后一个提交 */
   // 字段不入断言：问 git 的口子，取原料那几例经它真问玩具仓库、按全文比结果
   lastBefore(rev: string, before: string): string | undefined
-  /** `rev` 上 `docs/adr/` 下台账要读的全部 `.md`（含子目录，白话目录除外），键是仓库里的路径 */
+  /** `rev` 上 `docs/adr/` 下的全部决策记录（含子目录；哪些算，见 `ledgerReads`），键是仓库里的路径 */
   adrTree(rev: string): Map<string, string> | undefined
   /** 工作区（含暂存区）里 `docs/adr/` 与 `rev` 不同的路径 */
   adrDrift(rev: string): string[] | undefined
