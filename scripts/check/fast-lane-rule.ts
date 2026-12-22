@@ -14,13 +14,15 @@
  *   或者新开一条只装欠条的记录（开头那几栏、事实那一节的表或「不列：」之外，每一段都是一整块 `⚠️`，至少一块），连同索引、白话目录各一行。两样可以同在一条改动里，新记录至多一条。
  *
  *   欠条多了或关了一张，白话目录里那条记录「还欠什么」那一格的张数就要跟着改（`npm run adr` 核，ADR-281），所以这一格也许改：
- *   只许改这条改动动到的那几条记录的行、只许改最后一格，编号、定了什么、对用户有什么影响一个字不动。
+ *   只许改这条改动动到的那几条记录、以及新加的状态行指到的那几条记录的行（关一张欠条的状态行可以写在别的记录里），
+ *   只许改最后一格，编号、定了什么、对用户有什么影响不动。
  *
  * 没声明的不核，只报一行；声明了两种、trailer 的值认不得，都红。主干上只报数（合进来了，拦不回去），与体量闸门一样。
  * 只看提交了的（改动前那个提交到 HEAD），工作区里没提交的不算。
  */
 
 import { cellsOf } from './adr-fact-table.js'
+import { statusLines } from './debt-rule.js'
 import { trailerLines } from './trailer.js'
 
 /** 声明走欠条快车道的 trailer：键与值都写死 */
@@ -147,6 +149,13 @@ export function oweCellFaults(before: string, after: string, nums: ReadonlySet<n
   })
 }
 
+/** 改动后的全文里新加的状态行（已还、收尾、已重挂、续挂）各指到哪几条记录：那几条的张数也会变 */
+export function statusTargets(before: string, after: string): number[] {
+  const read = (t: string) => statusLines(new Map([['', t]]))
+  const was = new Set(read(before).map(s => s.text))
+  return read(after).filter(s => !was.has(s.text)).map(s => Number(/^ADR-(\d+)/.exec(s.key)?.[1]))
+}
+
 /**
  * 一份新记录是不是只装欠条：开头那几栏只许是 `- ` 起头的栏（缩进的续行也算）；「要用到的事实，各找谁要」一节只许是那张表
  * 或一段以「不列：」起头的话；其余每一段都要是一整块 `⚠️`，而且至少一块。不是就交回第一处不合的那一行
@@ -250,7 +259,7 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   for (const c of ch) {
     if (adds.includes(c) || (adds.length === 1 && c.path === INDEX_PATH)) continue
     if (c.path === PLAIN_PATH && c.status === 'M') continue
-    if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件里插进 ⚠️ 块，或新开一条只装欠条的记录（拆过的记录关欠条要把块挪进历史文件、重钉指纹，走普通 PR）`); continue }
+    if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件里插进 ⚠️ 块，或新开一条只装欠条的记录，连同白话目录里它们「还欠什么」那一格（拆过的记录关欠条要把块挪进历史文件、重钉指纹，走普通 PR）`); continue }
     const was = input.before(c.path) ?? ''
     const ins = inserted(was, input.after(c.path) ?? '')
     if (ins === undefined) { faults.push(`${c.path} 不是只在一处整行插进一段：改动前的每一行都要原样留着（不改既有内容）`); continue }
@@ -267,9 +276,9 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   if (adds.length === 1) faults.push(...newRecordFaults(input, adds[0], true))
   if (adds.length === 1 || ch.some(c => c.path === PLAIN_PATH && c.status === 'M')) {
     const numOf = (c: Change) => Number(ADR_MAIN.exec(c.path)?.[1])
-    const touched = new Set(ch.filter(c => ADR_MAIN.test(c.path)).map(numOf))
+    const touched = new Set(ch.filter(c => ADR_MAIN.test(c.path)).flatMap(c => [numOf(c), ...statusTargets(input.before(c.path) ?? '', input.after(c.path) ?? '')]))
     const bad = oweCellFaults(input.before(PLAIN_PATH) ?? '', input.after(PLAIN_PATH) ?? '', touched, adds.length === 1 ? numOf(adds[0]) : undefined)
-    if (bad.length > 0) faults.push(`${PLAIN_PATH} 只许改这条改动动到的记录「还欠什么」那一格（新开的记录多它那一行），别的一个字不动；不合的：${bad.map(l => `「${l.slice(0, 40)}」`).join('、')}`)
+    if (bad.length > 0) faults.push(`${PLAIN_PATH} 只许改这条改动动到的、或新加的状态行指到的记录「还欠什么」那一格（新开的记录多它那一行），别的格、别的行不动；不合的：${bad.map(l => `「${l.slice(0, 40)}」`).join('、')}`)
   }
   return faults
 }

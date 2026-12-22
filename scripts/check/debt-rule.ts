@@ -383,7 +383,7 @@ export function ledgerStatus(docs: Map<string, string>): Ledger {
 }
 
 /**
- * 每条记录还开着的欠条（续挂的也算开着），一张一个称呼：起了短名字的用「短名字」，没起的用「第 N 行」（块头那一行）。
+ * 每条记录还开着的欠条（续挂的也算开着），一张一个称呼：起了短名字的用「短名字」，没起的用「第 N 行」（块头那一行，在历史文件里的写明）。
  * 主文件与历史文件算同一条记录；没有开着的记录不在表里。白话目录「还欠什么」那一格的张数拿它核（ADR-281）。
  *
  * 数的是**欠条块**，不是台账里开着的行：块外散写的「重启条件：」（做法后面顺手写的一句什么时候重看）不是欠条，不数；
@@ -399,7 +399,7 @@ export function openIous(docs: Map<string, string>): Map<number, string[]> {
     const blocks = iouBlocks(lines, quotedMask(text))
     const starts = new Set(rows.filter(r => r.entry.file === file).flatMap(r => blockAt(blocks, r.entry.line - 1)?.start ?? []))
     if (starts.size === 0) continue
-    out.set(num, [...out.get(num) ?? [], ...[...starts].map(i => { const n = iouName(lines[i]); return n === null ? `第 ${i + 1} 行` : `「${n}」` })])
+    out.set(num, [...out.get(num) ?? [], ...[...starts].map(i => { const n = iouName(lines[i]); return n === null ? `${isHistory(file) ? '历史文件' : ''}第 ${i + 1} 行` : `「${n}」` })])
   }
   return out
 }

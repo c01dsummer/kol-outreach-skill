@@ -28,9 +28,9 @@ const blankCell = (c: string): boolean => ['', '-', '—', '–'].includes(visib
 /** 目录行：第一格是 `ADR-<编号>`（编号可带前导零，与记录文件名一致） */
 const ROW_RE = /^ADR-(\d+)$/
 
-/** 「还欠什么」那一格的开头：还有开着的写「开着 N 张」，后面接冒号、括号或就此结束；一张都没有的写「无」或「无欠条」，后面接标点或就此结束 */
-const OPEN_RE = /^开着 (\d+) 张(?=[：（；。]|$)/
-const NONE_RE = /^无(?:欠条)?(?=[（；。，]|$)/
+/** 「还欠什么」那一格的开头：还有开着的写「开着 N 张」，一张都没有的写「无」或「无欠条」；两种后面都只许接全角的冒号、括号、逗号、分号、句号，或就此结束 */
+const OPEN_RE = /^开着 (\d+) 张(?=[：（，；。]|$)/
+const NONE_RE = /^无(?:欠条)?(?=[：（，；。]|$)/
 /** 那一格开头写的是几张；两种写法都不是，交回 undefined */
 export function statedOpen(cell: string): number | undefined {
   const m = OPEN_RE.exec(cell.trim())
@@ -100,8 +100,8 @@ export function plainIndexFaults(nums: readonly number[], text: string | undefin
         const ious = open.get(num) ?? []
         if (statedOpen(cells[3]) !== ious.length) {
           faults.push(ious.length === 0
-            ? `${where}「还欠什么」与欠条台账对不上：台账里一张开着的都没有，这一格要以「无」开头（后面可接「（…）」说已还的）`
-            : `${where}「还欠什么」与欠条台账对不上：台账里开着 ${ious.length} 张，这一格要以「开着 ${ious.length} 张」开头，后面照这几张重写：${ious.join('、')}`)
+            ? `${where}「还欠什么」与欠条台账对不上：台账里一张开着的欠条都没有，这一格要以「无」开头，后面紧接全角标点或到此为止（已还的可写进括号）`
+            : `${where}「还欠什么」与欠条台账对不上：台账里开着 ${ious.length} 张，这一格要以「开着 ${ious.length} 张」开头、后面紧接全角标点，再照这几张重写：${ious.join('、')}`)
         }
       }
     })

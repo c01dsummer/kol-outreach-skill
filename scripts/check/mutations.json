@@ -37399,7 +37399,7 @@
       "req": "harness",
       "why": "「开着 N 张」后面不要求接标点，「开着 2 张甲」也读成两张",
       "file": "scripts/check/adr-plain-index.ts",
-      "find": "const OPEN_RE = /^开着 (\\d+) 张(?=[：（；。]|$)/",
+      "find": "const OPEN_RE = /^开着 (\\d+) 张(?=[：（，；。]|$)/",
       "replace": "const OPEN_RE = /^开着 (\\d+) 张/",
       "by": "test",
       "kills": [
@@ -37411,7 +37411,7 @@
       "req": "harness",
       "why": "「无」后面不要求接标点，「无法还上」读成一张都没有",
       "file": "scripts/check/adr-plain-index.ts",
-      "find": "const NONE_RE = /^无(?:欠条)?(?=[（；。，]|$)/",
+      "find": "const NONE_RE = /^无(?:欠条)?(?=[：（，；。]|$)/",
       "replace": "const NONE_RE = /^无(?:欠条)?/",
       "by": "test",
       "kills": [
@@ -37435,8 +37435,8 @@
       "req": "harness",
       "why": "「无欠条」不认，读不出",
       "file": "scripts/check/adr-plain-index.ts",
-      "find": "const NONE_RE = /^无(?:欠条)?(?=[（；。，]|$)/",
-      "replace": "const NONE_RE = /^无(?=[（；。，]|$)/",
+      "find": "const NONE_RE = /^无(?:欠条)?(?=[：（，；。]|$)/",
+      "replace": "const NONE_RE = /^无(?=[：（，；。]|$)/",
       "by": "test",
       "kills": [
         "白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出"
@@ -37484,8 +37484,8 @@
       "req": "harness",
       "why": "报红时不列开着的是哪几张，改的人只会改数字",
       "file": "scripts/check/adr-plain-index.ts",
-      "find": "后面照这几张重写：${ious.join('、')}`)",
-      "replace": "后面照这几张重写`)",
+      "find": "再照这几张重写：${ious.join('、')}`)",
+      "replace": "再照这几张重写`)",
       "by": "test",
       "kills": [
         "白话目录：台账里多开了一张、那一格没跟着改，报红，说出该写几张、是哪几张"
@@ -37556,7 +37556,7 @@
       "req": "harness",
       "why": "起了短名字的欠条也报行号，拆记录以后指错地方",
       "file": "scripts/check/debt-rule.ts",
-      "find": "return n === null ? `第 ${i + 1} 行` : `「${n}」` })",
+      "find": "return n === null ? `${isHistory(file) ? '历史文件' : ''}第 ${i + 1} 行` : `「${n}」` })",
       "replace": "return `第 ${i + 1} 行` })",
       "by": "test",
       "kills": [
@@ -37657,6 +37657,42 @@
       "by": "test",
       "kills": [
         "快车道欠条：追加欠条、连同白话目录那一格一起改，过；那一行别的格也改了，红、点名白话目录"
+      ]
+    },
+    {
+      "id": "M-H281-w",
+      "req": "harness",
+      "why": "状态行写在别的记录里时，它指到的那条记录的那一格不许改，两道检查互相顶住",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "[numOf(c), ...statusTargets(input.before(c.path) ?? '', input.after(c.path) ?? '')]",
+      "replace": "[numOf(c)]",
+      "by": "test",
+      "kills": [
+        "快车道欠条：状态行写在别的记录里、改它指到的那条记录的那一格，过；没有状态行指它，红"
+      ]
+    },
+    {
+      "id": "M-H281-x",
+      "req": "harness",
+      "why": "原来就有的状态行也算这次新加的，指到的记录都许改",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": ".filter(s => !was.has(s.text))",
+      "replace": ".filter(() => was.size >= 0)",
+      "by": "test",
+      "kills": [
+        "快车道欠条：状态行写在别的记录里时，新加的那几行指到的记录也认，原来就有的不认"
+      ]
+    },
+    {
+      "id": "M-H281-y",
+      "req": "harness",
+      "why": "历史文件里没起名字的欠条只报行号，看的人去主文件里找",
+      "file": "scripts/check/debt-rule.ts",
+      "find": "${isHistory(file) ? '历史文件' : ''}第",
+      "replace": "第",
+      "by": "test",
+      "kills": [
+        "欠条台账：主文件与历史文件里开着的算同一条记录"
       ]
     },
     {

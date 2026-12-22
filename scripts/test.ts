@@ -63,7 +63,7 @@ import {
   JUDGMENT_EXEMPT, auditBook, coverageSummary, criterionMutations, deprecatedBlock, judgmentGaps, judgmentModules,
   judgmentSummary, ledger, selfcheckCriterionMutations, unguarded,
 } from './check/audit-rule.js'
-import { appended, declaredIn, fastLane, H2, iouOnlyRecord, laneOf, oneLineAdded, oweCellFaults, paragraphs, shapeFaults, type Change, type LaneInput } from './check/fast-lane-rule.js'
+import { appended, declaredIn, fastLane, H2, iouOnlyRecord, laneOf, oneLineAdded, oweCellFaults, paragraphs, shapeFaults, statusTargets, type Change, type LaneInput } from './check/fast-lane-rule.js'
 import { freshBlocks, GATE_LIMIT, iouGate, registersIou, revisitBranch, revisitLedger, roundOf, waitingOf } from './check/iou-gate-rule.js'
 import {
   VERIFIERS, allKilled, complete, crashEvidence, exemptionCovered, exemptionLead, exitFaults, exitRace,
@@ -14847,6 +14847,13 @@ await group('h-fast-lane', () => {
   const plainLane = (now: string) => shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC }, { status: 'M', path: PLAIN }], before: p => p === PLAIN ? plainWas : before[p], after: p => p === PLAIN ? now : p === REC ? before[REC] + iou : before[p] })
   eq('快车道欠条：追加欠条、连同白话目录那一格一起改，过；那一行别的格也改了，红、点名白话目录',
     [plainLane(plainOf('甲 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')), plainLane(plainOf('改了 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')).map(f => f.startsWith('docs/adr/白话目录.md 只许改'))], [[], [true]])
+  // 关欠条的状态行可以写在别的记录里：ADR-08 里写一行「已还：ADR-07 …」，要改的是 ADR-07 那一格
+  const closes = '\n> ⚠️ 已还：ADR-7「甲」 · 还在 #2\n'
+  eq('快车道欠条：状态行写在别的记录里时，新加的那几行指到的记录也认，原来就有的不认',
+    [statusTargets('# ADR-08 乙\n', '# ADR-08 乙\n' + closes), statusTargets('# ADR-08 乙\n' + closes, '# ADR-08 乙\n' + closes + '\n> ⚠️ 收尾：ADR-9 第 5 行 · 需求所有者 2026-12-21 · 不做，因为用不着\n')], [[7], [9]])
+  const REC8 = 'docs/adr/ADR-08-乙.md'
+  const other = (status: string) => shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC8 }, { status: 'M', path: PLAIN }], before: p => p === PLAIN ? plainOf('甲 | 无 | 开着 1 张：甲', '乙 | 无 | 无') : p === REC8 ? '# ADR-08 乙\n' : undefined, after: p => p === PLAIN ? plainWas : p === REC8 ? '# ADR-08 乙\n' + status : undefined })
+  eq('快车道欠条：状态行写在别的记录里、改它指到的那条记录的那一格，过；没有状态行指它，红', [other(closes), other(iou).length], [[], 1])
   eq('快车道欠条：新开记录时白话目录还改了别的行，红', owe({ ...withNew(), [PLAIN]: withNew()[PLAIN].replace('| 甲 |', '| 改了 |') }).some(f => f.startsWith('docs/adr/白话目录.md 只许改')), true)
   // 判定的几种结论
   const g = (after: Record<string, string>, extra: Partial<LaneInput>) => fastLane(input(after, extra))
@@ -31866,12 +31873,12 @@ await group('h-adr-plain-index', () => {
   // 「还欠什么」写的张数（ADR-281）
   const cell = (c: string, ious: string[] = []) => faults([1], table(row('01', '定了甲', '无', c)), new Map(ious.length ? [[1, ious]] : []))
   eq('白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出',
-    ['开着 2 张：甲；乙', '开着 1 张（甲）', '开着 12 张', '无', '无（两张已还）', '无欠条；边界在原文', '无', '开着 0 张', '两张：甲；乙', '开着两张：甲', '开着 2 张甲', '无法还上', '几张：甲', '甲还没还'].map(statedOpen),
-    [2, 1, 12, 0, 0, 0, 0, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+    ['开着 2 张：甲；乙', '开着 1 张（甲）', '开着 12 张', '开着 3 张，甲', '无', '无（两张已还）', '无欠条；边界在原文', '无', '开着 0 张', '两张：甲；乙', '开着两张：甲', '开着 2 张甲', '无法还上', '几张：甲', '甲还没还', '开着 2 张:甲', '无、甲'].map(statedOpen),
+    [2, 1, 12, 3, 0, 0, 0, 0, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
   eq('白话目录：「还欠什么」写的张数与台账一致时不报', [cell('开着 2 张：甲；乙', ['「甲」', '「乙」']), cell('无（已还）')], [[], []])
   const fewer = cell('开着 1 张：甲', ['「甲」', '第 9 行'])
   eq('白话目录：台账里多开了一张、那一格没跟着改，报红，说出该写几张、是哪几张',
-    [fewer.length, fewer[0]?.includes('第 5 行（ADR-01）') && fewer[0]?.includes('以「开着 2 张」开头') && fewer[0]?.includes('「甲」、第 9 行')], [1, true])
+    [fewer.length, fewer[0]?.includes('第 5 行（ADR-01）') && fewer[0]?.includes('以「开着 2 张」开头、后面紧接全角标点') && fewer[0]?.includes('「甲」、第 9 行')], [1, true])
   const paid = cell('开着 1 张：甲')
   eq('白话目录：欠条都关上了、那一格还写着开着，报红，说该以「无」开头', [paid.length, paid[0]?.includes('以「无」开头')], [1, true])
   eq('白话目录：台账里有开着的、那一格写「无」，报红', cell('无', ['「甲」']).length, 1)
@@ -31884,7 +31891,7 @@ await group('h-adr-plain-index', () => {
   eq('欠条台账：已还、收尾、已重挂的不算开着，续挂的照算；状态行写在别的记录里也认',
     owed({ 'docs/adr/ADR-07-甲.md': rec(iouA, iouB, '> ⚠️ 续挂：ADR-7「甲」 · 在 #1 · 到 2027-01-01 · 因为没空'), 'docs/adr/ADR-08-乙.md': '# ADR-08 乙\n\n> ⚠️ 已还：ADR-7 第 5 行 · 还在 #2\n' }), [[7, ['「甲」']]])
   eq('欠条台账：都关上的记录不在表里', owed({ 'docs/adr/ADR-07-甲.md': rec(iouA, '> ⚠️ 收尾：ADR-7「甲」 · 需求所有者 2026-12-21 · 不做，因为用不着') }), [])
-  eq('欠条台账：主文件与历史文件里开着的算同一条记录', owed({ 'docs/adr/ADR-07-甲.md': rec(iouA), 'docs/adr/历史/ADR-07-甲.md': rec('> ⚠️ 欠条「丙」：缺丙 · 重启条件：下次') }), [[7, ['「甲」', '「丙」']]])
+  eq('欠条台账：主文件与历史文件里开着的算同一条记录', owed({ 'docs/adr/ADR-07-甲.md': rec(iouA), 'docs/adr/历史/ADR-07-甲.md': rec('> ⚠️ 欠条「丙」：缺丙 · 重启条件：下次', iouB) }), [[7, ['「甲」', '「丙」', '历史文件第 5 行']]])
   eq('欠条台账：欠条块外散写的重启条件不算一张；一个块里写两处重启条件只算一张',
     owed({ 'docs/adr/ADR-07-甲.md': rec('1. 先这样写。重启条件：有人反馈', '> ⚠️ 欠条「甲」：缺甲\n> 重启条件：下次\n> 重启条件（放宽）：下下次') }), [[7, ['「甲」']]])
   // 接线：npm run adr 读目录时调到它，缺一行就红
