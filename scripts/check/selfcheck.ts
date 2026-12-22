@@ -4012,6 +4012,7 @@ group('raise-target-entry', [], () => {
   criterion('F10.b')
   criterion('F10.c')
   criterion('F10.d')
+  criterion('F10.f')
 })
 
 // ---- D6.i／D6.l：请求发出去了、钱扣了，在记下来之前抛了 ----

@@ -1839,7 +1839,12 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
   ok('问现状时写出钱用到哪了', why(undefined, 48).includes('估算占用 $0 / 总上限 $1'))
   ok('页数到顶或无从确认的词不算还能接着搜',
      why(undefined, 52, { offsets: { 0: 9, 1: 9 }, pages: { 0: MAX_PAGES } }).includes('接着搜的关键词 1 个'))
+  ok('两处总上限对不上、人已经够了 → 说去掉 --target 续跑同样要加 --budget',
+     (raiseTargetProblem(80, conflict, 80, false) ?? '放行').endsWith('同样要加 --budget'))
   criterion('F10.b')
+  criterion('F10.e')
+  criterion('F10.f')
+  criterion('F10.g')
 
   eq('新任务：照任务列表的先后', searchOrder(st()), [0, 1, 2])
   eq('页数都一样：照任务列表的先后', searchOrder(st({ offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 1, 1: 1, 2: 1 } })), [0, 1, 2])
@@ -1854,10 +1859,15 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
      raiseTargetLine(st(paged), 50, 40).startsWith('目标人数仍是 50，'))
 
   // ── F10 × P3：调高目标不等于同意多花钱 ──
-  // 这里证单元那一半：调高以后，续跑那句话照实说要花钱。预算不变、不够就退 3，由自检组 raise-target-entry 真跑（F10.c）
-  const cost = (target: number) => resumeCostLine('d', st({ ...paged, target_count: target }), 52, [])
-  ok('目标没调高时达标、续跑不花钱；调高以后照实说还要花钱',
-     cost(50).includes('续跑不产生新的请求') && cost(80).includes('继续花钱'))
+  // 这里证单元那一半：钱已经用到上限的任务照样能调高，说出的总上限一分没加，任务里的预算也没动。
+  // 不够付时照旧以 3 停下，由自检组 raise-target-entry 真跑（F10.c）
+  const spent = bare(paged)
+  const cap = startBudget(spent, 1000, 'task', () => {})
+  cap.settle(cap.reserve(TEST_TT), { kind: 'http', status: 200 })
+  const before = JSON.stringify(spent)
+  ok('钱已用到上限的任务照样能调高，总上限一分不加',
+     raiseTargetProblem(80, spent, 52, false) === undefined
+       && raiseTargetLine(spent, 80, 52).includes('估算占用 $0.001 / 总上限 $0.001') && JSON.stringify(spent) === before)
   tension('F10', 'P3')
 }
 })

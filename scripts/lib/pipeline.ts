@@ -331,7 +331,7 @@ const searchableIfRaised = (state: TaskState, qualified: number): number =>
   cannotPay(state) !== undefined ? 0 : keywordsResumeWillRun({ ...state, target_count: Infinity }, qualified).length
 
 /**
- * 任务现状那半句（F10.a／b）：已有几位、还能接着搜几个词、钱用到哪了。**问现状、拒绝、调高三处都用这一句**，
+ * 任务现状那半句（F10.a／e）：已有几位、还能接着搜几个词、钱用到哪了。**问现状、拒绝、调高三处都用这一句**，
  * Agent 照它分路，不从退出码和别的措辞里猜还能不能搜。`qualified` 是达标判断数的那个数。
  */
 function targetNow(state: TaskState, qualified: number): string {
@@ -349,7 +349,7 @@ function targetNow(state: TaskState, qualified: number): string {
 }
 
 /**
- * 能不能把目标人数调到 `target`（F10.b）；可以时返回 undefined，在改动 `state` 之前问。
+ * 能不能把目标人数调到 `target`（F10.b／e／f／g）；可以时返回 undefined，在改动 `state` 之前问。
  * 没写人数（undefined）也在这里拒绝：Agent 靠它不花钱就问到现状，再算新总数。
  * 一个词都不能再搜、或人数已经到了，照收只会马上收尾，用户以为为他多找过一遍了，所以拒绝。
  * 与现目标相同、人还没找够、还有词可搜时放行。去掉 `--target` 会发生什么，按续跑那一份判定说（F9.c）。
