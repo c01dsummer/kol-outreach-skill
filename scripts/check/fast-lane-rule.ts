@@ -149,7 +149,7 @@ export function oweCellFaults(before: string, after: string, nums: ReadonlySet<n
   })
 }
 
-/** 改动后的全文里新加的状态行（已还、收尾、已重挂、续挂）各指到哪几条记录：那几条的张数也会变 */
+/** 改动后的全文里新加的状态行（已还、收尾、已重挂、续挂）各指到哪几条记录：它们的「还欠什么」那一格可能要跟着改（续挂的张数不变） */
 export function statusTargets(before: string, after: string): number[] {
   const read = (t: string) => statusLines(new Map([['', t]]))
   const was = new Set(read(before).map(s => s.text))
