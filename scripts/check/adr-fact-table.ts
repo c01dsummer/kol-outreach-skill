@@ -8,8 +8,11 @@
  * 这一节的标题、表头和「不列：」是本项目定的格式，由这里校验，算第 8 条说的「写给机器读的契约」，
  * 不是从给人看的文字里推。引文（围栏代码块、HTML 注释）里的不算，先过 `quotedMask`。
  *
- * 只管编号不小于 `FACT_TABLE_FROM` 的记录：旧记录不追溯。认不出的写法一律报红（选多报那一边）。
- * 起算号以下原有的空号（`OLD_GAPS`）不许再用：新记录占一个旧空号，就绕开了「新的才查」。
+ * 只管编号不小于 `FACT_TABLE_FROM` 的记录：旧记录不追溯。认不出的写法一律列出来（选多报那一边）。
+ * 查出的不对只报数、不挡合并（ADR-285）：`adr-rule.ts` 逐条打出来，不算进红。
+ *
+ * 编号那一半另由 `oldNumberFaults` 判，照旧挡：起算号以下原有的空号（`OLD_GAPS`）不许再用。
+ * 新记录占一个旧空号，就绕开了「新的才查」—— 这一节的检查绕得开，开头那几栏的检查（`adr-header.ts`，仍挡合并）也绕得开。
  */
 import { quotedMask } from './quoted.js'
 
@@ -46,10 +49,15 @@ export function cellsOf(row: string): string[] {
   return cells
 }
 
-/** 这份记录缺什么；空数组就是齐了。编号小于起算号的不查 */
-export function factTableFaults(file: string, num: number, text: string): string[] {
-  if (OLD_GAPS.has(num)) return [`${file} 用了 ${FACT_TABLE_FROM} 以下的旧空号 ${num}：新记录从 ${FACT_TABLE_FROM} 往后编，否则绕开了「要用到的事实，各找谁要」那一节的检查（ADR-224）`]
+/** 编号占了起算号以下的旧空号、或不是正数：那样会被当成旧记录，只查新记录的几道检查都绕开了。空数组就是没有 */
+export function oldNumberFaults(file: string, num: number): string[] {
+  if (OLD_GAPS.has(num)) return [`${file} 用了 ${FACT_TABLE_FROM} 以下的旧空号 ${num}：新记录从 ${FACT_TABLE_FROM} 往后编，否则被当成旧记录，绕开了只查新记录的检查（ADR-224、ADR-267）`]
   if (num < 1) return [`${file} 的编号 ${num} 不是正数：新记录从 ${FACT_TABLE_FROM} 往后编（ADR-224）`]
+  return []
+}
+
+/** 这份记录的这一节缺什么；空数组就是齐了。编号小于起算号的不查 */
+export function factTableFaults(file: string, num: number, text: string): string[] {
   if (num < FACT_TABLE_FROM) return []
   const lines = text.split('\n')
   const mask = quotedMask(text)

@@ -113,8 +113,9 @@ import {
   FILE_RE, PINS_FILE, adrSync, checkAll, encodeTarget, escapeCell, fileNameOf, historyFaults, markerFault, parsePins, pinFaults, pinOf,
   trunkPinsText,
   renderIndex, slugify,
+  HISTORY_DIR,
 } from './check/adr-rule.js'
-import { FACT_TABLE_FROM, FACT_TABLE_HEAD, OLD_GAPS, cellsOf, factTableFaults } from './check/adr-fact-table.js'
+import { FACT_TABLE_FROM, FACT_TABLE_HEAD, OLD_GAPS, cellsOf, factTableFaults, oldNumberFaults } from './check/adr-fact-table.js'
 import { HEADER_FROM, REQUIRED_FIELDS, VERDICTS, headerFaults } from './check/adr-header.js'
 import { PLAIN_INDEX_FILE, PLAIN_INDEX_HEAD, plainIndexFaults } from './check/adr-plain-index.js'
 import {
@@ -31819,58 +31820,90 @@ await group('h-child-process-stand-in-spies', async () => {
 })
 
 await group('h-adr-fact-table', () => {
-  harness('新的决策记录必须带「要用到的事实，各找谁要」那一节：在不在、填没填（ADR-224）')
+  harness('新的决策记录必须带「要用到的事实，各找谁要」那一节：在不在、填没填，查出来只报数、不挡合并（ADR-224、ADR-285）')
   const head = '# ADR-300 甲\n\n- 日期 · 2026-11-19\n\n'
   const table = (rows: string) => `## 一、要用到的事实，各找谁要（第 8 条）\n\n${FACT_TABLE_HEAD}\n|---|---|---|\n${rows}\n\n## 二、别的\n\n正文\n`
   const faults = (text: string, num = 300) => factTableFaults('ADR-300-甲.md', num, text)
   eq('找谁要那一节：齐的不报', faults(head + table('| 改了哪些行 | git diff -U0 | 机器 |\n| 名字指哪个声明 | 语言服务 | 机器 |')), [])
   eq('找谁要那一节：起算号以下的旧记录不查', faults('# ADR-223 乙\n\n正文\n', FACT_TABLE_FROM - 1), [])
   eq('找谁要那一节：起算号本身要查', faults('# ADR-224 乙\n\n正文\n', FACT_TABLE_FROM).length, 1)
-  const gap = faults('# ADR-27 丙\n\n正文\n', 27)
+  const gap = oldNumberFaults('ADR-27-丙.md', 27)
   eq('找谁要那一节：起算号以下的旧空号不许再用，用了就红', [OLD_GAPS.has(27), gap.length, gap[0]?.includes('旧空号')], [true, 1, true])
-  eq('找谁要那一节：缺这一节报红', faults(head + '## 二、别的\n\n正文\n')[0]?.includes('缺「要用到的事实，各找谁要」一节'), true)
-  eq('找谁要那一节：两节报红', faults(head + table('| 甲 | 乙 | 机器 |') + table('| 甲 | 乙 | 机器 |'))[0]?.includes('2 节'), true)
+  eq('找谁要那一节：缺这一节列出来', faults(head + '## 二、别的\n\n正文\n')[0]?.includes('缺「要用到的事实，各找谁要」一节'), true)
+  eq('找谁要那一节：两节列出来', faults(head + table('| 甲 | 乙 | 机器 |') + table('| 甲 | 乙 | 机器 |'))[0]?.includes('2 节'), true)
   eq('找谁要那一节：只写在围栏代码块里的不算', faults(head + '```\n' + table('| 甲 | 乙 | 机器 |') + '```\n')[0]?.includes('缺'), true)
-  eq('找谁要那一节：节是空的报红', faults(head + '## 要用到的事实，各找谁要\n\n## 二、别的\n')[0]?.includes('是空的'), true)
+  eq('找谁要那一节：节是空的列出来', faults(head + '## 要用到的事实，各找谁要\n\n## 二、别的\n')[0]?.includes('是空的'), true)
   eq('找谁要那一节：「不列：」后写了理由就过', faults(head + '## 一、要用到的事实，各找谁要\n\n不列：只记需求所有者的裁定，不写代码。\n'), [])
-  eq('找谁要那一节：「不列：」后面没理由报红', faults(head + '## 一、要用到的事实，各找谁要\n\n不列：  \n')[0]?.includes('没写理由'), true)
-  eq('找谁要那一节：表头差一个字报红', faults(head + '## 一、要用到的事实，各找谁要\n\n| 要用到的事实 | 找谁 | 给机器读的还是给人看的 |\n|---|---|---|\n| 甲 | 乙 | 丙 |\n')[0]?.includes('第一行既不是表头'), true)
-  eq('找谁要那一节：缺分隔行报红', faults(head + `## 一、要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n| 甲 | 乙 | 丙 |\n`)[0]?.includes('缺分隔行'), true)
-  eq('找谁要那一节：分隔行与表头隔了空行报红', faults(head + `## 一、要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n\n|---|---|---|\n| 甲 | 乙 | 丙 |\n`)[0]?.includes('缺分隔行'), true)
-  eq('找谁要那一节：表里一行都没有报红', faults(head + table('').replace('\n\n\n## 二', '\n\n## 二'))[0]?.includes('一行都没有'), true)
+  eq('找谁要那一节：「不列：」后面没理由列出来', faults(head + '## 一、要用到的事实，各找谁要\n\n不列：  \n')[0]?.includes('没写理由'), true)
+  eq('找谁要那一节：表头差一个字列出来', faults(head + '## 一、要用到的事实，各找谁要\n\n| 要用到的事实 | 找谁 | 给机器读的还是给人看的 |\n|---|---|---|\n| 甲 | 乙 | 丙 |\n')[0]?.includes('第一行既不是表头'), true)
+  eq('找谁要那一节：缺分隔行列出来', faults(head + `## 一、要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n| 甲 | 乙 | 丙 |\n`)[0]?.includes('缺分隔行'), true)
+  eq('找谁要那一节：分隔行与表头隔了空行列出来', faults(head + `## 一、要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n\n|---|---|---|\n| 甲 | 乙 | 丙 |\n`)[0]?.includes('缺分隔行'), true)
+  eq('找谁要那一节：表里一行都没有列出来', faults(head + table('').replace('\n\n\n## 二', '\n\n## 二'))[0]?.includes('一行都没有'), true)
   eq('找谁要那一节：隔了空行的不算表里的行', faults(head + `## 一、要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n|---|---|---|\n\n| 甲 | 乙 | 丙 |\n`)[0]?.includes('一行都没有'), true)
   const empty = faults(head + table('| 甲 |  | 机器 |\n| 丙 | 丁 | 机器 |'))
-  eq('找谁要那一节：找谁要那一格空着报红，只报那一行', [empty.length, empty[0]?.includes('有空格子'), empty[0]?.includes('第 9 行')], [1, true, true])
-  eq('找谁要那一节：第一格、第三格空着也报红', [faults(head + table('|  | 乙 | 机器 |')).length, faults(head + table('| 甲 | 乙 |  |')).length], [1, 1])
-  eq('找谁要那一节：格数不对报红', faults(head + table('| 甲 | 乙 |'))[0]?.includes('这一行 2 格'), true)
+  eq('找谁要那一节：找谁要那一格空着列出来，只报那一行', [empty.length, empty[0]?.includes('有空格子'), empty[0]?.includes('第 9 行')], [1, true, true])
+  eq('找谁要那一节：第一格、第三格空着也列出来', [faults(head + table('|  | 乙 | 机器 |')).length, faults(head + table('| 甲 | 乙 |  |')).length], [1, 1])
+  eq('找谁要那一节：格数不对列出来', faults(head + table('| 甲 | 乙 |'))[0]?.includes('这一行 2 格'), true)
   eq('找谁要那一节：转义的竖线留在格里，不拆', cellsOf('| a \\| b | 乙 | 丙 |'), ['a \\| b', '乙', '丙'])
   eq('找谁要那一节：没以竖线收尾的行，尾巴也算一格', cellsOf('| 甲 | 乙 | 丙 | 丁'), ['甲', '乙', '丙', '丁'])
   eq('找谁要那一节：节到下一个二级标题为止，后面节里的表不算', faults(head + '## 一、要用到的事实，各找谁要\n\n## 二、别的\n\n' + FACT_TABLE_HEAD + '\n|---|---|---|\n| 甲 | 乙 | 丙 |\n')[0]?.includes('是空的'), true)
-  eq('找谁要那一节：编号 0 不算旧记录，报红', faults('# ADR-00 丁\n\n正文\n', 0)[0]?.includes('不是正数'), true)
+  eq('找谁要那一节：编号 0 不算旧记录，报红', oldNumberFaults('ADR-00-丁.md', 0)[0]?.includes('不是正数'), true)
+  eq('找谁要那一节：已有的旧号与新号，编号那一问都不报', [oldNumberFaults('ADR-223-乙.md', 223), oldNumberFaults('ADR-01-乙.md', 1), oldNumberFaults('ADR-300-甲.md', 300)], [[], [], []])
   eq('找谁要那一节：标题后面多接了字不算', faults(head + '## 要用到的事实，各找谁要吧\n\n' + FACT_TABLE_HEAD + '\n|---|---|---|\n| 甲 | 乙 | 丙 |\n')[0]?.includes('缺'), true)
   eq('找谁要那一节：标题写差一点的，指出是哪一行', faults(head + '## 要用到的事实,各找谁要\n\n正文\n')[0]?.includes('第 5 行像是这一节'), true)
   eq('找谁要那一节：分隔行用一个横线、带对齐冒号也认', faults(head + `## 要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n|-|:-:|--:|\n| 甲 | 乙 | 丙 |\n`), [])
   eq('找谁要那一节：表后空一行再写正文，正文不算表里的行', faults(head + `## 要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n|---|---|---|\n| 甲 | 乙 | 丙 |\n\n正文接着写\n`), [])
   const noPipe = faults(head + `## 要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n|---|---|---|\n| 甲 | 乙 | 丙 |\n丁 |  | 机器\n`)
-  eq('找谁要那一节：紧跟表格、没以竖线开头的行报红，不当成表的结尾', [noPipe.length, noPipe[0]?.includes('第 10 行') && noPipe[0]?.includes('没以竖线开头')], [1, true])
-  eq('找谁要那一节：一行四格报红', faults(head + table('| 甲 | 乙 | 丙 | 丁 |'))[0]?.includes('这一行 4 格'), true)
+  eq('找谁要那一节：紧跟表格、没以竖线开头的行列出来，不当成表的结尾', [noPipe.length, noPipe[0]?.includes('第 10 行') && noPipe[0]?.includes('没以竖线开头')], [1, true])
+  eq('找谁要那一节：一行四格列出来', faults(head + table('| 甲 | 乙 | 丙 | 丁 |'))[0]?.includes('这一行 4 格'), true)
   const comment = faults(head + `## 要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n|---|---|---|\n| 甲 <!-- 注 | 乙 | 丙 |\n| 丁 |  | 戊 |\n`)
-  eq('找谁要那一节：表里一行被当成引文时报红，不让它悄悄截断表', comment.some(f => f.includes('被当成了引文')), true)
+  eq('找谁要那一节：表里一行被当成引文时列出来，不让它悄悄截断表', comment.some(f => f.includes('被当成了引文')), true)
   // 钉住约定本身：起算号、表头一字不差（照 process/3-BUILD.md 第 8 条那张表）、空号表与 docs/adr/ 目录实数一致（记录不删，这件事一直成立）
   eq('找谁要那一节：起算号是 224', FACT_TABLE_FROM, 224)
   eq('找谁要那一节：表头与第 8 条那张表一字不差', [FACT_TABLE_HEAD === '| 要用到的事实 | 找谁要 | 给机器读的还是给人看的 |', rf('process/3-BUILD.md', 'utf8').split('\n').includes(FACT_TABLE_HEAD)], [true, true])
   const held = new Set(readdirSync('docs/adr').flatMap(f => { const m = /^ADR-(\d+)-/.exec(f); return m ? [Number(m[1])] : [] }))
   const gapsNow = Array.from({ length: 223 }, (_, k) => k + 1).filter(n => !held.has(n))
   eq('找谁要那一节：空号表与 docs/adr/ 目录里 224 以下的空号一致', [...OLD_GAPS].sort((a, b) => a - b), gapsNow)
-  // 接线：npm run adr 逐份读记录时调到它
+  // 接线：npm run adr 逐份读记录时调到它；查出的不对打在标准输出、不算红，不论这一跑停在哪一步都列得出来
   const root = mkdtempSync(join(tmpdir(), 'kol-adr-fact-'))
   try {
-    mkdirSync(join(root, 'docs', 'adr'), { recursive: true })
-    writeFileSync(join(root, 'docs', 'adr', 'README.md'), '# 索引\n\n<!-- BEGIN:GENERATED 由 npm run adr 生成，勿手改 -->\n<!-- END:GENERATED -->\n')
-    writeFileSync(join(root, 'docs', 'adr', 'ADR-300-甲.md'), head + '## 二、别的\n')
-    writeFileSync(join(root, 'docs', 'adr', PLAIN_INDEX_FILE), `${PLAIN_INDEX_HEAD}\n|---|---|---|---|\n| ADR-300 | 甲 | 无 | 无 |\n`)
+    const dir = join(root, 'docs', 'adr')
+    const plain = (...nums: string[]) => writeFileSync(join(dir, PLAIN_INDEX_FILE), `${PLAIN_INDEX_HEAD}\n|---|---|---|---|\n${nums.map(n => `| ADR-${n} | 甲 | 无 | 无 |`).join('\n')}\n`)
+    const record = (section: string) => writeFileSync(join(dir, 'ADR-300-甲.md'),
+      ['# ADR-300 甲', '', '- 日期 · 2026-12-22', '- 类型：检查', '- 触发它的事实：甲', '- 冲击的需求：无', '- 结论：采纳。定了甲', '- 理由：乙', '- 连带改动：丙', '', section, ''].join('\n'))
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'README.md'), '# 索引\n\n<!-- BEGIN:GENERATED 由 npm run adr 生成，勿手改 -->\n<!-- END:GENERATED -->\n')
+    record('## 二、别的')
+    plain('300')
+    // 这一跑多打的那两行：点名哪份缺什么，末尾数出几处、说明只报数
+    const listed = (r: { out: string[]; err: string[] }) => [
+      r.out.filter(l => l.startsWith('✗ 要用到的事实：') && l.includes('缺「要用到的事实，各找谁要」一节')).length,
+      r.out.filter(l => l === '✓ 要用到的事实：1 处不对，**只报数、不挡合并**（ADR-285）').length,
+      r.err.filter(l => l.includes('要用到的事实')).length]
+    const stale = adrSync(root, false)
+    eq('找谁要那一节：索引没回写而红时，缺了照样列出来', [stale.ok, stale.err[0]?.includes('索引与目录不一致'), listed(stale)], [false, true, [1, 1, 0]])
+    const wrote = adrSync(root, true)
+    eq('找谁要那一节：回写时缺了照样列出来，照样回写', [wrote.ok, wrote.out.some(l => l.includes('已回写')), listed(wrote)], [true, true, [1, 1, 0]])
     const r = adrSync(root, false)
-    eq('找谁要那一节：npm run adr 里查得到，缺了就红', [r.ok, r.err.some(e => e.includes('缺「要用到的事实，各找谁要」一节'))], [false, true])
+    eq('找谁要那一节：npm run adr 里查得到，缺了只报数、不红', [r.ok, r.err, r.out.some(l => l.startsWith('✓ 决策记录：1 条')), listed(r)], [true, [], true, [1, 1, 0]])
+    mkdirSync(join(dir, HISTORY_DIR))
+    writeFileSync(join(dir, HISTORY_DIR, 'ADR-300-甲.md'), '# ADR-300 甲\n')
+    const unpinned = adrSync(root, false)
+    eq('找谁要那一节：历史文件没钉住而红时，缺了照样列出来', [unpinned.ok, unpinned.err[0]?.includes('还没钉过'), listed(unpinned)], [false, true, [1, 1, 0]])
+    rmSync(join(dir, HISTORY_DIR), { recursive: true })
+    writeFileSync(join(dir, 'ADR-27-丙.md'), '# ADR-27 丙\n')
+    plain('27', '300')
+    const gapRun = adrSync(root, false)
+    eq('找谁要那一节：新记录占了旧空号，npm run adr 照旧红', [gapRun.ok, gapRun.err.some(l => l.includes('旧空号 27'))], [false, true])
+    eq('找谁要那一节：别的不对报红时，缺了照样列出来', listed(gapRun), [1, 1, 0])
+    rmSync(join(dir, 'ADR-27-丙.md'))
+    plain('300')
+    record(`## 要用到的事实，各找谁要\n\n${FACT_TABLE_HEAD}\n|---|---|---|\n| 甲 |  | 机器 |\n| 乙 | 丙 |`)
+    const two = adrSync(root, false)
+    eq('找谁要那一节：一份里两处不对，两处各列一行，末尾数出 2 处', [two.ok, two.out.filter(l => l.startsWith('✗ 要用到的事实：')).map(l => l.includes('有空格子') ? '空格子' : l.includes('这一行 2 格') ? '格数' : l), two.out.includes('✓ 要用到的事实：2 处不对，**只报数、不挡合并**（ADR-285）')], [true, ['空格子', '格数'], true])
+    record('## 要用到的事实，各找谁要\n\n不列：只是测试')
+    const clean = adrSync(root, false)
+    eq('找谁要那一节：都齐时一行也不多打', [clean.ok, clean.out.length, clean.err], [true, 1, []])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
