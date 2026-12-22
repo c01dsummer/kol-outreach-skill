@@ -513,6 +513,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 拆进程整跑的派工先后：带时间窗口的组（`mutation-cost-entry`、`claims-restoration-entry`）所在的族，等其余各族全部交回之后才按登记顺序一族一族单独跑（ADR-132 第十节） | `scripts/check/selfcheck.ts`、`scripts/check/group-rule.ts` | 并进队列或与别的族同时跑，几个子进程一起抢核时，这两组按子进程起停时刻下的判定可能误红，主干无故变红（2026-10-15 那一跑按形状推断属于这一类，没有直接证据，ADR-132 第十节） | 先后判定：M-H42-ak…ao；入口里「并行那段全部跑完才起单独那段」、名单 `TIME_WINDOW_GROUPS` 少写一组，都没有变异守着（同上一行的理由） |
 | 三个入口读旧名单／采集原件、校验评审正本／冻结来源／人工表 → 才改额、预留、请求或覆盖名单（collect 新建任务时还有：才写 task.json） | `scripts/collect.ts`、`scripts/enrich.ts`、`scripts/render.ts`、`scripts/lib/task-reviews.ts`、`scripts/lib/pipeline.ts` | 坏输入会在花钱或覆盖后才拒绝；旧派生判断可能绕过正本继续进入请求、分层或交付 | M-U9-o M-U9-p M-U9-q M-U9-x M-U9-z M-D23-s M-D21-ai M-D13-ay |
 | enrich 与 render 读已有的增强结果（`enrichment.json`）并整份对照格式说明，合格 → 才改额、预留、请求或写交付物（ADR-232） | `scripts/enrich.ts`、`scripts/lib/task.ts`、`scripts/render.ts` | enrich 先改额、发请求再读，坏的那一格要到 render 才拒，钱已经花了；读入不拒的话，手改坏的值一路带进报告 | M-D21-bu M-D21-bl |
+| collect 收尾：冻结候选、投影、保存评审正本、名单配对保存全部成功 → 才往标准输出打汇总 | `scripts/collect.ts` | 先打汇总，之后哪一步失败时，调用方手里已经有一份像是成功的汇总 | M-D6-bv |
 | collect 保留实际采集与费用 → 冻结新池 → 以初始人工授权及过滤前完整直接关系重验投影 → 保存正本 → 覆盖配对名单 | `scripts/collect.ts`、`scripts/lib/pipeline.ts`、`scripts/lib/task-reviews.ts` | 本次新发现关系产生冲突时，先保存新池会在拒绝前改变冻结分母；只传幸存者会漏掉已过滤账号的冲突 | M-U9-o M-U9-r M-D23-t |
 | render 当前 Agent／人工投影与完整直接关系 → memory／同行与公开样本复核 → 唯一一次计分分层 → 评审排序及三个 formatter | `scripts/render.ts`、`scripts/lib/task-reviews.ts` | 人工采用可能绕过联系过滤，旧 fit 或旧品牌判断可能形成错误层级，三格式也可能交出不同的有效建议 | M-U9-o M-U9-s M-U9-t M-U9-u M-U9-v M-U9-aa M-D21-ai M-P4-o M-P4-r M-D8-p |
 | 评审正本的准备、迁移与冻结只在内存 → 显式保存才写 `agent-review.json` → 真实写成功才把变化记为已保存 | `scripts/lib/task-reviews.ts` | 缺席的正本在准备任务时就被创建，旧判断迁移与候选冻结没显式保存就落了盘；写入失败之前就把待保存的变化和更新时间记成已保存，失败后留不住待保存的变化，恢复路径后也没法重试 | M-D21-ae M-D21-ag M-D21-ao |
@@ -557,8 +558,8 @@ Agent 是编排者，它读 stdout 做决策。
 
 搜索任务身份（U8、ADR-106）：`meta.keywords[]` 与 `probe.results[]` 的成功/普通错误行
 由脚本写入原 `tasks` 零起始 `task_index`，Agent 只读。人读序号为下标加一；筛选不得重编号。
-`pending_keywords`、续跑判定用的关键词列表、probe 进度和 collect 完成/达上限提示共用任务标签，
-包含原序号、维度、平台、原词；续跑成本提示仍只使用列表长度报告数量。HTML 使用行的下标；旧行缺失或非法下标显示「无从确认」。
+`pending_keywords`、`pending_by_status`、续跑判定用的关键词列表、probe 进度和 collect 完成/达上限提示共用任务标签，
+包含原序号、维度、平台、原词；`pending_by_status` 把 `pending_keywords` 那同一批标签按搜过没有分成 `unqueried`、`queried`、`unknown` 三组，搜没搜过与关键词表同用 `taskQueryStatus` 一份判定（F9.f、F9.g）；续跑成本提示仍只使用列表长度报告数量。HTML 使用行的下标；旧行缺失或非法下标显示「无从确认」。
 `as_hashtag` 保留为配置元数据，当前不切换 TikHub 搜索端点，不能作已执行路径声明。
 `as_hashtag` 出现时须为布尔；collect 新建／续跑（含改预算）与 probe 的共同前置校验在任何任务目录写入、费用预留或请求前拒绝非布尔原值，退出 2 并报告原任务序号、字段与 JSON 原值（D15.n）；与列表／路线问题一起报告，不用元数据改选路径。
 IG 路线只由任务的 `ig_route` 决定：缺席走 Reels；`"hashtag"` 走话题搜索，在 `TikHub.search()` 最前面分派，probe 与 collect 共用。
@@ -627,7 +628,7 @@ collect 续跑可以带 `--target N` 调高目标人数（F10，ADR-282）：N �
 | `0` | 该干的都干完了：collect 关键词跑完、enrich 与 probe 跑完、render 成功 | 读 stdout 与停止提示 |
 | `2` | 输入/初始费用状态、实际请求缺 key，或 collect 收尾时评审文件有问题 | 报具体原因，不能仅建议加钱 |
 | `3` | collect/enrich 已知额度不足且断点保存成功；probe 额度不足中途停下、已出部分结果 | 用户确认新总上限后续跑，或用已有数据收尾 |
-| `4` | collect 达标停下 | 读 stdout，照常转述 `pending_keywords` |
+| `4` | collect 达标停下 | 读 stdout，照常转述没跑完的词（按 `pending_by_status` 分组说） |
 | `5` | 供应商返回 402（余额不足） | 告诉用户去充值，不要原样重试 |
 | `6` | 保存失败：断点、费用、名单、交付物或评审正本 | 不得声称已保存或已交付 |
 | `7` | 跨任务记忆读不出来（没加 `--ignore-memory`）；collect 钱不够付下一次请求、同时读不出记忆时也是 7，不是 3（D4 × P3） | 停下，请用户修那个文件；钱也不够时修好后续跑还要请用户定新总上限 |

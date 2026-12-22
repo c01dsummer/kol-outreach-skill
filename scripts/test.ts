@@ -200,7 +200,7 @@ import { claimsLines, draftClaims, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES } fro
 import { filterByMemory, loadMemory, MemoryUnreadable, recordRecommendations, useMemoryFile } from './lib/memory.js'
 import {
   MAX_PAGES, canRequestPage, finalize, firstPagePending, igAfterPage, keywordsResumeWillRun,
-  keywordRows, mergePage, mergeProfile, needsProfile, pagesFetched, pendingKeywords, raiseTargetLine, raiseTargetProblem, rankCreators, rawSeedFromLegacy,
+  keywordRows, mergePage, mergeProfile, needsProfile, pagesFetched, pendingByStatus, pendingKeywords, raiseTargetLine, raiseTargetProblem, rankCreators, rawSeedFromLegacy,
   searchOrder, taskPlatforms, taskQueryStatus, tierCounts, resumeCostLine, underPageCap,
 } from './lib/pipeline.js'
 import {
@@ -6210,6 +6210,31 @@ suite('U9', '分层管线返回的名单已按 tier 排好序')
      [taskQueryStatus(tstate(), 0), taskQueryStatus(tstate(), 2),
       taskQueryStatus(tstate({ answered: undefined }), 0)],
      ['queried', 'unqueried', 'unknown'])
+
+  // ── F9.f：采集结束时，没跑完的词按「搜过没有」分开列 ──────────────────
+  // 任务 1 跑完了，任务 2 搜过没跑完，任务 3 一次都没搜过，任务 4 搜过、返回 0 条、没跑完。
+  {
+    const st = (over: Partial<TaskState> = {}): TaskState => ({
+      product: 'p', market: 'US', target_count: 50, budget_usd: 1,
+      tasks: ['k1', 'k2', 'k3', 'k4'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })),
+      done: [0], offsets: { 0: 20, 1: 20, 3: 0 }, pages: { 0: 1, 1: 1, 3: 1 },
+      answered: { 0: 1, 1: 1, 3: 1 }, found: { 0: 20, 1: 20, 3: 0 },
+      requests: 3, created_at: '', updated_at: '', ...over,
+    })
+    const label = (n: number) => `任务 ${n} · category · tiktok · 关键词「k${n}」`
+    eq('没跑完的词分开列：没搜过的一组，搜过没跑完的一组，跑完的哪组都不进', pendingByStatus(st()),
+       { unqueried: [label(3)], queried: [label(2), label(4)], unknown: [] })
+    eq('搜索请求痕迹整张缺失：没跑完的词全归「无从确认」，不说成没搜过', pendingByStatus(st({ answered: undefined })),
+       { unqueried: [], queried: [], unknown: [label(2), label(3), label(4)] })
+    // 请求发了、没拿回页（结果不明、按已花钱留着）：分页记录表里没有它，但它搜过
+    eq('发过请求却没拿回页的词算搜过，不看分页记录表', pendingByStatus(st({ offsets: { 0: 20, 3: 0 }, pages: { 0: 1, 3: 1 }, found: { 0: 20, 1: null, 3: 0 } })).queried, [label(2), label(4)])
+    for (const [what, s] of [['新目录', st()], ['旧目录', st({ answered: undefined })], ['全跑完', st({ done: [0, 1, 2, 3] })]] as const) {
+      const g = pendingByStatus(s)
+      eq(`三组合起来就是没跑完的全部，不重不漏（${what}）`,
+         [...g.unqueried, ...g.queried, ...g.unknown].sort(), [...pendingKeywords(s)].sort())
+    }
+    criterion('F9.f')
+  }
 
   // ── 归人的两个维护点：采集时追加、跨平台合并时取并集 ──────────────────
   // 两处都是「漏一笔就少报入围」，而独立复核实测：把任一处改坏，整条检查链全绿
