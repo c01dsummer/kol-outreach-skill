@@ -1,4 +1,5 @@
 import type { ManualFeedbackRow, ManualLevel, ManualVerdict } from './manual-feedback.js'
+import type { ProgressTable } from './progress-format.js'
 
 /** S4：只做出海平台。抖音/小红书/快手不在范围内 —— 账号体系与合规完全不同。 */
 /**
@@ -488,14 +489,21 @@ export interface TaskState {
   done: number[]
 
   /**
+   * D6.ac、D19.o：下面四张进度表是哪一版记法。`2` ＝ 每个任务每张表都有一格，还没有记录的写 `"none_yet"`；
+   * 缺席 ＝ 这个字段加进来之前建的目录，照旧记法读（键在不在），collect 续跑也不给它补（ADR-283）。
+   * 两种记法怎么写、怎么读只在 `lib/progress-format.ts`。
+   */
+  progress_version?: 2
+
+  /**
    * D6：每个 task 下一页的 offset。
    * 只记 done 不够 —— 预算在某个关键词跑到一半时用尽，续跑必须从那一页接上，
    * 否则会把已经付过费的几页重新抓一遍。
    *
    * **它同时是「这个任务抓过第一页没有」的记录（F9）**，所以三态都有意义：
    * 整张表缺失 = 无从确认（F9 落地之前的旧任务目录）；
-   * 有表但没有这个键 = 这个任务一页都没抓过；
-   * 有值（含 0）= 抓过，0 是「抓了但一条没返回」。
+   * 这一格写着 `"none_yet"`（旧记法里是没有这个键）= 这个任务一页都没抓过；
+   * 有数（含 0）= 抓过，0 是「抓了但一条没返回」。
    * **可选不是手滑** —— 旧目录里真的没有这张表，而把「没有表」读成「都没查过」
    * 会把已经付过费的词重抓一遍。
    *
@@ -503,7 +511,7 @@ export interface TaskState {
    * 独立复核推翻了那个设计（ADR-94 第十五节甲，含两处实测反例）。那两件事各有自己的表
    * （`answered` 与 `found`）。
    */
-  offsets?: Record<number, number>
+  offsets?: ProgressTable<number>
 
   /**
    * D6.s：这个任务的搜索净次数（HTTP 200 与未取得状态的尝试）。
@@ -517,7 +525,7 @@ export interface TaskState {
    * 上一版留下的目录 —— 那种目录此后也不长出这两张表，一直说「无从确认」。
    * 凭空建一张空表就是把「无从确认」抹成「一个都没问过」，不可逆。
    */
-  answered?: Record<number, number>
+  answered?: ProgressTable<number>
 
   /**
    * D6.l：这个任务累计拿回来多少**条**（供应商返回的条目，不是人数）。
@@ -529,8 +537,7 @@ export interface TaskState {
    *
    * 三态与建表时机同 `answered`。
    */
-  // 写成索引签名而不是 Record<number, number | null>：两者对 TypeScript 是同一个类型，但形状快照用的生成器把后者错写成数组（ADR-246）
-  found?: { [index: number]: number | null }
+  found?: ProgressTable<number | null>
 
   /**
    * D6.h：这个任务**累计真的拿回了几页** —— 跨运行累加，页数上限据它判。
@@ -550,7 +557,7 @@ export interface TaskState {
    * ⚠️ **整张表缺失＝无从确认**，建表时机与缺表读法在 D6.m，判定只此一份：
    * `pagesFetched`（`lib/pipeline.ts`）。
    */
-  pages?: Record<number, number>
+  pages?: ProgressTable<number>
 
   /** D13：费用账终态净次数；旧输入未知，不把缺席补成零。 */
   requests?: unknown

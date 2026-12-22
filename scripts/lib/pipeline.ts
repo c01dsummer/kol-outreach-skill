@@ -1,3 +1,4 @@
+import { hasRecord } from './progress-format.js'
 import { creatorKey, type Creator, type Platform, type SearchTask, type TaskState } from './types.js'
 import { linkCrossPlatform, mergeCrossPlatform } from './identity.js'
 import { mergeRecentPosts } from './posts.js'
@@ -186,7 +187,7 @@ export function firstPagePending(state: TaskState): number[] | null {
   if (offsets === undefined) return null
   return state.tasks
     .map((_, i) => i)
-    .filter(i => !state.done.includes(i) && !(i in offsets))
+    .filter(i => !state.done.includes(i) && !hasRecord(offsets, i))
 }
 
 /**
@@ -204,10 +205,10 @@ export type TaskQueryStatus = 'unknown' | 'unqueried' | 'queried'
 export function taskQueryStatus(state: TaskState, i: number): TaskQueryStatus {
   const answered = state.answered
   // ⚠️ `== null` 不是手滑：盘上那个值是**反序列化进来的外部输入**，`null` 与整张表缺失
-  // 一样是「无从确认」。只判 `undefined` 的话，`answered: null` 会让 `i in answered` 当场抛，
+  // 一样是「无从确认」。只判 `undefined` 的话，`answered: null` 会让 `hasRecord` 当场抛，
   // 而抛的位置在 render **写完名单、写回记忆之后** —— 交付物互相矛盾（`4-VERIFY.md`）。
   if (answered == null) return 'unknown'
-  return i in answered ? 'queried' : 'unqueried'
+  return hasRecord(answered, i) ? 'queried' : 'unqueried'
 }
 
 /** 尚未跑完的关键词 —— Agent 据此向用户报进度、问要不要追加预算 */
@@ -221,8 +222,8 @@ export const MAX_PAGES = 4          // 实测值：第 4 页后新增人数明�
 /**
  * 这个任务**累计拿回了几页** —— 三态，调用方分不掉：
  *
- * - `0`     —— 确知一页都没抓过（分页游标里没有它的键；那个键只在 `search()` 正常
- *              返回之后才写，所以「没有键」⇒「没成功拿回过页」是恒真的，不是推测）
+ * - `0`     —— 确知一页都没抓过（分页游标里没有它的记录；那一格只在 `search()` 正常
+ *              返回之后才写成数，所以「没有记录」⇒「没成功拿回过页」是恒真的，不是推测）
  * - `n > 0` —— 确知抓了 n 页
  * - `null`  —— **无从确认**：这张表里有它的键而值认不出（反序列化进来的外部输入：
  *              负数、小数、字符串），或者表整个缺失而分页游标里有它的键（抓过至少一页，
@@ -241,13 +242,13 @@ export function pagesFetched(state: TaskState, i: number): number | null {
   // 一个写脏的值（`-1`、小数、字符串）会在分页游标里恰好**没有**这个键时落进
   // 下面那句的 `0` —— 「认不出」当场变成「确知一页都没抓过」，再给一份满配额。
   // 评审指出；而我原来那条断言只试了游标里**有**键的情形，偶然被救回来（M-D6-aa 守着）。
-  if (pages !== undefined && i in pages) {
+  if (pages !== undefined && hasRecord(pages, i)) {
     const n = pages[i]
     return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null
   }
   const offsets = state.offsets
   if (offsets === undefined) return null
-  return i in offsets ? null : 0
+  return hasRecord(offsets, i) ? null : 0
 }
 
 /** 还能不能再为这个任务翻一页 —— 上限判定只此一份，调度与收尾那句话共用 */
@@ -301,7 +302,7 @@ export function canRequestPage(state: TaskState, i: number, token: string | unde
   const offsets = state.offsets
   if (offsets === undefined) return false
   if (state.tasks[i].platform !== 'instagram') return true
-  return !(i in offsets) || token !== undefined
+  return !hasRecord(offsets, i) || token !== undefined
 }
 
 export function pendingKeywords(state: TaskState): string[] {
@@ -505,6 +506,7 @@ export function keywordRows(
     c.source_tasks.every(index => Number.isSafeInteger(index) && index >= 0 && index < state.tasks.length))
   return state.tasks.map((t, i) => {
     const status = taskQueryStatus(state, i)
+    const cell = state.found?.[i]
     // **只有真问过的行才谈得上「入围几个」。** 没问过的行印 0 就是把「没看」说成
     // 「看了没有」—— P5.i 逐字禁的那种「看起来像测量值的数」，而同一张表里
     // 「无从确认」那一行印的也是「无从确认」，两边口径必须一致。
@@ -522,7 +524,7 @@ export function keywordRows(
       status,
       // 查过才有这个数。`null` 有两种来源，渲染侧都不许写 0：
       // 没问过／无从确认，以及**问过但那一次的条数没记下来**（抛在记录之前）。
-      found: status === 'queried' ? (state.found?.[i] ?? null) : null,   // null ＝ 这个数注定不全或没记下
+      found: status === 'queried' && typeof cell === 'number' ? cell : null,   // null ＝ 这个数注定不全或没记下
       // ⚠️ **条数不全不等于归人不全。** 一度把两者绑在一起，理由是「同源：升级前那段」——
       // 而迁移已经被上一条 PR 整个撤掉，`found[i] = null` 今天只发生在「这一页付了钱、
       // 抛在记条数之前」：那一页一个人都没入库，前几页成功采到的人身上下标一个不少。

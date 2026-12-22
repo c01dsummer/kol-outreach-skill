@@ -942,7 +942,7 @@
       "req": "P5.i",
       "why": "一次都没查过的关键词，在报告上被印成「找到 0 条」—— 没测量被说成测量结果是零，运营据此把一个从没查过的方向判成没人、下次预算就不投，而这笔代价由用户承担且不可逆",
       "file": "scripts/lib/pipeline.ts",
-      "find": "      found: status === 'queried' ? (state.found?.[i] ?? null) : null,",
+      "find": "      found: status === 'queried' && typeof cell === 'number' ? cell : null,",
       "replace": "      found: state.found?.[i] ?? 0,",
       "by": "test",
       "kills": [
@@ -1205,7 +1205,7 @@
       "req": "D6.s",
       "why": "搜索已留存净次数，却在响应处理抛出时不留痕迹；盘上该任务看起来从未查询，续跑会重新买同一页",
       "file": "scripts/collect.ts",
-      "find": "        if (paid !== null && paid > 0 && state.answered !== undefined) {\n          state.answered[i] = (state.answered[i] ?? 0) + paid\n        }\n",
+      "find": "        if (paid !== null && paid > 0 && state.answered !== undefined) {\n          state.answered[i] = countSoFar(state.answered[i]) + paid\n        }\n",
       "replace": "",
       "by": "selfcheck",
       "kills": [
@@ -1229,7 +1229,7 @@
       "req": "D6.m",
       "file": "scripts/lib/pipeline.ts",
       "why": "整张页数表缺失时读作「一页都没抓过」而不是「无从确认」—— 上一版留下的目录里每个已经抓过页的词都重新拿到一份满配额，而那正是今天用户手上目录的形状，于是这条上限对现存数据一条都不管",
-      "find": "  return i in offsets ? null : 0",
+      "find": "  return hasRecord(offsets, i) ? null : 0",
       "replace": "  return 0",
       "by": "test",
       "kills": [
@@ -1281,8 +1281,8 @@
         "被预算卡停的那一跑也把已抓页数落了盘 —— 丢了它，续跑就是一份新配额"
       ],
       "why": "页数不再落盘，只活在这一跑的内存里 —— 被预算卡停的那一跑什么都没留下，续跑于是又是一份满配额",
-      "find": "      const fetched = ptbl === undefined ? undefined : (ptbl[i] = (ptbl[i] ?? 0) + 1)",
-      "replace": "      const fetched = ptbl === undefined ? undefined : ((ptbl[i] ?? 0) + 1)"
+      "find": "      const fetched = ptbl === undefined ? undefined : (ptbl[i] = countSoFar(ptbl[i]) + 1)",
+      "replace": "      const fetched = ptbl === undefined ? undefined : (countSoFar(ptbl[i]) + 1)"
     },
     {
       "id": "M-D6-k",
@@ -1301,7 +1301,7 @@
       "req": "D6.m",
       "file": "scripts/lib/pipeline.ts",
       "why": "这张表里有这个键、而值认不出时不再读作无从确认，改成往下掉去问分页游标 —— 一个写脏的值在游标里恰好没有这个键时会被读成「确知一页都没抓过」，那个词当场又拿到一份满配额",
-      "find": "  if (pages !== undefined && i in pages) {",
+      "find": "  if (pages !== undefined && hasRecord(pages, i)) {",
       "replace": "  if (false) {",
       "by": "test",
       "kills": [
@@ -1373,7 +1373,7 @@
       "req": "D6",
       "why": "判「这一跑还能不能再请求一页」时不分平台 —— 续跑时手里没有令牌，已经抓过页的 IG 任务仍被算成要抓，收尾那句话多报要花的钱",
       "file": "scripts/lib/pipeline.ts",
-      "find": "  if (state.tasks[i].platform !== 'instagram') return true\n  return !(i in offsets) || token !== undefined\n",
+      "find": "  if (state.tasks[i].platform !== 'instagram') return true\n  return !hasRecord(offsets, i) || token !== undefined\n",
       "replace": "  return true\n",
       "by": "test",
       "kills": [
@@ -1385,7 +1385,7 @@
       "req": "D6",
       "why": "IG 一页都没抓过也要先有令牌才能请求 —— 第一页永远没有令牌，于是 IG 一个请求都不发，而报告里它和「查了没人」长得一样（F9）",
       "file": "scripts/lib/pipeline.ts",
-      "find": "  return !(i in offsets) || token !== undefined\n",
+      "find": "  return !hasRecord(offsets, i) || token !== undefined\n",
       "replace": "  return token !== undefined\n",
       "by": "test",
       "kills": [
@@ -1421,8 +1421,8 @@
       "req": "D6.j",
       "why": "惰性建表：上一版留下的目录里两张表本来缺着（＝无从确认），第一次付费请求一来就把它们凭空建出来 —— 升级前问过、付过钱的那些词从此全都读作「一个都没问过」，而且不可逆",
       "file": "scripts/collect.ts",
-      "find": "        if (paid !== null && paid > 0 && state.answered !== undefined) {\n          state.answered[i] = (state.answered[i] ?? 0) + paid\n        }",
-      "replace": "        if (paid !== null && paid > 0) {\n          const tbl = (state.answered ??= {})\n          tbl[i] = (tbl[i] ?? 0) + paid\n        }",
+      "find": "        if (paid !== null && paid > 0 && state.answered !== undefined) {\n          state.answered[i] = countSoFar(state.answered[i]) + paid\n        }",
+      "replace": "        if (paid !== null && paid > 0) {\n          const tbl = (state.answered ??= {})\n          tbl[i] = countSoFar(tbl[i]) + paid\n        }",
       "by": "selfcheck",
       "kills": [
         "旧目录上又抓了几页，两张表照样不建 —— 惰性建表和开跑就建一样坏"
@@ -1457,8 +1457,8 @@
       "req": "D6.l",
       "why": "「注定不全」被下一页成功时凑成一个数 —— 那一次已付费、却没数上的条目再也算不进来，而盘上留下的那个偏小的数和真测量值长得一模一样、没有任何记号",
       "file": "scripts/collect.ts",
-      "find": "        ftbl[i] = ftbl[i] === null ? null : ((ftbl[i] as number | undefined) ?? 0) + raw_count",
-      "replace": "        ftbl[i] = ((ftbl[i] as number | undefined) ?? 0) + raw_count",
+      "find": "        ftbl[i] = ftbl[i] === null ? null : countSoFar(ftbl[i]) + raw_count",
+      "replace": "        ftbl[i] = countSoFar(ftbl[i]) + raw_count",
       "by": "selfcheck",
       "kills": [
         "又抓成功几页，也不把「注定不全」凑成一个数"
@@ -1663,7 +1663,7 @@
       "req": "F9.d",
       "why": "「这个关键词一页都没抓过」不再看它抓没抓过，只看它标没标完成 —— 于是达标之后每个没标完成的关键词都被当成还欠着第一页，接着往下翻页：第一页保证本该只保证第一页，这下成了「无视达标一直翻」，多翻出来的那些页花的是用户没打算花的钱；同一个判定还喂着「续跑要不要花钱」那句话，它跟着一起多报",
       "file": "scripts/lib/pipeline.ts",
-      "find": "    .filter(i => !state.done.includes(i) && !(i in offsets))",
+      "find": "    .filter(i => !state.done.includes(i) && !hasRecord(offsets, i))",
       "replace": "    .filter(i => !state.done.includes(i))",
       "by": "test",
       "kills": [
@@ -1687,8 +1687,8 @@
       "req": "F9.b",
       "why": "还没发出请求就先把这个关键词记成「问过第一页了」—— 预算恰好在它这儿用尽时，断点里写着它问过、而它其实一条数据都没拿到：续跑不会再碰它，它的第一页就永远丢了，而中止时那句话把它从「还没问到的」里少报一个",
       "file": "scripts/collect.ts",
-      "find": "      const offset = offsets[i] ?? 0\n      // D6.s",
-      "replace": "      const offset = offsets[i] ?? 0\n      offsets[i] = offset\n      // D6.s",
+      "find": "      const offset = countSoFar(offsets[i])\n      // D6.s",
+      "replace": "      const offset = countSoFar(offsets[i])\n      offsets[i] = offset\n      // D6.s",
       "by": "selfcheck",
       "kills": [
         "预算不够抓齐第一页时按预算停下，没问到的如实列出"
@@ -12611,8 +12611,8 @@
         "恢复进度：旧目录的四张整表可缺席；页数高于当前上限仍是有效历史"
       ],
       "file": "scripts/lib/resume-progress.ts",
-      "find": "if (!Object.hasOwn(raw, field)) continue // 旧目录缺整张表＝无从确认；绝不补空表。",
-      "replace": "if (!Object.hasOwn(raw, field)) out.push(`${field} 缺席`)"
+      "find": "      if (explicit) out.push(`${field} 整张表缺席",
+      "replace": "      out.push(`${field} 整张表缺席"
     },
     {
       "id": "M-D19-d",
@@ -38423,9 +38423,9 @@
       "id": "M-H246-p",
       "req": "harness",
       "why": "任务状态里按任务下标记条数那张表又写成会被生成成数组的写法",
-      "file": "scripts/lib/types.ts",
-      "find": "  found?: { [index: number]: number | null }\n",
-      "replace": "  found?: Record<number, number | null>\n",
+      "file": "scripts/lib/progress-format.ts",
+      "find": "export type ProgressTable<V> = { [index: number]: V | typeof NONE_YET }\n",
+      "replace": "export type ProgressTable<V> = Record<number, V | typeof NONE_YET>\n",
       "by": "test",
       "kills": [
         "形状快照：入库那份与按当前类型现生成的一样；不一样时先照 process/3-BUILD.md 第 9 条写明缺着怎么读，再 npm run data-shapes -- --write 回写"
@@ -46620,6 +46620,127 @@
       "by": "test",
       "kills": [
         "豁免核查：审计从需求登记表里只取判据号给 covered_by 点，需求号不算，哪怕它有整条认领、有变异"
+      ]
+    },
+    {
+      "id": "M-D6-cc",
+      "req": "D6.ac",
+      "why": "新建任务时只建四张空表，没搜过的词又变回靠「没有这个键」来表达 —— 一次整理文件、一个默认值就分不清是没搜过还是记录丢了",
+      "file": "scripts/lib/progress-format.ts",
+      "find": "Array.from({ length: taskCount }",
+      "replace": "Array.from({ length: 0 }",
+      "by": "test",
+      "kills": [
+        "新建任务的进度：版本号是 2，四张表里每个任务各有一格，都写着 none_yet"
+      ]
+    },
+    {
+      "id": "M-D6-cd",
+      "req": "D6.ac",
+      "why": "把写着「还没有记录」的那一格读成有记录 —— 一次没搜过的词被当成搜过，达标后再也不给它抓第一页，报告上还印成查过",
+      "file": "scripts/lib/progress-format.ts",
+      "find": "  i in table && table[i] !== NONE_YET",
+      "replace": "  i in table",
+      "by": "test",
+      "kills": [
+        "写着 none_yet ＝ 一页都没抓过：两个任务都欠第一页，达标了续跑也去抓",
+        "写着 none_yet ＝ 没发出过搜索请求，不读成查过"
+      ]
+    },
+    {
+      "id": "M-D6-ce",
+      "req": "D6.ac",
+      "why": "入口新建任务时不写进度版本、只写四张空表，判定模块写对了也没用上",
+      "file": "scripts/collect.ts",
+      "find": "...freshProgress(cfg.tasks.length),",
+      "replace": "offsets: {}, answered: {}, found: {}, pages: {},",
+      "by": "selfcheck",
+      "kills": [
+        "新建的任务目录写着进度版本 2，四张表里每个任务都明写 none_yet"
+      ]
+    },
+    {
+      "id": "M-D6-cf",
+      "req": "D6.ac",
+      "why": "往上加的时候把「还没有记录」那几个字直接拿去做加法，盘上写下的不再是数",
+      "file": "scripts/lib/progress-format.ts",
+      "find": "  typeof cell === 'number' ? cell : 0",
+      "replace": "  (cell ?? 0) as number",
+      "by": "test",
+      "kills": [
+        "接着往上加：写着 none_yet 与没有这个键都从 0 数起，有数的从那个数数起"
+      ]
+    },
+    {
+      "id": "M-D6-cg",
+      "req": "D6.ac",
+      "why": "续跑旧目录时给它补上进度版本 —— 旧目录里缺着的那些事实早就丢了，标成新版等于说「每格都是照实写的」，下次续跑还会因为缺格被拒绝",
+      "file": "scripts/collect.ts",
+      "find": "  const exhausted = new Set<number>(state.done)\n  const addedBy",
+      "replace": "  state.progress_version ??= 2\n  const exhausted = new Set<number>(state.done)\n  const addedBy",
+      "by": "selfcheck",
+      "kills": [
+        "旧记法的目录续跑后不补 progress_version，也不写 none_yet"
+      ]
+    },
+    {
+      "id": "M-D6-ch",
+      "req": "D6.ac",
+      "why": "条数那一格还写着「还没有记录」时，把那几个字当成条数交给报告",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "      found: status === 'queried' && typeof cell === 'number' ? cell : null,",
+      "replace": "      found: status === 'queried' ? (cell ?? null) as number | null : null,",
+      "by": "test",
+      "kills": [
+        "查过、条数那一格还写着 none_yet：找到几条是未知（null），不把那几个字当成数交出去"
+      ]
+    },
+    {
+      "id": "M-D19-bj",
+      "req": "D19.o",
+      "why": "新记法的目录丢了一格时不报，照「没问过」读下去 —— 付过钱的那几页会被再买一遍",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "    if (explicit) for (let i = 0; i < taskCount; i++)",
+      "replace": "    if (false) for (let i = 0; i < taskCount; i++)",
+      "by": "test",
+      "kills": [
+        "第 2 版进度：缺哪一格就点名哪张表的第几个任务，不当成没问过"
+      ]
+    },
+    {
+      "id": "M-D19-bk",
+      "req": "D19.o",
+      "why": "新记法的目录丢了一整张表时不报，照「无从确认」读下去",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "      if (explicit) out.push(`${field} 整张表缺席",
+      "replace": "      if (false) out.push(`${field} 整张表缺席",
+      "by": "test",
+      "kills": [
+        "第 2 版进度：缺哪一整张表就点名哪一张，只报这一条"
+      ]
+    },
+    {
+      "id": "M-D19-bl",
+      "req": "D19.o",
+      "why": "旧目录里也放过 none_yet —— 新目录丢了版本号时本来会被拒绝，现在照旧记法读下去",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "!(explicit && value === NONE_YET)",
+      "replace": "!(value === NONE_YET)",
+      "by": "test",
+      "kills": [
+        "没有 progress_version 的旧目录里写着 none_yet 是坏值，四张表都点名"
+      ]
+    },
+    {
+      "id": "M-D19-bm",
+      "req": "D19.o",
+      "why": "不认得的进度版本不拒绝，照第 2 版硬读",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": " && raw.progress_version === PROGRESS_VERSION)",
+      "replace": ")",
+      "by": "test",
+      "kills": [
+        "progress_version 不是 2 一律拒绝并点名，不按哪一版硬读"
       ]
     }
   ],

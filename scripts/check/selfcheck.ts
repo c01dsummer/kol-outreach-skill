@@ -410,6 +410,14 @@ const knownCosts = (limit: number, entries: ReturnType<typeof costEntry>[], pend
 const jsonFile = (path: string): any => {
   try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return undefined }
 }
+/** 把新建出来的任务状态就地退回旧记法：没有 progress_version，还没有记录的任务在表里没有键（ADR-283）。
+ * 造「上一版留下的目录」都先过它，再删要删的那几张表 —— 只删表、留着版本号的是被改坏的新目录，会被拒绝（D19.o）。 */
+const toOldProgress = (state: any): any => {
+  delete state.progress_version
+  for (const field of ['offsets', 'answered', 'found', 'pages']) for (const key of Object.keys(state[field] ?? {}))
+    if (state[field][key] === 'none_yet') delete state[field][key]
+  return state
+}
 const fileText = (path: string): string => {
   try { return readFileSync(path, 'utf8') } catch { return '' }
 }
@@ -1531,7 +1539,7 @@ group('cost-http', [], () => {
       }) && task.requests === view.requests && !Object.hasOwn(task.cost_ledger ?? {}, 'pending')
         && task.cost_ledger?.entries?.reduce((sum: number, e: any) => sum
           + (e.http_200_count + e.unknown_result_count) * e.unit_micro_usd, 0) === retained * 1000
-        && (retained === 0 ? task.answered?.[0] === undefined && task.found?.[0] === undefined
+        && (retained === 0 ? task.answered?.[0] === 'none_yet' && task.found?.[0] === 'none_yet'
           : task.answered?.[0] === 1 && (rows.length === 2 || task.found?.[0] === null)),
       `${fault}: summary=${result.stdout}, task=${JSON.stringify(task)}`)
   }
@@ -2689,7 +2697,7 @@ group('collect-resume', [], () => {
       const pagesBefore = pagesOf(before)
       // ⚠️ 还要求中止那一刻**真的抓到过页**：语料造不出这个前提时两边都空、比较恒真，
       // 这条断言从写下那天起就没验过任何事 —— 那是这个仓库反复栽的形状。
-      const measurable = !['读不出来', 'undefined', '{}'].includes(pagesBefore)
+      const measurable = Object.values(before?.offsets ?? {}).some(v => typeof v === 'number')
       named('续跑的额度只够已经花掉的那些时，一个请求都不再发',
             measurable && pagesOf(afterStingy) === pagesBefore && fetchAttempts(stingyLedger).length === 0
               && afterStingy?.requests === before.requests
@@ -3744,9 +3752,10 @@ group('first-page-before-target-stop', [], () => {
     }))
     return f
   }
-  /** 分页记录表里有键的任务个数 —— 「问过第一页」的唯一记录 */
-  const asked = (dir: string): number => Object.keys(
-    JSON.parse(readFileSync(join(firstPage, dir, 'task.json'), 'utf8')).offsets ?? {}).length
+  /** 分页记录表里记着数的任务 —— 「问过第一页」的唯一记录；新目录里没问过的那一格写着 "none_yet"（D6.ac） */
+  const askedKeys = (st: any): string[] => Object.keys(st.offsets ?? {}).filter(k => typeof st.offsets[k] === 'number')
+  const asked = (dir: string): number =>
+    askedKeys(JSON.parse(readFileSync(join(firstPage, dir, 'task.json'), 'utf8'))).length
 
   const ascRun = runBoth('collect 第一页保证：正序跑一遍',
                          [S('collect.ts'), '--config', f9Cfg('asc', [0, 1, 2, 3, 4, 5])], firstPage, { status: 4 })
@@ -3819,7 +3828,7 @@ group('first-page-before-target-stop', [], () => {
   {
     const platformsAsked = (dir: string): string[] => {
       const st = JSON.parse(readFileSync(join(firstPage, dir, 'task.json'), 'utf8'))
-      return Object.keys(st.offsets ?? {}).map((k: string) => st.tasks[Number(k)].platform).sort()
+      return askedKeys(st).map((k: string) => st.tasks[Number(k)].platform).sort()
     }
     // 上面那一跑是 [0,2,4,1,3,5]：偶数下标是 tiktok，所以 TikTok 三个排在前面
     const tkFirstDir = tightRun.ok ? summaryOf(tightRun.stdout).dir : undefined
@@ -3875,7 +3884,7 @@ group('first-page-before-target-stop', [], () => {
     try { legacyState = JSON.parse(readFileSync(taskPath, 'utf8')) } catch { legacyState = undefined }
     if (legacyState !== undefined) {
       // 把整张分页记录表删掉 —— 这就是旧目录在盘上的样子（`offsets` 是 7b1acd7 才加的字段）
-      delete legacyState.offsets
+      delete toOldProgress(legacyState).offsets
       writeFileSync(taskPath, JSON.stringify(legacyState, null, 2), 'utf8')
     }
 
@@ -3942,7 +3951,7 @@ group('paid-request-crash-before-record', [], () => {
     if (pstate !== undefined) {
       named('请求付过钱就留得下痕迹，哪怕它抛在记录之前',
             pstate.answered?.[0] >= 1 && pstate.requests >= 1
-            && pstate.offsets !== undefined && pstate.offsets[0] === undefined,
+            && pstate.offsets !== undefined && pstate.offsets[0] === 'none_yet',
             `盘上 answered=${JSON.stringify(pstate.answered)}、offsets=${JSON.stringify(pstate.offsets)}、`
             + `requests=${pstate.requests} —— 只认 offsets 的话这个词看起来从没问过，`
             + '而它的钱已经花掉了，续跑会再买一次同样的第一页')
@@ -4003,8 +4012,8 @@ group('refunded-402-not-recorded-paid', [], () => {
     } catch {}
     if (rstate !== undefined) {
       named('退了费的那一次不留痕迹 —— 钱没花，续跑会照常重试它',
-            rstate.answered !== undefined && rstate.answered[0] === undefined
-            && rstate.found !== undefined && rstate.found[0] === undefined
+            rstate.answered !== undefined && rstate.answered[0] === 'none_yet'
+            && rstate.found !== undefined && rstate.found[0] === 'none_yet'
             && rstate.requests === 0,
             `盘上 answered=${JSON.stringify(rstate.answered)}、found=${JSON.stringify(rstate.found)}、`
             + `requests=${rstate.requests} —— 一分钱没花的词被记成「发出过付费请求」，`
@@ -4320,7 +4329,7 @@ group('collect-wrap-up-mapping', [], () => {
     const file = join(done.taskDir, 'task.json'), task = jsonFile(file)
     if (task === undefined) { failed++; console.error(`  ✗ wrap-offsets 夹具${SELFCHECK_FIXTURE_MARK}：上一跑没留下可读的 task.json`) }
     else {
-      delete task.offsets; task.done = []
+      delete toOldProgress(task).offsets; task.done = []
       writeFileSync(file, JSON.stringify(task))
       const resumed = collect('wrap-offsets', 'collect 续跑没有分页记录表的任务', 0, { cwd: done.cwd, resume: done.taskDir })
       if (resumed !== undefined) named('collect 续跑整张分页记录表缺失的任务：不发关键词搜索请求，照样 done、退出码 0，汇总的 keywords_done 与 pending_keywords 照实说进度',
@@ -4442,7 +4451,7 @@ group('legacy-dir-missing-tables', [], () => {
   const stripNewTables = (dir: string): boolean => {
     const f = join(migBase, dir, 'task.json')
     try {
-      const st = JSON.parse(readFileSync(f, 'utf8'))
+      const st = toOldProgress(JSON.parse(readFileSync(f, 'utf8')))
       delete st.answered; delete st.found
       writeFileSync(f, JSON.stringify(st, null, 2), 'utf8')
       return true
@@ -4563,7 +4572,7 @@ group('page-cap-across-runs', [], () => {
     if (dir !== undefined) {
       try {
         const f = join(capBase, dir, 'task.json')
-        const st = JSON.parse(readFileSync(f, 'utf8'))
+        const st = toOldProgress(JSON.parse(readFileSync(f, 'utf8')))
         delete st.pages                 // ← 退回成上一版的样子
         st.offsets = { 0: 9 }           // 任务 0 抓过（几页无从确认）；任务 1 连键都没有
         st.done = []
@@ -4583,7 +4592,7 @@ group('page-cap-across-runs', [], () => {
               `盘上 pages=${JSON.stringify(after?.pages)} —— 空表把「无从确认」抹成`
               + '「一页都没抓过」，而那正好给它一份新的满配额，且不可逆')
         named('旧目录：游标里有键的不再翻页，游标里没有键的照样补到第一页（F9 不受影响）',
-              after?.offsets?.[0] === 9 && after?.offsets?.[1] !== undefined,
+              after?.offsets?.[0] === 9 && typeof after?.offsets?.[1] === 'number',
               `盘上 offsets=${JSON.stringify(after?.offsets)} —— 任务 0 的游标一格都不许动`
               + '（抓了几页无从确认→按已达上限处理），而任务 1 一页都没抓过、必须拿到它的第一页')
         named('旧目录：冻住的任务写进 done —— 不写的话调度不抓，而收尾那句话仍把它算进要花钱的那一半',
@@ -4858,8 +4867,8 @@ group('ig-reels-cursor-paging', [], () => {
     if (typeof dir3 === 'string') {
       const f = join(cwd, dir3, 'task.json')
       const st = jsonFile(f)
-      if (st?.pages?.[0] === 1 && st?.pages?.[1] === 1 && st?.offsets?.[0] !== undefined
-          && st?.offsets?.[1] !== undefined && Array.isArray(st?.done) && !st.done.includes(1)) {
+      if (st?.pages?.[0] === 1 && st?.pages?.[1] === 1 && typeof st?.offsets?.[0] === 'number'
+          && typeof st?.offsets?.[1] === 'number' && Array.isArray(st?.done) && !st.done.includes(1)) {
         st.done = st.done.filter((i: number) => i !== 0)   // ← 硬杀：收尾那一步没走到
         writeFileSync(f, JSON.stringify(st, null, 2), 'utf8')
         before = st
@@ -6057,6 +6066,74 @@ group('resume-progress-collect-bad', ['resume-progress-collect-control'], () => 
         .every(field => !Object.hasOwn(jsonFile(good.task), field)),
       `exit=${r.status}, stderr=${stderrTail(r.stderr)}`)
     criterion('D19.d')
+  }
+})
+
+// D6.ac、D19.o：新建的目录把「还没有记录」写出来，丢一格就拒绝；没有 progress_version 的旧目录不改写（ADR-283）。
+// 期望只出自判据原文与夹具里的字面值；只能端到端跑：建表、续跑写表、render 读表都在入口里
+group('progress-none-yet', [], () => {
+  const TABLES = ['offsets', 'answered', 'found', 'pages']
+  const cwd = join(tmp, 'none-yet')
+  mkdirSync(join(cwd, 'memory'), { recursive: true })
+  const cfg = join(cwd, 'config.json')
+  writeFileSync(cfg, JSON.stringify({ product: 'noneyet', market: 'US', target_count: 9999, budget_usd: 0,
+    tasks: ['ny-first', 'ny-second'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })) }))
+  const first = runBoth('collect 新建目录：预算为零，一次都没搜', [S('collect.ts'), '--config', cfg], cwd,
+    { status: 3 }, costEnv(join(cwd, 'first.tsv')))
+  const dir = first.ok ? onlyDir(cwd, 'noneyet') : undefined
+  if (first.ok && dir === undefined) { failed++; console.error(`  ✗ 新目录进度记法${SELFCHECK_FIXTURE_MARK}：找不到唯一的任务目录`) }
+  if (dir !== undefined) {
+    const file = join(cwd, dir, 'task.json')
+    const tablesOf = () => { const t = jsonFile(file); return JSON.stringify([t?.progress_version, ...TABLES.map(f => t?.[f])]) }
+    const blank = { 0: 'none_yet', 1: 'none_yet' }
+    named('新建的任务目录写着进度版本 2，四张表里每个任务都明写 none_yet',
+      tablesOf() === JSON.stringify([2, blank, blank, blank, blank]), `盘上是 ${tablesOf()}`)
+    const shown = runBoth('render 新目录：两个词都没搜过', [S('render.ts'), '--dir', join(cwd, dir)], cwd, { status: 0 },
+      costEnv(join(cwd, 'render.tsv'), { TIKHUB_API_KEY: undefined }))
+    const rows = shown.ok ? jsonFile(join(cwd, dir, 'meta.json'))?.keywords?.map((k: any) => [k.status, k.found]) : undefined
+    if (shown.ok) named('新目录里没搜过的词，报告的数据里是未查询、条数空着，不是 0 也不是查过',
+      JSON.stringify(rows) === JSON.stringify([['unqueried', null], ['unqueried', null]]) && tablesOf() === JSON.stringify([2, blank, blank, blank, blank]),
+      `keywords=${JSON.stringify(rows)}，盘上是 ${tablesOf()}`)
+    // TikTok 搜索一次 0.001：给 0.001 恰好够第一个词的第一页，第二个词轮不到
+    const log = join(cwd, 'second.tsv')
+    const again = runBoth('collect 新目录续跑：钱只够搜第一个词', [S('collect.ts'), '--resume', join(cwd, dir), '--budget', '0.001'], cwd,
+      { status: 3 }, costEnv(log))
+    if (again.ok) {
+      const t = jsonFile(file)
+      named('续跑只把搜过的那个词换成数，没轮到的仍明写 none_yet，一格都不少',
+        searchHits(log) === 1 && t?.progress_version === 2 && t.answered?.[0] === 1 && t.pages?.[0] === 1
+          && t.found?.[0] > 0 && t.offsets?.[0] === t.found[0] && TABLES.every(f => t[f]?.[1] === 'none_yet' && Object.keys(t[f]).length === 2),
+        `搜了 ${searchHits(log)} 次，盘上是 ${tablesOf()}`)
+      // 有人整理文件时丢了一格：不许当成「没问过」再买一遍，也不许导出
+      delete t.offsets['0']
+      writeFileSync(file, JSON.stringify(t))
+      const before = fileText(file), lostLog = join(cwd, 'lost.tsv')
+      for (const [name, args] of [['collect 续跑', [S('collect.ts'), '--resume', join(cwd, dir), '--budget', '1']],
+        ['render', [S('render.ts'), '--dir', join(cwd, dir)]]] as [string, string[]][]) {
+        const lost = runBoth(`${name}：第 2 版进度丢了一格`, args, cwd, { status: 2, soft: [0, 1, 3, 4, 5, 6, 7] }, costEnv(lostLog))
+        if (lost.ok) named('第 2 版进度丢了一格：退出 2、点名 offsets 的第 1 个任务，不发请求，task.json 原字节不变',
+          lost.status === 2 && lost.stderr.includes(file) && /offsets 缺第 1 个任务/.test(lost.stderr)
+            && fetchAttempts(lostLog).length === 0 && fileText(file) === before,
+          `${name}：exit=${lost.status}，attempts=${fetchAttempts(lostLog).length}，stderr=${stderrTail(lost.stderr)}`)
+      }
+      criterion('D19.o')
+    }
+  }
+
+  // 旧目录：表在、第二个任务没有键（没问过），没有 progress_version。剩下的钱够再搜一次（轮到第一个词的第二页），
+  // 搜完写回，盘上不改成新记法
+  const old = costFixture('old-progress-stays', knownCosts(2000, [costEntry(TT_SEARCH, 1000, 1)]), { budget_usd: 0.002,
+    tasks: ['old-a', 'old-b'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })),
+    done: [], offsets: { 0: 5 }, answered: { 0: 1 }, found: { 0: 3 }, pages: { 0: 1 } })
+  const kept = runBoth('collect 续跑旧记法的目录', [S('collect.ts'), '--resume', old.taskDir], old.cwd,
+    { status: 3, soft: [0, 1, 2, 4, 5, 6, 7] }, costEnv(old.log))
+  if (kept.ok) {
+    const t = jsonFile(old.task)
+    named('旧记法的目录续跑后不补 progress_version，也不写 none_yet',
+      kept.status === 3 && t !== undefined && t.updated_at !== '2026-01-01T00:00:00.000Z' && !Object.hasOwn(t, 'progress_version')
+        && !fileText(old.task).includes('none_yet') && t.pages?.[0] === 2 && TABLES.every(f => JSON.stringify(Object.keys(t[f])) === '["0"]'),
+      `exit=${kept.status}，盘上是 ${JSON.stringify(t)}`)
+    if (dir !== undefined) criterion('D6.ac')
   }
 })
 

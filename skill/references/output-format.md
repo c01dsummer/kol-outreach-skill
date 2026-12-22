@@ -86,12 +86,14 @@ creators.json  [{"platform":"tiktok","handle":"alice","nickname":"Alice","follow
 | `task.json` 里 | `status` | `found` | HTML「找到」那格 |
 |---|---|---|---|
 | 整张 `answered` 表没有（旧目录） | `unknown` | `null` | 无从确认 |
-| 有 `answered` 表、没有这个任务的下标 | `unqueried` | `null` | 未查询 |
-| `answered` 里有这个下标、`found` 里没有 | `queried` | `null` | 未知 |
+| `answered` 里这个任务写着 `"none_yet"`（旧目录里是没有这个下标） | `unqueried` | `null` | 未查询 |
+| `answered` 里有数、`found` 里是 `null` 或 `"none_yet"`（旧目录里是没有这个下标） | `queried` | `null` | 未知 |
 | `answered` 里有、`found` 里是 0 | `queried` | `0` | 0 |
 | `answered` 里有、`found` 里是 N | `queried` | N | N |
 
 `answered` 写成 `null` 或别的不是对象的值，不算「没有表」，算进度损坏：render 以 2 拒收，stderr 写「answered 必须是按任务索引记录的对象」，什么都不写。
+
+`task.json` 根上有 `"progress_version":2` 的是新记法：四张进度表给每个任务各写一格，还没有记录的写 `"none_yet"`，少一格也算进度损坏。上面那个最小目录没有这个字段，按旧记法读，所以第二个词没有下标就是没搜过（D19.o）。
 
 上面那个最小目录导出后，第一行是找到 1、入围 1、语义通过 1，第二行（Instagram 那个词）是未查询；入围、语义通过两格在没查过的行印「无从确认」，不印 0（P5.i）。
 

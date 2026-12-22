@@ -3,6 +3,7 @@
  * 任务列表须先经 taskListProblems 校验；它的长度定义唯一合法的索引范围。
  */
 import type { SourceDuplicate } from './cost-json.js'
+import { NONE_YET, PROGRESS_VERSION } from './progress-format.js'
 
 const maxSafe = BigInt(Number.MAX_SAFE_INTEGER)
 
@@ -29,7 +30,7 @@ function exactProgressInteger(token: string): bigint | null {
 }
 
 export function resumeProgressProblems(raw: Readonly<{
-  done?: unknown; offsets?: unknown; answered?: unknown; found?: unknown; pages?: unknown
+  progress_version?: unknown; done?: unknown; offsets?: unknown; answered?: unknown; found?: unknown; pages?: unknown
 }>, taskCount: number,
 sourceToken?: (holder: object, key: string) => string | undefined,
 duplicates?: readonly SourceDuplicate[] | null): string[] {
@@ -66,8 +67,17 @@ duplicates?: readonly SourceDuplicate[] | null): string[] {
     }
   }
 
-  for (const field of ['offsets', 'answered', 'found', 'pages'] as const) {
-    if (!Object.hasOwn(raw, field)) continue // 旧目录缺整张表＝无从确认；绝不补空表。
+  // D19.o：有 progress_version 的目录按它说的那一版判，不认得的版本不猜四张表该长什么样；没有的是旧记法，照 D19.b 判
+  const explicit = Object.hasOwn(raw, 'progress_version')
+  const known = !explicit || (nonnegative(raw.progress_version, raw, 'progress_version') && raw.progress_version === PROGRESS_VERSION)
+  if (!known) out.push(`progress_version 只认 ${PROGRESS_VERSION}，这里是 ${shown(raw.progress_version, raw, 'progress_version')}`
+    + ' —— 可能是更新的版本写的，换那一版来跑；四张进度表按哪种记法读无从确认，没有往下判')
+  for (const field of known ? ['offsets', 'answered', 'found', 'pages'] as const : []) {
+    if (!Object.hasOwn(raw, field)) {
+      // 旧目录缺整张表＝无从确认；绝不补空表。第 2 版每张表都写，缺了就是丢了
+      if (explicit) out.push(`${field} 整张表缺席 —— progress_version 是 ${PROGRESS_VERSION} 的目录四张进度表都在，缺了是这份文件被改坏了`)
+      continue
+    }
     const table = raw[field]
     if (table === null || typeof table !== 'object' || Array.isArray(table)) {
       out.push(`${field} 必须是按任务索引记录的对象，这里是 ${shown(table, raw, field)}`)
@@ -78,11 +88,14 @@ duplicates?: readonly SourceDuplicate[] | null): string[] {
         || Number(key) >= taskCount) {
         out.push(`${field}[${JSON.stringify(key)}] 不是 0 到 ${taskCount - 1} 的标准十进制任务索引`)
       }
-      if (!(field === 'found' && value === null)
+      if (!(field === 'found' && value === null) && !(explicit && value === NONE_YET)
         && !nonnegative(value, table, key)) {
-        out.push(`${field}[${JSON.stringify(key)}] 必须是非负安全整数${field === 'found' ? '或 null' : ''}，这里是 ${shown(value, table, key)}`)
+        out.push(`${field}[${JSON.stringify(key)}] 必须是非负安全整数${field === 'found' ? '或 null' : ''}${explicit ? `，还没有记录时写 "${NONE_YET}"` : ''}，这里是 ${shown(value, table, key)}`)
       }
     }
+    // 少一格不当成「没问过」：丢了的记录和真没问过在这里长得一样，猜错就把付过钱的再买一遍
+    if (explicit) for (let i = 0; i < taskCount; i++) if (!Object.hasOwn(table, i))
+      out.push(`${field} 缺第 ${i + 1} 个任务的那一格（键 "${i}"）；这个任务确实一次没搜过（比如刚加进 tasks）就在四张表里都写 "${NONE_YET}"，不是就从备份找回原来的数`)
   }
 
   // D19.k：调用方传了读入时扫出的重复才判；没传（只判值的调用）就不判
