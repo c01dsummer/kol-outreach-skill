@@ -36545,8 +36545,8 @@
       "req": "harness",
       "why": "少一格也放过 —— 漏写一栏的行照样算数",
       "file": "scripts/check/adr-plain-index.ts",
-      "find": "if (cells.length !== 4)",
-      "replace": "if (cells.length < 3)",
+      "find": "if (cells.length !== 4) faults.push(",
+      "replace": "if (cells.length !== 4) void (",
       "by": "test",
       "kills": [
         "白话目录：不是四格报红，说出这一行几格"
