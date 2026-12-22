@@ -383,6 +383,20 @@ export function pendingKeywords(state: TaskState): string[] {
 }
 
 /**
+ * 没跑完的词按「搜过没有」分成三组（F9.f，汇总里的键名见 F9.g）：同一批词，合起来就是 `pendingKeywords`。
+ *
+ * 搜没搜过用 `taskQueryStatus` 那一份判定，与 `meta.json`、HTML 报告的关键词表同一口径（P5.i）——
+ * 另写一份的话，采集结束说「没搜过」、报告里却说「搜过」。
+ */
+export function pendingByStatus(state: TaskState): Record<TaskQueryStatus, string[]> {
+  const groups: Record<TaskQueryStatus, string[]> = { unqueried: [], queried: [], unknown: [] }
+  state.tasks.forEach((t, i) => {
+    if (!state.done.includes(i)) groups[taskQueryStatus(state, i)].push(taskLabel(t, i))
+  })
+  return groups
+}
+
+/**
  * **收尾时说给用户的那句话：续跑还要不要花钱。**
  *
  * 这句话有两支，而选哪一支是判定 —— 说反了的代价不对称：说成「不花钱」，
