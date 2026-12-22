@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { factTableFaults } from './adr-fact-table.js'
+import { factTableFaults, oldNumberFaults } from './adr-fact-table.js'
 import { headerFaults } from './adr-header.js'
 import { PLAIN_INDEX_FILE, plainIndexFaults } from './adr-plain-index.js'
 import { adrDocs, openIous } from './debt-rule.js'
@@ -295,6 +295,7 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
   if (!existsSync(dir)) return { ok: false, out: [], err: ['✗ 决策记录：缺少 docs/adr/'] }
 
   const errors: string[] = []
+  const factGaps: string[] = []
   const adrs: Adr[] = []
   for (const file of readdirSync(dir).sort()) {
     if (file === 'README.md' || file === PINS_FILE || file === PLAIN_INDEX_FILE) continue
@@ -306,8 +307,10 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
     const h = HEAD_RE.exec(text.split('\n')[0])
     if (!h) { errors.push(`${file} 第一行不是 \`# ADR-<编号> <标题>\``); continue }
     adrs.push({ file, num: Number(h[1]), title: h[2] })
-    // 新记录要带「要用到的事实，各找谁要」那一节（ADR-224）；旧的不查
-    errors.push(...factTableFaults(file, Number(h[1]), text))
+    // 新记录不许占起算号以下的旧空号：占了会被当成旧记录，下面两样都不查（ADR-224）
+    errors.push(...oldNumberFaults(file, Number(h[1])))
+    // 新记录要带「要用到的事实，各找谁要」那一节（ADR-224）；旧的不查。缺了只报数，不算进红（ADR-285）
+    factGaps.push(...factTableFaults(file, Number(h[1]), text))
     // 新记录开头那几栏照模板写（ADR-267）；旧的不查
     errors.push(...headerFaults(file, Number(h[1]), text))
   }
@@ -358,7 +361,13 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
   const fault = markerFault(indexText, INDEX_BEGIN, INDEX_END)
   if (fault) errors.push(`docs/adr/README.md ${MARKER_FAULT[fault]}`)
 
-  if (errors.length) return { ok: false, out: [], err: [`✗ 决策记录：${errors.length} 项`, '', ...errors.map(e => `  · ${e}`)] }
+  // 只报数的那一样：红不红、回不回写都照样列出来
+  const notes = factGaps.length === 0 ? [] : [
+    ...factGaps.map(g => `✗ 要用到的事实：${g}`),
+    `✓ 要用到的事实：${factGaps.length} 处不对，**只报数、不挡合并**（ADR-285）`,
+  ]
+
+  if (errors.length) return { ok: false, out: notes, err: [`✗ 决策记录：${errors.length} 项`, '', ...errors.map(e => `  · ${e}`)] }
 
   const i = indexText.indexOf(INDEX_BEGIN)
   const j = indexText.indexOf(INDEX_END)
@@ -370,10 +379,10 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
       // 历史文件都没了，指纹表也不留空文件
       if (wantPins) writeFileSync(pinsPath, wantPins, 'utf8'); else rmSync(pinsPath, { force: true })
     }
-    return { ok: true, out: ['✓ 决策记录：索引与历史文件指纹已回写'], err: [] }
+    return { ok: true, out: [...notes, '✓ 决策记录：索引与历史文件指纹已回写'], err: [] }
   }
   if (indexText.slice(i, j + INDEX_END.length) !== want) {
-    return { ok: false, out: [], err: ['✗ 决策记录：docs/adr/README.md 的索引与目录不一致', '  跑 `npm run adr -- --write` 回写'] }
+    return { ok: false, out: notes, err: ['✗ 决策记录：docs/adr/README.md 的索引与目录不一致', '  跑 `npm run adr -- --write` 回写'] }
   }
   if (wantPins !== pinsText) {
     // 整份没钉过的与末尾新加的分开说：钉过的被人从指纹表里删掉，--write 会把改过的内容重新钉上，评审要看得出是哪一种
@@ -382,9 +391,9 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
       ...fresh.length ? [`${fresh.map(f => `${HISTORY_DIR}/${f}`).join('、')} 整份还没钉过（新拆的记录才会这样；钉过的又被从 ${PINS_FILE} 删掉的话，--write 会把改过的内容钉上去）`] : [],
       ...grown.length ? [`${grown.map(f => `${HISTORY_DIR}/${f}`).join('、')} 末尾有还没钉住的新内容`] : [],
     ].join('；') || `${PINS_FILE} 与历史目录对不上`
-    return { ok: false, out: [], err: [`✗ 决策记录：${what}`, '  跑 `npm run adr -- --write` 钉住'] }
+    return { ok: false, out: notes, err: [`✗ 决策记录：${what}`, '  跑 `npm run adr -- --write` 钉住'] }
   }
   const nums = adrs.map(a => a.num).sort((a, b) => a - b)
-  return { ok: true, out: [`✓ 决策记录：${adrs.length} 条，编号 ${nums[0]}–${nums[nums.length - 1]}，索引一致`
+  return { ok: true, out: [...notes, `✓ 决策记录：${adrs.length} 条，编号 ${nums[0]}–${nums[nums.length - 1]}，索引一致`
     + (history.length ? `，历史文件 ${history.length} 份只加未改` : '')], err: [] }
 }
