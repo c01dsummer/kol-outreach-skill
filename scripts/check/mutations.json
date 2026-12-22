@@ -34710,9 +34710,9 @@
       "replace": "  if (heads.length === 0 && false) {",
       "by": "test",
       "kills": [
-        "找谁要那一节：缺这一节报红",
+        "找谁要那一节：缺这一节列出来",
         "找谁要那一节：只写在围栏代码块里的不算",
-        "找谁要那一节：npm run adr 里查得到，缺了就红"
+        "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
       ]
     },
     {
@@ -34724,7 +34724,7 @@
       "replace": "  if (heads.length > 2) return",
       "by": "test",
       "kills": [
-        "找谁要那一节：两节报红"
+        "找谁要那一节：两节列出来"
       ]
     },
     {
@@ -34748,7 +34748,7 @@
       "replace": "  if (body.length === 0) return []",
       "by": "test",
       "kills": [
-        "找谁要那一节：节是空的报红"
+        "找谁要那一节：节是空的列出来"
       ]
     },
     {
@@ -34760,7 +34760,7 @@
       "replace": "    return true ? [] : [",
       "by": "test",
       "kills": [
-        "找谁要那一节：「不列：」后面没理由报红"
+        "找谁要那一节：「不列：」后面没理由列出来"
       ]
     },
     {
@@ -34772,7 +34772,7 @@
       "replace": "  if (first !== FACT_TABLE_HEAD && false) {",
       "by": "test",
       "kills": [
-        "找谁要那一节：表头差一个字报红"
+        "找谁要那一节：表头差一个字列出来"
       ]
     },
     {
@@ -34784,7 +34784,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "找谁要那一节：分隔行与表头隔了空行报红"
+        "找谁要那一节：分隔行与表头隔了空行列出来"
       ]
     },
     {
@@ -34808,7 +34808,7 @@
       "replace": "  if (rows.length === 0 && faults.length === 0) return []",
       "by": "test",
       "kills": [
-        "找谁要那一节：表里一行都没有报红"
+        "找谁要那一节：表里一行都没有列出来"
       ]
     },
     {
@@ -34820,7 +34820,7 @@
       "replace": "    else if (cells[1] === '')",
       "by": "test",
       "kills": [
-        "找谁要那一节：第一格、第三格空着也报红"
+        "找谁要那一节：第一格、第三格空着也列出来"
       ]
     },
     {
@@ -34832,7 +34832,7 @@
       "replace": "    if (cells.length < 2)",
       "by": "test",
       "kills": [
-        "找谁要那一节：格数不对报红"
+        "找谁要那一节：格数不对列出来"
       ]
     },
     {
@@ -34876,11 +34876,11 @@
       "req": "harness",
       "file": "scripts/check/adr-rule.ts",
       "why": "判定写好了却没接进 npm run adr：检查链里什么也不查",
-      "find": "    errors.push(...factTableFaults(file, Number(h[1]), text))\n",
+      "find": "    factGaps.push(...factTableFaults(file, Number(h[1]), text))\n",
       "replace": "",
       "by": "test",
       "kills": [
-        "找谁要那一节：npm run adr 里查得到，缺了就红"
+        "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
       ]
     }
 ,
@@ -34905,7 +34905,7 @@
       "replace": "    if (!live(i)) [].push(",
       "by": "test",
       "kills": [
-        "找谁要那一节：表里一行被当成引文时报红，不让它悄悄截断表"
+        "找谁要那一节：表里一行被当成引文时列出来，不让它悄悄截断表"
       ]
     },
     {
@@ -34917,7 +34917,7 @@
       "replace": "body[1].i !== body[0].i + 1",
       "by": "test",
       "kills": [
-        "找谁要那一节：缺分隔行报红"
+        "找谁要那一节：缺分隔行列出来"
       ]
     },
     {
@@ -34941,7 +34941,7 @@
       "replace": "    else if (false) faults.push(",
       "by": "test",
       "kills": [
-        "找谁要那一节：紧跟表格、没以竖线开头的行报红，不当成表的结尾"
+        "找谁要那一节：紧跟表格、没以竖线开头的行列出来，不当成表的结尾"
       ]
     },
     {
@@ -34953,7 +34953,7 @@
       "replace": "    if (cells.length < 3)",
       "by": "test",
       "kills": [
-        "找谁要那一节：一行四格报红"
+        "找谁要那一节：一行四格列出来"
       ]
     },
     {
@@ -46620,6 +46620,114 @@
       "by": "test",
       "kills": [
         "豁免核查：审计从需求登记表里只取判据号给 covered_by 点，需求号不算，哪怕它有整条认领、有变异"
+      ]
+    },
+    {
+      "id": "M-H285-a",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "缺这一节又算进红：等于没退成只报数",
+      "find": "    factGaps.push(...factTableFaults(",
+      "replace": "    errors.push(...factTableFaults(",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
+      ]
+    },
+    {
+      "id": "M-H285-b",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "查出来的一条也不打：退成只报数变成了悄悄不查",
+      "find": "  const notes = factGaps.length === 0 ? [] : [",
+      "replace": "  const notes = true ? [] : [",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
+      ]
+    },
+    {
+      "id": "M-H285-c",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "占旧空号不再挡：新记录挑一个旧空号就被当成旧记录，仍挡合并的开头那几栏检查也绕开了",
+      "find": "    errors.push(...oldNumberFaults(file, Number(h[1])))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：新记录占了旧空号，npm run adr 照旧红"
+      ]
+    },
+    {
+      "id": "M-H285-d",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "别的不对报红时不列缺了什么：写的人修完红的才看见",
+      "find": "{ ok: false, out: notes, err: [`✗ 决策记录：${errors.length} 项`",
+      "replace": "{ ok: false, out: [], err: [`✗ 决策记录：${errors.length} 项`",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：别的不对报红时，缺了照样列出来"
+      ]
+    },
+    {
+      "id": "M-H285-e",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "索引没回写而红时不列缺了什么",
+      "find": "{ ok: false, out: notes, err: ['✗ 决策记录：docs/adr/README.md 的索引",
+      "replace": "{ ok: false, out: [], err: ['✗ 决策记录：docs/adr/README.md 的索引",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：索引没回写而红时，缺了照样列出来"
+      ]
+    },
+    {
+      "id": "M-H285-f",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "历史文件没钉住而红时不列缺了什么",
+      "find": "{ ok: false, out: notes, err: [`✗ 决策记录：${what}`",
+      "replace": "{ ok: false, out: [], err: [`✗ 决策记录：${what}`",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：历史文件没钉住而红时，缺了照样列出来"
+      ]
+    },
+    {
+      "id": "M-H285-g",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "回写那一跑不列缺了什么：新记录写完多半先跑回写，正是该看见的时候",
+      "find": "out: [...notes, '✓ 决策记录：索引与历史文件指纹已回写']",
+      "replace": "out: ['✓ 决策记录：索引与历史文件指纹已回写']",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：回写时缺了照样列出来，照样回写"
+      ]
+    },
+    {
+      "id": "M-H285-h",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "都齐时也打一行「0 处不对」：每跑都多一行，真有不对时反而不显眼",
+      "find": "  const notes = factGaps.length === 0 ? [] : [",
+      "replace": "  const notes = false ? [] : [",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：都齐时一行也不多打"
+      ]
+    },
+    {
+      "id": "M-H285-i",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "末尾不说几处、不说只报数：读日志的人看见 ✗ 却是绿的，分不清是漏拦还是本来就不拦",
+      "find": "    `✓ 要用到的事实：${factGaps.length} 处不对，**只报数、不挡合并**（ADR-285）`,\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
       ]
     }
   ],
