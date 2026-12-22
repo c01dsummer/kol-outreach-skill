@@ -304,6 +304,24 @@ export function canRequestPage(state: TaskState, i: number, token: string | unde
   return !(i in offsets) || token !== undefined
 }
 
+/**
+ * 一轮里先抓谁（F10.d）：累计页数少的先抓，一样多的照任务列表的先后；页数无从确认的排最后（它们本来就不再翻页，D6.m）。
+ *
+ * 新任务里每一轮开始时还没跑完的任务页数都相同，顺序就是任务列表的先后。续跑不同：上一跑多半断在半圈中间，
+ * 从头走一遍会让排在前面、已经多抓过一页的词先吃掉新加的名额，后面的词一直少一页（ADR-94 那张欠条的后半句）。
+ */
+export function searchOrder(state: TaskState): number[] {
+  const pages = state.tasks.map((_, i) => pagesFetched(state, i) ?? MAX_PAGES)
+  return state.tasks.map((_, i) => i).sort((a, b) => pages[a] - pages[b] || a - b)
+}
+
+/** 调高目标时说给用户的那句话（F10.a）。还能搜几个词用续跑那一份判定；一个都没有时明说，免得以为再跑就会多出人 */
+export function raiseTargetLine(state: TaskState, target: number, qualified: number): string {
+  const left = keywordsResumeWillRun({ ...state, target_count: target }, qualified).length
+  return `目标人数 ${state.target_count} → ${target}，已采到粉丝数合格的 ${qualified} 位；`
+    + (left ? `还能接着搜的关键词 ${left} 个` : '这个任务已经没有能接着搜的关键词，要更多人得用新关键词另建一个任务')
+}
+
 export function pendingKeywords(state: TaskState): string[] {
   return state.tasks.flatMap((t, i) => !state.done.includes(i) ? [taskLabel(t, i)] : [])
 }

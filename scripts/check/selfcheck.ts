@@ -3916,6 +3916,82 @@ group('first-page-before-target-stop', [], () => {
   criterion('F9.e')
 })
 
+// ---- F10：用户说「人不够，再多找点」，续跑时把目标人数调高 ----
+group('raise-target-entry', [], () => {
+  // 单元那一头（scripts/test.ts 的 raise-target 组）量判定；这里量入口：真的先存再搜、拒绝时什么都没动、预算没跟着变、先抓少抓的那个词。
+  // 起点：目标 1 已达标（采到 1 位），第一个词抓过两页、第二个词一页 —— 上一跑断在半圈的样子
+  const raised = (name: string, limit: number, usd: number) => costFixture(`raise-${name}`, knownCosts(limit, []), {
+    target_count: 1, budget_usd: usd, done: [],
+    tasks: ['ahead', 'behind'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })),
+    offsets: { 0: 10, 1: 5 }, pages: { 0: 2, 1: 1 }, answered: { 0: 2, 1: 1 }, found: { 0: 6, 1: 3 },
+  }, [costPerson()])
+  const go = (f: ReturnType<typeof raised>, what: string, args: string[], status: number, extra: NodeJS.ProcessEnv = {}) =>
+    runBoth(`collect 调高目标人数：${what}`, [S('collect.ts'), '--resume', f.taskDir, ...args], f.cwd,
+      { status, soft: [0, 1, 2, 3, 4, 5, 6, 7].filter(x => x !== status) }, costEnv(f.log, extra))
+
+  const f = raised('ok', 1_000_000, 1)
+  const first = go(f, '从 1 调到 2', ['--target', '2'], 4, { FAKE_FETCH_COST_EVENTS: `${f.log}.events`, FAKE_FETCH_COST_TASK: f.task })
+  if (first.ok) {
+    const t = jsonFile(f.task), sum = summaryOf(first.stdout)
+    named('collect --resume --target 按新目标接着搜，新目标存进 task.json，stderr 说从几调到几',
+      first.status === 4 && sum.stopped === 'target' && sum.target === 2 && t?.target_count === 2
+        && searchHits(f.log) === 1 && first.stderr.includes('目标人数 1 → 2'),
+      `退出 ${first.status}，stopped=${sum.stopped}，target=${sum.target}，盘上=${t?.target_count}，搜了 ${searchHits(f.log)} 次`)
+    // 假供应商在每次请求发出时抄一份盘上的 task.json
+    const [seen] = fileText(`${f.log}.events`).split('\n').filter(Boolean).map(l => JSON.parse(l))
+    named('第一次请求发出时，新目标已经存在盘上',
+      seen?.kind === 'fetch' && seen?.task?.target_count === 2, `第一次请求那一刻盘上 target_count=${seen?.task?.target_count}`)
+    named('调高目标后新加的名额先给少抓了一页的关键词，不先给排在前面的',
+      t?.pages?.[0] === 2 && t?.pages?.[1] === 2, `盘上 pages=${JSON.stringify(t?.pages)}，应为 {"0":2,"1":2}`)
+    const again = go(f, '不带 --target 再续跑', [], 4)
+    if (again.ok) named('调高过的目标人数留在任务里，之后不带 --target 续跑仍按它',
+      summaryOf(again.stdout).target === 2 && jsonFile(f.task)?.target_count === 2 && searchHits(f.log) === 1,
+      `target=${summaryOf(again.stdout).target}，盘上=${jsonFile(f.task)?.target_count}，一共搜了 ${searchHits(f.log)} 次`)
+  }
+
+  const no = raised('refused', 1_000_000, 1)
+  const before = fileText(no.task)
+  const refusals = [
+    { what: '缺人数', args: ['--target'], says: '缺少人数' },
+    { what: '人已经够了', args: ['--target', '1'], says: '已经采到 1 位' },
+  ].map(c => ({ ...c, r: go(no, c.what, c.args, 2) }))
+  if (refusals.every(c => c.r.ok)) named('--target 被拒时以 2 退出、一次请求都不发、task.json 逐字不变、不写评审正本',
+    refusals.every(c => c.r.status === 2 && c.r.stderr.includes(c.says))
+      && fileText(no.log) === '' && fileText(no.task) === before && !existsSync(join(no.taskDir, 'agent-review.json')),
+    refusals.map(c => `${c.what}：退出 ${c.r.status}`).join('；') + `；请求「${fileText(no.log)}」，task.json ${fileText(no.task) === before ? '没变' : '变了'}`)
+
+  const cfg = join(no.cwd, 'new.json')
+  writeFileSync(cfg, JSON.stringify({ product: 'raisenew', market: 'US', target_count: 1, budget_usd: 1,
+    tasks: [{ keyword: 'k', dimension: 'category', platform: 'tiktok' }] }))
+  const fresh = runBoth('collect 调高目标人数：用在新建上', [S('collect.ts'), '--config', cfg, '--target', '5'], no.cwd,
+    { status: 2, soft: [0, 1, 3, 4, 5, 6, 7] }, costEnv(no.log))
+  if (fresh.ok) named('--target 用在新建上以 2 拒绝，不建任务目录、不发请求',
+    fresh.status === 2 && fresh.stderr.includes('--resume') && !existsSync(join(no.cwd, 'output')) && fileText(no.log) === '',
+    `退出 ${fresh.status}，output ${existsSync(join(no.cwd, 'output')) ? '建了' : '没建'}，请求「${fileText(no.log)}」`)
+
+  // 总上限 $0.001 只够一次搜索：调高目标以后照旧停在这个上限
+  const tight = raised('budget', 1000, 0.001)
+  const stopped = go(tight, '预算没加', ['--target', '9'], 3)
+  if (stopped.ok) {
+    const t = jsonFile(tight.task)
+    named('调高目标人数不加预算：总上限不变，钱不够照旧存断点以 3 停下',
+      stopped.status === 3 && t?.target_count === 9 && t?.budget_usd === 0.001 && t?.cost_ledger?.limit_micro_usd === 1000,
+      `退出 ${stopped.status}，盘上 target_count=${t?.target_count}，budget_usd=${t?.budget_usd}，上限=${t?.cost_ledger?.limit_micro_usd}`)
+    const kept = fileText(tight.task)
+    const low = go(tight, '同时给的 --budget 比已花的少', ['--target', '20', '--budget', '0.0005'], 2)
+    if (low.ok) named('同时给的 --budget 被拒时，目标人数也不变',
+      low.status === 2 && fileText(tight.task) === kept, `退出 ${low.status}，盘上 target_count=${jsonFile(tight.task)?.target_count}`)
+    const both = go(tight, '同时加预算', ['--target', '20', '--budget', '0.002'], 3)
+    if (both.ok) named('--target 与 --budget 一起给时两个都写进 task.json',
+      jsonFile(tight.task)?.target_count === 20 && jsonFile(tight.task)?.budget_usd === 0.002,
+      `盘上 target_count=${jsonFile(tight.task)?.target_count}，budget_usd=${jsonFile(tight.task)?.budget_usd}`)
+  }
+  criterion('F10.a')
+  criterion('F10.b')
+  criterion('F10.c')
+  criterion('F10.d')
+})
+
 // ---- D6.i／D6.l：请求发出去了、钱扣了，在记下来之前抛了 ----
 group('paid-request-crash-before-record', [], () => {
   // 供应商换了响应结构：200 已返回、`charge()` 已计费且不退，而 `pickList` 认不出结构抛出。

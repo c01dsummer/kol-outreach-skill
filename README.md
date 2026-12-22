@@ -161,6 +161,9 @@ npm run collect -- --config task.json
 # 用户确认新的总预算后续跑，已完成关键词跳过
 npm run collect -- --resume output/xxx --budget 3
 
+# 人不够、要再多找：把目标人数调高到一共 80 人，接着往下搜（不加预算）
+npm run collect -- --resume output/xxx --target 80
+
 # 新任务建好后、Agent 评审之前：把品牌校准的手写版本换成内容哈希（不请求 API；没有品牌校准的任务不需要）
 npm run --silent calibration -- version --dir output/xxx
 
@@ -190,7 +193,7 @@ npm run --silent feedback-template -- --dir output/xxx --append
 npm run --silent sender -- --dir output/xxx --name "Eric"
 ```
 
-各脚本将结构化结果写入 `stdout`、进度或诊断写入 `stderr`；机械消费使用 `npm run --silent` 去掉 npm 自身 banner。每次请求按固定端点价检查剩余额度；`--budget 3` 是总上限 $3。collect/enrich 额度不足且保存成功才退出 `3`；初始费用/输入问题退出 `2`，保存失败退出 `6`，供应商余额不足（402）退出 `5`，collect 达标停下退出 `4`，跨任务记忆读不出来退出 `7`，其他运行错误退出 `1`（四个入口共用一套，见 [ADR-193](docs/adr/ADR-193-四个入口的退出码按调用方该做的事分号.md)）。旧费用未知仍可导出及做零请求本地处理，不能靠增加上限补造历史账。费用契约见 [ADR-108](docs/adr/ADR-108-生产请求与输出统一使用逐端点费用账.md)。
+各脚本将结构化结果写入 `stdout`、进度或诊断写入 `stderr`；机械消费使用 `npm run --silent` 去掉 npm 自身 banner。每次请求按固定端点价检查剩余额度；`--budget 3` 是总上限 $3。`--target 80` 是调高后的目标总人数，只用于 collect 续跑；写法不对、比现在的目标小或已有的人已经够了时退出 `2`、不花钱不改任务（F10）。collect/enrich 额度不足且保存成功才退出 `3`；初始费用/输入问题退出 `2`，保存失败退出 `6`，供应商余额不足（402）退出 `5`，collect 达标停下退出 `4`，跨任务记忆读不出来退出 `7`，其他运行错误退出 `1`（四个入口共用一套，见 [ADR-193](docs/adr/ADR-193-四个入口的退出码按调用方该做的事分号.md)）。旧费用未知仍可导出及做零请求本地处理，不能靠增加上限补造历史账。费用契约见 [ADR-108](docs/adr/ADR-108-生产请求与输出统一使用逐端点费用账.md)。
 
 自动化测试另有一套观察用的开关（契约 kol-test-observer/v1）：设了 `KOL_TEST_OBSERVER_EVENTS`（值是一个文件路径），collect、probe、enrich 会把观察用的记录写进那个文件，`stdout` 和 `stderr` 都不因此多写（只有那个文件打不开或写不进时，入口在 `stderr` 说明原因、以 1 退出）；这时当前目录里放了 `.kol-save-fault.json`，collect 会照它指定的保存点和次数，试着让那一次保存故意失败：注入了就在那个文件里写一条命中记录；到退出都没注入（没走到那一次，或控制文件不合格）就写一条未命中记录。平时不用设、也不应该放这个文件；格式与规则见[输出说明](skill/references/output-format.md#测试观察用的记录文件与保存失败注入契约-kol-test-observerv1)。
 

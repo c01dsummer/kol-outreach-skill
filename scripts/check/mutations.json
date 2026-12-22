@@ -1695,6 +1695,162 @@
       ]
     },
     {
+      "id": "M-F10-a",
+      "req": "F10.a",
+      "why": "目标人数调高了，盘上的任务却还是旧数：发出请求之后、下一次落盘之前被打断，用户要的新目标就丢了，续跑照旧目标说已经够了",
+      "file": "scripts/collect.ts",
+      "find": "replacementLimit !== undefined || newTarget !== undefined) {",
+      "replace": "replacementLimit !== undefined) {",
+      "by": "selfcheck",
+      "kills": [
+        "第一次请求发出时，新目标已经存在盘上"
+      ]
+    },
+    {
+      "id": "M-F10-b",
+      "req": "F10.a",
+      "why": "collect 收下 --target、说了从几调到几，却没真的换目标：一次都没多搜就说达标，用户以为已经又找过一遍",
+      "file": "scripts/collect.ts",
+      "find": "  state.target_count = newTarget\n",
+      "replace": "",
+      "by": "selfcheck",
+      "kills": [
+        "collect --resume --target 按新目标接着搜，新目标存进 task.json，stderr 说从几调到几"
+      ]
+    },
+    {
+      "id": "M-F10-c",
+      "req": "F10.a",
+      "why": "调高目标那句话按旧目标数还能搜几个词：明明还能接着搜，却告诉用户没词可搜、要另建任务",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "{ ...state, target_count: target }, qualified",
+      "replace": "state, qualified",
+      "by": "test",
+      "kills": [
+        "调高那句话：原目标、新目标、已有人数、还能搜几个词，按新目标算"
+      ]
+    },
+    {
+      "id": "M-F10-d",
+      "req": "F10.a",
+      "why": "关键词都搜完了也不明说，只报还能搜 0 个：用户再加目标、再续跑，永远等不来新人",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "(left ? `还能接着搜的关键词 ${left} 个` : '这个任务已经没有能接着搜的关键词，要更多人得用新关键词另建一个任务')",
+      "replace": "`还能接着搜的关键词 ${left} 个`",
+      "by": "test",
+      "kills": [
+        "没有能接着搜的词时明说，指到用新关键词另建任务"
+      ]
+    },
+    {
+      "id": "M-F10-e",
+      "req": "F10.b",
+      "why": "--target 按 Number 转换后收下：1e3 变成一千人、0x50 变成八十人，用户没说过的数当成目标去花钱",
+      "file": "scripts/lib/config-input.ts",
+      "find": "/^[1-9]\\d*$/.test(text) ? Number(text) : NaN",
+      "replace": "Number(text) > 0 ? Number(text) : NaN",
+      "by": "test",
+      "kills": [
+        "--target 不是十进制正整数 → 拒绝并写出原文"
+      ]
+    },
+    {
+      "id": "M-F10-f",
+      "req": "F10.b",
+      "why": "比现在还小的目标也收下：用户要多找，手误少打一位，任务的目标反而被调低",
+      "file": "scripts/lib/config-input.ts",
+      "find": "  if (target < current) return",
+      "replace": "  if (false) return",
+      "by": "test",
+      "kills": [
+        "比现在的目标小 → 拒绝，两个数都写出来"
+      ]
+    },
+    {
+      "id": "M-F10-g",
+      "req": "F10.b",
+      "why": "目标正好等于已有的合格人数时照收：一次都不搜就说达标，用户以为又找过一遍了",
+      "file": "scripts/lib/config-input.ts",
+      "find": "  if (target <= qualified) {",
+      "replace": "  if (target < qualified) {",
+      "by": "test",
+      "kills": [
+        "正好等于已有的合格人数 → 拒绝并写出现有人数，不是照跑一遍说达标"
+      ]
+    },
+    {
+      "id": "M-F10-h",
+      "req": "F10.b",
+      "why": "--target 用在新建上被悄悄收下：配置里的目标人数被命令行换掉，任务照建、照花钱",
+      "file": "scripts/collect.ts",
+      "find": "parseTargetArg(arg('--target'), resume !== undefined)",
+      "replace": "parseTargetArg(arg('--target'), true)",
+      "by": "selfcheck",
+      "kills": [
+        "--target 用在新建上以 2 拒绝，不建任务目录、不发请求"
+      ]
+    },
+    {
+      "id": "M-F10-i",
+      "req": "F10.b",
+      "why": "人已经够了时入口不拒绝：接着往下跑，照样改写任务、写评审正本，再说达标",
+      "file": "scripts/collect.ts",
+      "find": "  if (problem) { console.error(problem); process.exit(2) }",
+      "replace": "  if (problem) console.error(problem)",
+      "by": "selfcheck",
+      "kills": [
+        "--target 被拒时以 2 退出、一次请求都不发、task.json 逐字不变、不写评审正本"
+      ]
+    },
+    {
+      "id": "M-F10-j",
+      "req": "F10.c",
+      "why": "新目标先单独存盘、再改预算：--budget 被拒时命令说输入不对，任务的目标人数却已经变了",
+      "file": "scripts/collect.ts",
+      "find": "  if (problem) { console.error(problem); process.exit(2) }",
+      "replace": "  if (problem) { console.error(problem); process.exit(2) }\n  const was = state.target_count\n  state.target_count = newTarget\n  saveTask(dir, state)\n  state.target_count = was",
+      "by": "selfcheck",
+      "kills": [
+        "同时给的 --budget 被拒时，目标人数也不变"
+      ]
+    },
+    {
+      "id": "M-F10-k",
+      "req": "F10.c",
+      "why": "调高目标人数顺带把总预算也加了：用户只说多找点人，没同意多花钱，账单却长了（P3）",
+      "file": "scripts/collect.ts",
+      "find": "  state.target_count = newTarget\n",
+      "replace": "  state.target_count = newTarget\n  if (replacementLimit === undefined) budget.setLimit(parseUsdMicros('5'))\n",
+      "by": "selfcheck",
+      "kills": [
+        "调高目标人数不加预算：总上限不变，钱不够照旧存断点以 3 停下"
+      ]
+    },
+    {
+      "id": "M-F10-l",
+      "req": "F10.d",
+      "why": "每一轮都从任务列表头上走起：续跑新加的名额先被排在前面、已经多抓过的词吃掉，后面的词一直少一页",
+      "file": "scripts/collect.ts",
+      "find": "    for (const i of searchOrder(state)) {",
+      "replace": "    for (const i of state.tasks.keys()) {",
+      "by": "selfcheck",
+      "kills": [
+        "调高目标后新加的名额先给少抓了一页的关键词，不先给排在前面的"
+      ]
+    },
+    {
+      "id": "M-F10-m",
+      "req": "F10.d",
+      "why": "抓了几页无从确认的词当成一页没抓、排到最前",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "pagesFetched(state, i) ?? MAX_PAGES)",
+      "replace": "pagesFetched(state, i) ?? 0)",
+      "by": "test",
+      "kills": [
+        "页数无从确认的排最后，不当成 0 页抢先"
+      ]
+    },
+    {
       "id": "M-F1-a",
       "req": "F1.a",
       "why": "开工前的必问表多了一问（不加粗也算）：用户在第一页要多答一个问题",
@@ -27802,8 +27958,8 @@
       "req": "harness",
       "why": "collect 先读命令行参数与配置、再写就绪记录：参数或配置不对就退出的那一跑没有 ready 记录",
       "file": "scripts/collect.ts",
-      "find": "obsReady('collect')\nconst saveFault = loadSaveFault('collect')\n\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\n/** 续跑的任务目录不存在：照「找不到 task.json」以 2 结束，不拿锁、不建目录 */\nconst missingTask = (file: string) => (): never => { console.error(`找不到 ${file}`); process.exit(2) }\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    // 先拿任务目录的锁再看、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，\n    // 读到的是它写完的那一份；目录不存在时不拿锁、不建目录，照下一行报找不到（ADR-264）\n    lockTaskDir('collect', resume, { missing: missingTask(taskPath) })\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\n",
-      "replace": "\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\n/** 续跑的任务目录不存在：照「找不到 task.json」以 2 结束，不拿锁、不建目录 */\nconst missingTask = (file: string) => (): never => { console.error(`找不到 ${file}`); process.exit(2) }\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    // 先拿任务目录的锁再看、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，\n    // 读到的是它写完的那一份；目录不存在时不拿锁、不建目录，照下一行报找不到（ADR-264）\n    lockTaskDir('collect', resume, { missing: missingTask(taskPath) })\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\nobsReady('collect')\nconst saveFault = loadSaveFault('collect')\n",
+      "find": "obsReady('collect')\nconst saveFault = loadSaveFault('collect')\n\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\n/** 续跑的任务目录不存在：照「找不到 task.json」以 2 结束，不拿锁、不建目录 */\nconst missingTask = (file: string) => (): never => { console.error(`找不到 ${file}`); process.exit(2) }\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    // 先拿任务目录的锁再看、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，\n    // 读到的是它写完的那一份；目录不存在时不拿锁、不建目录，照下一行报找不到（ADR-264）\n    lockTaskDir('collect', resume, { missing: missingTask(taskPath) })\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--target N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\n",
+      "replace": "\n/**\n * 记忆读不出来时仍然产出名单。**必须由用户显式打出来** —— 它不让重复打扰的风险\n * 消失，只是把它从一个静默默认变成一次显式决定，代价随 memory_status 声明在\n * 交付物上（ADR-15）。\n */\nconst ignoreMemory = process.argv.includes('--ignore-memory')\n\nconst argv = process.argv\nconst arg = (n: string) => {\n  const i = argv.indexOf(n)\n  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined\n}\n\n// ---------- 载入或恢复 ----------\n\n/** 续跑的任务目录不存在：照「找不到 task.json」以 2 结束，不拿锁、不建目录 */\nconst missingTask = (file: string) => (): never => { console.error(`找不到 ${file}`); process.exit(2) }\n\nlet state: TaskState\nlet productFrom: string\nlet freshLimit: number | undefined\nconst resume = arg('--resume')\nconst newBudgetArg = arg('--budget')\nlet replacementLimit: number | undefined\ntry {\n  if (argv.includes('--budget')) {\n    if (newBudgetArg === undefined) throw new Error('--budget 缺少金额')\n    try { replacementLimit = parseUsdMicros(newBudgetArg) }\n    catch (e) { throw new Error(`--budget ${newBudgetArg}：${String(e)}`) }\n  }\n  if (resume) {\n    const taskPath = taskFile(resume)\n    // 先拿任务目录的锁再看、再读：别的命令正写着（包括新建任务的 collect 还没写下 task.json）就排队等它写完，\n    // 读到的是它写完的那一份；目录不存在时不拿锁、不建目录，照下一行报找不到（ADR-264）\n    lockTaskDir('collect', resume, { missing: missingTask(taskPath) })\n    if (!existsSync(taskPath)) throw new Error(`找不到 ${taskPath}`)\n    state = loadTask(resume)\n    productFrom = taskPath\n  } else {\n    const cfgPath = arg('--config')\n    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--target N] [--ignore-memory]')\n    const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))\n    state = cfg\n    productFrom = cfgPath\n  }\n} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }\nobsReady('collect')\nconst saveFault = loadSaveFault('collect')\n",
       "by": "selfcheck",
       "kills": [
         "collect 读不到输入也先写恰好一条 ready 记录：entry 是 collect、contract 是 kol-test-observer/v1",
