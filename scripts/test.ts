@@ -1877,7 +1877,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
   eq('超出目标同理', keywordsResumeWillRun(st(), 99).length, 2)
   // 抓过第一页的（offsets 里有这个键）在达标之后就不再翻页了 —— 那是 F9.d 的边界
   eq('已达标 + 都抓过第一页 → 一个都不会抓',
-     keywordsResumeWillRun(st({ offsets: { 0: 20, 1: 20 } }), 99).length, 0)
+     keywordsResumeWillRun(st({ offsets: { 0: 20, 1: 20 }, pages: { 0: 1, 1: 1 } }), 99).length, 0)
   eq('已达标 + 只有一个没抓过 → 只抓那一个',
      keywordsResumeWillRun(st({ offsets: { 0: 20 } }), 99).length, 1)
   eq('已标记完成的本来就不算', keywordsResumeWillRun(st({ done: [0] }), 10).length, 1)
