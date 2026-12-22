@@ -46729,6 +46729,42 @@
       "kills": [
         "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
       ]
+    },
+    {
+      "id": "M-H285-j",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "这一跑绿的时候不列：平常的跑法看不见，等于悄悄不查",
+      "find": "out: [...notes, `✓ 决策记录：${adrs.length} 条",
+      "replace": "out: [`✓ 决策记录：${adrs.length} 条",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：npm run adr 里查得到，缺了只报数、不红"
+      ]
+    },
+    {
+      "id": "M-H285-k",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "只列头一处，其余的不列：写的人改完一处以为齐了",
+      "find": "    ...factGaps.map(g =>",
+      "replace": "    ...factGaps.slice(0, 1).map(g =>",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：一份里两处不对，两处各列一行，末尾数出 2 处"
+      ]
+    },
+    {
+      "id": "M-H285-l",
+      "req": "harness",
+      "file": "scripts/check/adr-rule.ts",
+      "why": "末尾的数写死成 1：几处不对都说 1 处",
+      "find": "    `✓ 要用到的事实：${factGaps.length} 处不对",
+      "replace": "    `✓ 要用到的事实：1 处不对",
+      "by": "test",
+      "kills": [
+        "找谁要那一节：一份里两处不对，两处各列一行，末尾数出 2 处"
+      ]
     }
   ],
   "exemptions": [
