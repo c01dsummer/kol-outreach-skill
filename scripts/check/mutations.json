@@ -37868,7 +37868,7 @@
       "req": "harness",
       "why": "欠条快车道改白话目录时，别的格也许改",
       "file": "scripts/check/fast-lane-rule.ts",
-      "find": " || withOwe(b[i], rowCells(l)[3] ?? '') !== l",
+      "find": " || withOwe(b[i], owe) !== l",
       "replace": "",
       "by": "test",
       "kills": [
@@ -37880,8 +37880,8 @@
       "req": "harness",
       "why": "只比拆出来的格、不比原文，写法上的改动混过去",
       "file": "scripts/check/fast-lane-rule.ts",
-      "find": "withOwe(b[i], rowCells(l)[3] ?? '') !== l",
-      "replace": "rowCells(withOwe(b[i], rowCells(l)[3] ?? '')).join('|') !== rowCells(l).join('|')",
+      "find": "withOwe(b[i], owe) !== l",
+      "replace": "rowCells(withOwe(b[i], owe)).join('|') !== rowCells(l).join('|')",
       "by": "test",
       "kills": [
         "快车道欠条：白话目录改那一格的同时动了那一行别的写法（开头的竖线、空格、换行），红"
@@ -38005,6 +38005,30 @@
       "by": "test",
       "kills": [
         "快车道欠条：白话目录改那一格的同时动了那一行别的写法（开头的竖线、空格、换行），红"
+      ]
+    },
+    {
+      "id": "M-H281-zb",
+      "req": "harness",
+      "why": "那一格里夹单独的回车、页面上多出一节，照过",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": " || owe.includes('\\r')",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录那一格里夹一个单独的回车，页面上是另起一行，红"
+      ]
+    },
+    {
+      "id": "M-H281-zc",
+      "req": "harness",
+      "why": "新开的记录那一行省了开头竖线就说少了它",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "a.findIndex(l => rowNumber(l) === added)",
+      "replace": "a.findIndex(l => l.startsWith('|') && rowNumber(l) === added)",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新开的记录那一行省了开头的竖线，也认得是它，过"
       ]
     },
     {

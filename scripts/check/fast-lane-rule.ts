@@ -139,6 +139,7 @@ const withOwe = (row: string, owe: string): string => {
 /**
  * 欠条快车道改白话目录：除了新记录多出来的那一行（`added`，没新开记录时 undefined），别的行只许改「还欠什么」（最后一格），
  * 而且只许改 `nums` 里那几条记录的行。交回不合的那几行（改动后的写法）；行数对不上、多出来的那一行找不到，交回那句话。
+ * 新记录那一行写成什么样、放在哪由目录检查（`plainIndexFaults`）核，这里只看有没有。
  *
  * 怎么算「只改了那一格」：把改动后的那一格填回改动前的那一行，要与改动后的那一行一字不差。不拆成格逐格比 ——
  * 拆格会抹掉写法上的差别（开头的竖线、格边的空格），抹掉一样就多一个洞（ADR-281 第七节）。
@@ -155,7 +156,9 @@ export function oweCellFaults(before: string, after: string, nums: ReadonlySet<n
   return a.filter((l, i) => {
     if (l === b[i]) return false
     const num = rowNumber(b[i])
-    return num === undefined || !nums.has(num) || withOwe(b[i], rowCells(l)[3] ?? '') !== l
+    const owe = rowCells(l)[3] ?? ''
+    // 格里夹一个单独的 \r，页面上是另起一行：不是这一格的字
+    return num === undefined || !nums.has(num) || owe.includes('\r') || withOwe(b[i], owe) !== l
   })
 }
 
