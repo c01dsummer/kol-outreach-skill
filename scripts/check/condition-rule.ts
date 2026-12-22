@@ -74,9 +74,6 @@ export const CONDITIONS: readonly Condition[] = [
   // 原文：「重启条件：上一张「生词提示的提示太多会没人看」还上时」
   { binds: 'ADR-237「生词提示只看 Markdown」', kind: '欠条', name: 'ADR-237「生词提示的提示太多会没人看」已还',
     probe: { judge: 'ledger-status', waits: 'ADR-237「生词提示的提示太多会没人看」', status: '已还' } },
-  // 原文：「ADR-152 过了 30 000 字节」
-  { binds: 'ADR-211「回访台账过线后挪块只靠回访 PR 正文一句提醒」', kind: '欠条', name: '回访台账主文件超过 30 000 字节',
-    probe: { judge: 'tree-number', measure: { kind: 'bytes', path: 'docs/adr/ADR-152-回访台账：例程每周往这里追加一块，人合每一块.md' }, op: '>', line: 30000 } },
   // 原文：「它超过 30 行、或者里面出现任何一条……」：只算前一腿
   { binds: 'ADR-83 第 61 行', kind: '死亡条件',
     pin: 'f5fb3274d623ac29',
