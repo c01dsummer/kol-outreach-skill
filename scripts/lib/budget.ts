@@ -53,6 +53,15 @@ export function costView(state: CostState): CostView {
     cost_price_versions: [...new Set([...ledger.entries, ...(ledger.pending ? [ledger.pending] : [])].map(e => e.price_version))] }
 }
 
+/**
+ * 费用账现在不能付，但定一个新的总上限就能付：账本身有效、没有没结清的预留，只是根上的 `budget_usd`
+ * 缺失、写坏或与账上的上限对不上 —— `setLimit` 会把两处一起换掉（D13.j）。账缺失、损坏或有未结预留的不算，加预算也没用。
+ */
+export function newLimitWouldFix(state: CostState): boolean {
+  const seen = inspectExistingCostLedger(state.cost_ledger, state.requests, TIKHUB_PRICE_CATALOG)
+  return seen.status === 'known' && !seen.snapshot.cost_ledger.pending && costView(state).cost_status !== 'known'
+}
+
 /** 预留被拒时属于 kol-test-observer/v1 的哪一种原因：抛出点当场标上，`reserve` 写预留记录时取 */
 const REJECTED = new WeakMap<object, RejectReason>()
 const refused = <E extends Error>(reason: RejectReason, error: E): E => { REJECTED.set(error, reason); return error }

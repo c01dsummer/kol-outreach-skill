@@ -151,7 +151,7 @@ import { asHashtagProblems, hashtagKeyword, igRouteProblems } from './lib/ig-rou
 import { taskListProblems } from './lib/search-tasks.js'
 import { duplicateProgressProblems, resumeProgressProblems } from './lib/resume-progress.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
-import { configFieldProblems, type ConfigInputRole } from './lib/config-input.js'
+import { configFieldProblems, parseTargetArg, type ConfigInputRole } from './lib/config-input.js'
 import {
   brandCalibrationProblems, calibrationContentVersion, calibrationVersionProblems, isContentVersion,
 } from './lib/brand-calibration.js'
@@ -200,8 +200,8 @@ import { claimsLines, draftClaims, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES } fro
 import { filterByMemory, loadMemory, MemoryUnreadable, recordRecommendations, useMemoryFile } from './lib/memory.js'
 import {
   MAX_PAGES, canRequestPage, finalize, firstPagePending, igAfterPage, keywordsResumeWillRun,
-  keywordRows, mergePage, mergeProfile, needsProfile, pagesFetched, pendingKeywords, rankCreators, rawSeedFromLegacy,
-  taskPlatforms, taskQueryStatus, tierCounts, resumeCostLine, underPageCap,
+  keywordRows, mergePage, mergeProfile, needsProfile, pagesFetched, pendingKeywords, raiseTargetLine, raiseTargetProblem, rankCreators, rawSeedFromLegacy,
+  searchOrder, taskPlatforms, taskQueryStatus, tierCounts, resumeCostLine, underPageCap,
 } from './lib/pipeline.js'
 import {
   ACTIVITY_ACTIVE_MAX_DAYS, ACTIVITY_COOLING_MAX_DAYS,
@@ -243,6 +243,7 @@ const GROUPS: readonly Group[] = [
   { id: 'p2-placeholders', needs: [] },
   { id: 'p2-draft-claims', needs: [] },
   { id: 'p2-endorsement-claims', needs: [] },
+  { id: 'raise-target', needs: [] },
   { id: 'd6-pipeline', needs: [] },
   { id: 'p2-draft-sources', needs: [] },
   { id: 'p2-sources-isolated', needs: [] },
@@ -1784,6 +1785,93 @@ suite('P4', '已联系/屏蔽的人不得进入名单')
 }
 
 }
+await group('raise-target', async () => {
+suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁')
+{
+  const refused = (text: string | undefined, resuming = true): string => {
+    try { return `收下了 ${parseTargetArg(text, resuming)}` } catch (e) { return (e as Error).message }
+  }
+  eq('--target 收十进制正整数，原样当新的总数', parseTargetArg('80', true), 80)
+  eq('--target 不是十进制正整数 → 拒绝并写出原文',
+     ['0', '-5', '1.5', '1e3', '0x50', ' 80', '八十', '9007199254740993', '--target=80']
+       .filter(bad => !(refused(bad).startsWith('--target 必须是正整数') && refused(bad).endsWith(bad))), [])
+  ok('--target 用在新建上 → 拒绝，写出给的值，指到配置的 target_count',
+     ['80', '--resume', 'target_count'].every(x => refused('80', false).includes(x)))
+
+  const bare = (over: Partial<TaskState> = {}): TaskState => ({
+    product: 'p', market: 'US', target_count: 50, budget_usd: 1,
+    tasks: ['a', 'b', 'c'].map(keyword => ({ keyword, dimension: 'category' as const, platform: 'tiktok' as const })),
+    done: [], offsets: {}, pages: {}, requests: 0, created_at: '', updated_at: '', ...over,
+  })
+  const st = (over: Partial<TaskState> = {}): TaskState => {
+    const state = bare(over)
+    startBudget(state, 1_000_000, 'task', () => {})
+    return state
+  }
+  const paged = { offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } }
+
+  const why = (target: number | undefined, qualified: number, over: Partial<TaskState> = paged) =>
+    raiseTargetProblem(target, st(over), qualified, false) ?? '放行'
+  eq('比现在的目标大、人还没够 → 放行', why(80, 52), '放行')
+  eq('与现在的目标相同、人还没够 → 放行（预算停下后原样再跑）', why(50, 40), '放行')
+  ok('比现在的目标小 → 拒绝，两个数都写出来', ['--target 40', '目标是 50 人', '只用来调高'].every(x => why(40, 10).includes(x)))
+  ok('没写人数 → 拒绝，写出现在的目标与已采到的人数', ['缺少人数', '目标是 50 人', '已采到 48 位'].every(x => why(undefined, 48).includes(x)))
+  ok('正好等于已有的合格人数 → 拒绝并写出现有人数，不是照跑一遍说达标',
+     ['人数已经到了', '已采到 80 位', '比 80 大', '不再搜索'].every(x => why(80, 80).includes(x)))
+  ok('人够了但还有词第一页没拿到 → 照实说去掉 --target 续跑会搜它们、要花钱',
+     why(80, 80, { offsets: { 0: 9 }, pages: { 0: 1 } }).includes('去掉 --target 续跑会给 2 个还没拿到第一页的关键词补搜，要花钱'))
+  const over = { ...paged, done: [0, 1, 2] }
+  ok('一个词都不能再搜 → 目标给得再高也拒绝，指到用新关键词另建任务，不叫人再给一个更大的数',
+     ['没有用', '没有能接着搜的关键词', '另建一个任务'].every(x => why(80, 52, over).includes(x)) && !why(80, 80, over).includes('大的总数'))
+  ok('问现状：达标的任务也说得出调高以后还能搜几个词，没词可搜时明说',
+     why(undefined, 99).includes('接着搜的关键词 3 个') && why(undefined, 10, over).includes('没有能接着搜的关键词'))
+  ok('没有分页记录的旧目录：拒绝并说无从确认',
+     why(80, 52, { offsets: undefined }).includes('没有分页记录，查过哪些无从确认'))
+  ok('费用账核不了 → 不说还能搜，拒绝，也不说去掉 --target 会接着搜或补资料',
+     ['没有能接着搜的关键词（费用账核不了', '另建一个任务', '也不会再搜、再补资料']
+       .every(x => (raiseTargetProblem(80, bare(paged), 52, true) ?? '放行').includes(x)))
+  ok('分页记录与费用账都缺 → 两个原因都写', ['没有分页记录', '费用账核不了']
+     .every(x => (raiseTargetProblem(undefined, bare({ offsets: undefined }), 52, false) ?? '').includes(x)))
+  const conflict = { ...st(paged), budget_usd: 3 } as TaskState
+  const asked = raiseTargetProblem(80, conflict, 52, false) ?? '放行'
+  ok('两处总上限对不上、没给 --budget → 拒绝，叫人一起给，不说没词可搜',
+     asked.includes('要与 --budget <新总上限> 一起给') && asked.includes('接着搜的关键词 3 个') && !asked.includes('另建'))
+  eq('两处总上限对不上、同时给了 --budget → 放行', raiseTargetProblem(80, conflict, 52, true) ?? '放行', '放行')
+  ok('问现状时写出钱用到哪了', why(undefined, 48).includes('估算占用 $0 / 总上限 $1'))
+  ok('页数到顶或无从确认的词不算还能接着搜',
+     why(undefined, 52, { offsets: { 0: 9, 1: 9 }, pages: { 0: MAX_PAGES } }).includes('接着搜的关键词 1 个'))
+  ok('两处总上限对不上、人已经够了 → 说去掉 --target 续跑同样要加 --budget',
+     (raiseTargetProblem(80, conflict, 80, false) ?? '放行').endsWith('同样要加 --budget'))
+  criterion('F10.b')
+  criterion('F10.e')
+  criterion('F10.f')
+  criterion('F10.g')
+
+  eq('新任务：照任务列表的先后', searchOrder(st()), [0, 1, 2])
+  eq('页数都一样：照任务列表的先后', searchOrder(st({ offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 1, 1: 1, 2: 1 } })), [0, 1, 2])
+  eq('上一跑断在半圈：少抓一页的先抓', searchOrder(st({ offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } })), [1, 2, 0])
+  eq('页数无从确认的排最后，不当成 0 页抢先', searchOrder(st({ offsets: { 0: 9, 2: 9 }, pages: { 2: 1 } })), [1, 2, 0])
+  criterion('F10.d')
+
+  const line = raiseTargetLine(st({ ...paged, done: [2] }), 80, 52)
+  ok('调高那句话：原目标、新目标、已有人数、还能搜几个词，按新目标算',
+     line.includes('目标人数 50 → 80') && line.includes('已采到 52 位') && line.includes('接着搜的关键词 2 个'))
+  ok('目标没变时说「仍是」，不写成从几调到几',
+     raiseTargetLine(st(paged), 50, 40).startsWith('目标人数仍是 50，'))
+
+  // ── F10 × P3：调高目标不等于同意多花钱 ──
+  // 这里证单元那一半：钱已经用到上限的任务照样能调高，说出的总上限一分没加，任务里的预算也没动。
+  // 不够付时照旧以 3 停下，由自检组 raise-target-entry 真跑（F10.c）
+  const spent = bare(paged)
+  const cap = startBudget(spent, 1000, 'task', () => {})
+  cap.settle(cap.reserve(TEST_TT), { kind: 'http', status: 200 })
+  const before = JSON.stringify(spent)
+  ok('钱已用到上限的任务照样能调高，总上限一分不加',
+     raiseTargetProblem(80, spent, 52, false) === undefined
+       && raiseTargetLine(spent, 80, 52).includes('估算占用 $0.001 / 总上限 $0.001') && JSON.stringify(spent) === before)
+  tension('F10', 'P3')
+}
+})
 await group('d6-pipeline', async () => {
 suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不在 done 里的」')
 {
@@ -1800,7 +1888,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
   eq('超出目标同理', keywordsResumeWillRun(st(), 99).length, 2)
   // 抓过第一页的（offsets 里有这个键）在达标之后就不再翻页了 —— 那是 F9.d 的边界
   eq('已达标 + 都抓过第一页 → 一个都不会抓',
-     keywordsResumeWillRun(st({ offsets: { 0: 20, 1: 20 } }), 99).length, 0)
+     keywordsResumeWillRun(st({ offsets: { 0: 20, 1: 20 }, pages: { 0: 1, 1: 1 } }), 99).length, 0)
   eq('已达标 + 只有一个没抓过 → 只抓那一个',
      keywordsResumeWillRun(st({ offsets: { 0: 20 } }), 99).length, 1)
   eq('已标记完成的本来就不算', keywordsResumeWillRun(st({ done: [0] }), 10).length, 1)
@@ -1813,7 +1901,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
       tasks: [{ keyword: 'tt', dimension: 'category', platform: 'tiktok' },
               { keyword: 'ig-paged', dimension: 'scene', platform: 'instagram' },
               { keyword: 'ig-fresh', dimension: 'scene', platform: 'instagram' }],
-      offsets: { 0: 20, 1: 1 },
+      offsets: { 0: 20, 1: 1 }, pages: { 0: 1, 1: 1 },   // 缺页数的话 TikTok 那个也读作无从确认、不再翻页（D6.m）
     })
     const left = keywordsResumeWillRun(mixed, 10)
     eq('没达标：抓过页、没令牌的 IG 任务续跑不会再请求，不算进要花钱的那一半', left.length, 2)
@@ -2027,7 +2115,7 @@ suite('D6', '收尾那句话说的是「续跑要不要花钱」—— 两支都
   const line = (o: { qualified?: number; done?: number[]; creators?: Creator[]
                      offsets?: Record<number, number> } = {}) =>
     resumeCostLine('out/x',
-                   st({ done: o.done ?? [], offsets: 'offsets' in o ? o.offsets : { 0: 20, 1: 20 } }),
+                   st({ done: o.done ?? [], offsets: 'offsets' in o ? o.offsets : { 0: 20, 1: 20 }, pages: { 0: 1, 1: 1 } }),
                    o.qualified ?? 10, o.creators ?? [done1])
 
   // 说反了的代价不对称：说成「不花钱」，账单在用户不知情时又长一截；说成
