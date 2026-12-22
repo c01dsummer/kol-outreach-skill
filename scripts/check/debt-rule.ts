@@ -14,7 +14,8 @@
  * 状态行的认法（`isStatusLine`）也给它，状态行里的引用同样单列。
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { PLAIN_INDEX_FILE } from './adr-plain-index.js'
 import { quotedMask } from './quoted.js'
 
 /** 决策记录目录。`audit.ts` 还拿它把决策记录排出下游引用的语料（那一段写着为什么）。 */
@@ -318,10 +319,14 @@ export const isStatusLine = (line: string): boolean => statusesIn(line).length >
 /**
  * 全部状态行，按文件路径、再按行排。围栏与 HTML 注释里的不算 —— ADR-167（欠条台账机制那一份）的历史文件
  * 自己就在围栏里演示了这几种写法。一行里写了两处的，各算一条。
+ *
+ * 白话目录里的也不算：那一格是照台账写的白话，张数还要拿台账核（ADR-281）。认了它，在格里写一句「已还」就能把欠条关上，
+ * 张数跟着对上，记录里却没人写过它关了。
  */
 export function statusLines(docs: Map<string, string>): StatusLine[] {
   const out: StatusLine[] = []
   for (const [file, text] of [...docs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    if (basename(file) === PLAIN_INDEX_FILE) continue
     const lines = text.split('\n'), quoted = quotedMask(text)
     lines.forEach((line, i) => {
       if (quoted[i]) return

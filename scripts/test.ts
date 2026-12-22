@@ -20585,6 +20585,8 @@ harness('欠条台账：三套写法怎么认，以及写了欠条不写重启�
   const iouDoc = '# ADR-1 x\n\n> ⚠️ 欠条：缺 x · 重启条件：下次\n\n> ⚠️ 欠条「乙」：缺 y · 重启条件：下次\n'
   eq('按行号关、按名字关、没有状态行的照旧开着', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc,
     'docs/adr/ADR-2-y.md': '> ⚠️ 已还：ADR-1 第 3 行 · 还在 #1\n' })), ['ADR-1-x.md:3 已还', 'ADR-1-x.md:5 开着'])
+  eq('白话目录格里写的状态行不算：按行号、按名字都关不上，也不算续挂', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc,
+    [`docs/adr/${PLAIN_INDEX_FILE}`]: '| ADR-01 | 甲 | 无 | 无（⚠️ 已还：ADR-1 第 3 行；⚠️ 续挂：ADR-1「乙」） |\n' })), ['ADR-1-x.md:3 开着', 'ADR-1-x.md:5 开着'])
   eq('按名字关上', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc, 'docs/adr/ADR-2-y.md': '> ⚠️ 收尾：ADR-1「乙」 · 不做\n' })),
     ['ADR-1-x.md:3 开着', 'ADR-1-x.md:5 收尾'])
   eq('只有续挂行：算续挂，仍开着', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc, 'docs/adr/ADR-2-y.md': '> ⚠️ 续挂：ADR-1 第 3 行 · 到 2026-12-01\n' })),
