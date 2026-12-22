@@ -8811,7 +8811,7 @@
       "replace": "      if (statSync(p).isDirectory()) continue\n",
       "by": "test",
       "kills": [
-        "读进目录下全部 .md，子目录也收、别的不收，键带目录前缀"
+        "读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀"
       ]
     },
     {
@@ -8819,11 +8819,11 @@
       "req": "harness",
       "file": "scripts/check/debt-rule.ts",
       "why": "键丢了目录前缀，只剩文件名 —— 全表每一行开头那个位置就指不回仓库里的文件，与审计原先打的 `docs/adr/…:行号` 也对不上了",
-      "find": "      else if (p.endsWith('.md')) out.set(p, readFileSync(p, 'utf8'))\n",
-      "replace": "      else if (p.endsWith('.md')) out.set(e, readFileSync(p, 'utf8'))\n",
+      "find": "      else if (ledgerReads(p)) out.set(p, readFileSync(p, 'utf8'))\n",
+      "replace": "      else if (ledgerReads(p)) out.set(e, readFileSync(p, 'utf8'))\n",
       "by": "test",
       "kills": [
-        "读进目录下全部 .md，子目录也收、别的不收，键带目录前缀",
+        "读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀",
         "不给目录时读的就是 docs/adr/ 下那一批"
       ]
     },
@@ -38094,13 +38094,25 @@
     {
       "id": "M-H281-zd",
       "req": "harness",
-      "why": "白话目录格里写的状态行也当成台账的状态行",
+      "why": "台账把白话目录也读进来",
       "file": "scripts/check/debt-rule.ts",
-      "find": "if (basename(file) === PLAIN_INDEX_FILE) continue",
-      "replace": "if (basename(file) === '') continue",
+      "find": "else if (ledgerReads(p))",
+      "replace": "else if (p.endsWith('.md'))",
       "by": "test",
       "kills": [
-        "白话目录格里写的状态行不算：按行号、按名字都关不上，也不算续挂"
+        "读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀"
+      ]
+    },
+    {
+      "id": "M-H281-ze",
+      "req": "harness",
+      "why": "读某个提交上的记录时把白话目录也读进来",
+      "file": "scripts/check/revisit-raw-rule.ts",
+      "find": "filter(ledgerReads)",
+      "replace": "filter(p => p.endsWith('.md'))",
+      "by": "test",
+      "kills": [
+        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {
@@ -39277,11 +39289,11 @@
       "req": "harness",
       "why": "docs/adr/ 下不是 .md 的也读进来",
       "file": "scripts/check/revisit-raw-rule.ts",
-      "find": "names.split('\\0').filter(p => p.endsWith('.md'))",
+      "find": "names.split('\\0').filter(ledgerReads)",
       "replace": "names.split('\\0').filter(Boolean)",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {
@@ -39293,7 +39305,7 @@
       "replace": "['ls-tree', '-z', '--full-tree', '--name-only', rev",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {
@@ -39305,7 +39317,7 @@
       "replace": "at = nl + 1 + size",
       "by": "test",
       "kills": [
-        "取原料：子目录里的记录也读进来，不是 .md 的不读，键是仓库里的路径"
+        "取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径"
       ]
     },
     {

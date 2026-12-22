@@ -22,7 +22,14 @@ import { quotedMask } from './quoted.js'
 export const ADR_DIR = 'docs/adr/'
 
 /**
- * 读进 `dir` 下的全部 `*.md`（含子目录）。键是 `dir` 接上文件在它下面的相对路径 ——
+ * 台账读不读这份文件：`docs/adr/` 下的 `*.md` 都读，只有白话目录不读。目录那一格是照台账写的白话，张数还要拿台账核（ADR-281）；
+ * 台账反过来读它的话，在格里写一句「已还」就能把欠条关上，写一句「重启条件：」台账就多出一条，记录里却都没有。
+ * 读工作区（`adrDocs`）与读某个提交（`revisit-raw-rule.ts` 的 `adrTree`）用的是这同一句。
+ */
+export const ledgerReads = (path: string): boolean => path.endsWith('.md') && basename(path) !== PLAIN_INDEX_FILE
+
+/**
+ * 读进 `dir` 下台账要读的全部 `*.md`（含子目录，白话目录除外，见 `ledgerReads`）。键是 `dir` 接上文件在它下面的相对路径 ——
  * 不给 `dir`、在仓库根上跑时，就是全表每行开头那个 `docs/adr/…`。
  *
  * 审计与只读入口读的是**同一批**，所以读哪些文件也在这里、不在两个入口里：各走各的目录的话，
@@ -35,7 +42,7 @@ export function adrDocs(dir: string = ADR_DIR): Map<string, string> {
     for (const e of readdirSync(d)) {
       const p = join(d, e)
       if (statSync(p).isDirectory()) walk(p)
-      else if (p.endsWith('.md')) out.set(p, readFileSync(p, 'utf8'))
+      else if (ledgerReads(p)) out.set(p, readFileSync(p, 'utf8'))
     }
   }
   walk(dir)
@@ -319,14 +326,10 @@ export const isStatusLine = (line: string): boolean => statusesIn(line).length >
 /**
  * 全部状态行，按文件路径、再按行排。围栏与 HTML 注释里的不算 —— ADR-167（欠条台账机制那一份）的历史文件
  * 自己就在围栏里演示了这几种写法。一行里写了两处的，各算一条。
- *
- * 白话目录里的也不算：那一格是照台账写的白话，张数还要拿台账核（ADR-281）。认了它，在格里写一句「已还」就能把欠条关上，
- * 张数跟着对上，记录里却没人写过它关了。
  */
 export function statusLines(docs: Map<string, string>): StatusLine[] {
   const out: StatusLine[] = []
   for (const [file, text] of [...docs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
-    if (basename(file) === PLAIN_INDEX_FILE) continue
     const lines = text.split('\n'), quoted = quotedMask(text)
     lines.forEach((line, i) => {
       if (quoted[i]) return

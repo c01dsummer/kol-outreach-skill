@@ -12,7 +12,7 @@
  */
 import { MUTATION_CATALOG, readCatalog } from './catalog-rule.js'
 import { citeReport, citeTable } from './cite-rule.js'
-import { iouNameFaults, ledgerReport, ledgerStatus, orphanIous } from './debt-rule.js'
+import { iouNameFaults, ledgerReads, ledgerReport, ledgerStatus, orphanIous } from './debt-rule.js'
 import { gitText, runGit } from './git-entry.js'
 import { addDays, adrId } from './revisit-rule.js'
 
@@ -21,7 +21,7 @@ export interface RawGit {
   /** `rev` 第一亲代链上提交时间早于 `before` 的最后一个提交 */
   // 字段不入断言：问 git 的口子，取原料那几例经它真问玩具仓库、按全文比结果
   lastBefore(rev: string, before: string): string | undefined
-  /** `rev` 上 `docs/adr/` 下全部 `.md`（含子目录），键是仓库里的路径 */
+  /** `rev` 上 `docs/adr/` 下台账要读的全部 `.md`（含子目录，白话目录除外），键是仓库里的路径 */
   adrTree(rev: string): Map<string, string> | undefined
   /** 工作区（含暂存区）里 `docs/adr/` 与 `rev` 不同的路径 */
   adrDrift(rev: string): string[] | undefined
@@ -38,7 +38,7 @@ export function cliRawGit(cwd = '.', env: NodeJS.ProcessEnv = process.env): RawG
     adrTree: rev => {
       const names = git(['ls-tree', '-r', '-z', '--name-only', rev, '--', 'docs/adr'])
       if (names === undefined) return undefined
-      const paths = names.split('\0').filter(p => p.endsWith('.md'))
+      const paths = names.split('\0').filter(ledgerReads)
       const out = new Map<string, string>()
       if (paths.length === 0) return out
       // 一次读完：`cat-file --batch` 按行吃 `<提交>:<路径>`，逐个交回「头一行 + 正文 + 换行」，读字节数切

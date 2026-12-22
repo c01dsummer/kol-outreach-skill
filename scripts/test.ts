@@ -20563,7 +20563,7 @@ harness('欠条台账：三套写法怎么认，以及写了欠条不写重启�
   // 它拦的是往后的滑坡,不是现状
   // 主文件之外还收历史文件那个子目录（ADR-211）：读的范围要和 `adrDocs` 独立对得上
   const realAdr = new Map(['docs/adr', 'docs/adr/历史'].filter(d => existsSync(d))
-    .flatMap(d => readdirSync(d).filter(f => f.endsWith('.md')).map(f => `${d}/${f}`))
+    .flatMap(d => readdirSync(d).filter(f => f.endsWith('.md') && f !== PLAIN_INDEX_FILE).map(f => `${d}/${f}`))
     .map(f => [f, rf(f, 'utf8')] as const))
   eq('真仓库里没有孤儿欠条', orphanIous(realAdr).map(o => `${o.file}:${o.line}`), [])
   eq('真仓库里三套写法都抽得到', new Set(entries(realAdr).map(e => e.notation)).size, 3)
@@ -20586,8 +20586,6 @@ harness('欠条台账：三套写法怎么认，以及写了欠条不写重启�
   const iouDoc = '# ADR-1 x\n\n> ⚠️ 欠条：缺 x · 重启条件：下次\n\n> ⚠️ 欠条「乙」：缺 y · 重启条件：下次\n'
   eq('按行号关、按名字关、没有状态行的照旧开着', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc,
     'docs/adr/ADR-2-y.md': '> ⚠️ 已还：ADR-1 第 3 行 · 还在 #1\n' })), ['ADR-1-x.md:3 已还', 'ADR-1-x.md:5 开着'])
-  eq('白话目录格里写的状态行不算：按行号、按名字都关不上，也不算续挂', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc,
-    [`docs/adr/${PLAIN_INDEX_FILE}`]: '| ADR-01 | 甲 | 无 | 无（⚠️ 已还：ADR-1 第 3 行；⚠️ 续挂：ADR-1「乙」） |\n' })), ['ADR-1-x.md:3 开着', 'ADR-1-x.md:5 开着'])
   eq('按名字关上', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc, 'docs/adr/ADR-2-y.md': '> ⚠️ 收尾：ADR-1「乙」 · 不做\n' })),
     ['ADR-1-x.md:3 开着', 'ADR-1-x.md:5 收尾'])
   eq('只有续挂行：算续挂，仍开着', stOf(stLedger({ 'docs/adr/ADR-1-x.md': iouDoc, 'docs/adr/ADR-2-y.md': '> ⚠️ 续挂：ADR-1 第 3 行 · 到 2026-12-01\n' })),
@@ -20701,8 +20699,9 @@ harness('欠条台账：三套写法怎么认，以及写了欠条不写重启�
   // 读哪些文件也是判定：两个入口各走各的目录的话，一边多收或少收一份，两份台账就对不上
   const adrTmp = mkdtempSync(join(tmpdir(), 'kol-adr-docs-'))
   mkdirSync(join(adrTmp, 'sub'))
-  for (const [f, text] of [['ADR-1-a.md', 'a'], ['sub/ADR-2-b.md', 'b'], ['note.txt', 'c']]) writeFileSync(join(adrTmp, f), text)
-  eq('读进目录下全部 .md，子目录也收、别的不收，键带目录前缀', [...adrDocs(adrTmp).keys()].sort(),
+  for (const [f, text] of [['ADR-1-a.md', 'a'], ['sub/ADR-2-b.md', 'b'], ['note.txt', 'c'],
+    [PLAIN_INDEX_FILE, '| ADR-1 | 甲 | 无 | 无（⚠️ 已还：ADR-1 第 3 行 · 重启条件：下次） |']]) writeFileSync(join(adrTmp, f), text)
+  eq('读进目录下的 .md，子目录也收、白话目录与别的不收，键带目录前缀', [...adrDocs(adrTmp).keys()].sort(),
     [join(adrTmp, 'ADR-1-a.md'), join(adrTmp, 'sub', 'ADR-2-b.md')].sort())
   // 只比键的话，内容读成空串也全绿 —— 那时审计的孤儿闸门与台账一起静默变成 0（独立复核指出）
   eq('读进来的是文件原文', [...adrDocs(adrTmp).entries()].sort(),
@@ -30148,7 +30147,7 @@ await group('h-revisit-raw', () => {
       { cwd: toy.dir, env: { GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso } })
     toy.git('init', '-q', '-b', 'main')
     toy.write('docs/adr/ADR-1-甲.md', '# ADR-1\n\n> ⚠️ 欠条：甲 · 重启条件：定期清点\n')
-    toy.write('docs/adr/说明.txt', '不是记录\n'); toy.write('scripts/a.ts', 'a\n')
+    toy.write('docs/adr/说明.txt', '不是记录\n'); toy.write(`docs/adr/${PLAIN_INDEX_FILE}`, '| ADR-1 | 甲 | 无 | 重启条件：下次 |\n'); toy.write('scripts/a.ts', 'a\n')
     toy.git('add', '-A'); commit('2026-11-15T15:59:00+00:00', '一')
     const first = toy.read('rev-parse', 'HEAD').trim()
     // 北京时间 11-16 00:00 整（UTC 11-15 16:00）的这一个不算「之前」
@@ -30157,7 +30156,7 @@ await group('h-revisit-raw', () => {
     toy.write('docs/adr/历史/ADR-2-乙.md', '# ADR-2\n\n> ⚠️ 欠条：乙 · 重启条件：定期清点\n')
     toy.git('add', '-A'); commit('2026-11-20T04:00:00+00:00', '三')
     const git = cliRawGit(toy.dir, fixtureEnv({}))
-    eq('取原料：子目录里的记录也读进来，不是 .md 的不读，键是仓库里的路径', [...(git.adrTree('HEAD')?.keys() ?? [])].sort(), ['docs/adr/ADR-1-甲.md', 'docs/adr/历史/ADR-2-乙.md'])
+    eq('取原料：子目录里的记录也读进来，白话目录与不是 .md 的不读，键是仓库里的路径', [...(git.adrTree('HEAD')?.keys() ?? [])].sort(), ['docs/adr/ADR-1-甲.md', 'docs/adr/历史/ADR-2-乙.md'])
     const raw = gatherRaw(git, 'HEAD', '2026-11-23')
     eq('取原料：一周前是 11-16 北京时间 00:00 之前最后一个提交；插了一段挪了行号的那张不算增减，子目录里新加的那张算新增',
       [raw.old, raw.faults, raw.files.新增.split('\n').filter(Boolean).map(l => l.split('  ')[0]), raw.files.消失, rawLine(raw)],
