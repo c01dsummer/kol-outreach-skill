@@ -24,7 +24,7 @@ import { readCostDocument, readCostLimit, sourceDuplicateKeys, sourceDuplicates,
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import {
   MAX_PAGES, canRequestPage, canonicalReviewLinks, finalize, firstPagePending, igAfterPage, mergePage, mergeProfile, needsProfile,
-  pagesFetched, pendingKeywords, raiseTargetLine, raiseTargetProblem, rawSeedFromLegacy, resumeCostLine, reviewRelations, searchOrder,
+  pagesFetched, pendingByStatus, pendingKeywords, raiseTargetLine, raiseTargetProblem, rawSeedFromLegacy, resumeCostLine, reviewRelations, searchOrder,
   underPageCap,
 } from './lib/pipeline.js'
 import { MemoryUnreadable } from './lib/memory.js'
@@ -579,6 +579,7 @@ async function main() {
     keywords_done: state.done.length,
     keywords_total: state.tasks.length,
     pending_keywords: pendingKeywords(state),
+    pending_by_status: pendingByStatus(state),
   }
 
   console.log(stringifyCostJson(summary, budget.view()))
