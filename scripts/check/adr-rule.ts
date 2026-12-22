@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { factTableFaults } from './adr-fact-table.js'
 import { headerFaults } from './adr-header.js'
 import { PLAIN_INDEX_FILE, plainIndexFaults } from './adr-plain-index.js'
+import { adrDocs, openIous } from './debt-rule.js'
 import { quotedMask } from './quoted.js'
 import { TRUNK_CANDIDATES, type GitAsk } from './size-rule.js'
 
@@ -311,9 +312,9 @@ export function adrSync(root: string, write: boolean, ask?: GitAsk): { ok: boole
     errors.push(...headerFaults(file, Number(h[1]), text))
   }
   errors.push(...checkAll(adrs))
-  // 每份记录在白话目录里有一行、格都填了（ADR-236）
+  // 每份记录在白话目录里有一行、格都填了（ADR-236），「还欠什么」写的张数与欠条台账一致（ADR-281）
   const plainPath = join(dir, PLAIN_INDEX_FILE)
-  errors.push(...plainIndexFaults(adrs.map(a => a.num), existsSync(plainPath) ? readFileSync(plainPath, 'utf8') : undefined))
+  errors.push(...plainIndexFaults(adrs.map(a => a.num), existsSync(plainPath) ? readFileSync(plainPath, 'utf8') : undefined, openIous(adrDocs(dir))))
 
   const historyDir = join(dir, HISTORY_DIR)
   let history: Array<{ file: string; data: Buffer }> = []

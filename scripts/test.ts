@@ -42,7 +42,7 @@ import {
 import { LAUNCH_APIS, LAUNCH_COUNT_ENV, countingEnv, isGitProgram, launchDrift, parseLaunchLog } from './check/launch-count.js'
 import { extractEmail, PR_SIGNALS } from './lib/email.js'
 import { type CiteRow, citeReport, citeSummary, citeTable, refs } from './check/cite-rule.js'
-import { SHORT_NAME_FAULT, type StatusLine, adrDocs, entries, iouName, iouNameFaults, ledgerGaps, ledgerReport, ledgerStatus, ledgerSummary, orphanIous, recordNum, splitRecords, statusLines } from './check/debt-rule.js'
+import { SHORT_NAME_FAULT, type StatusLine, adrDocs, entries, iouName, iouNameFaults, ledgerGaps, ledgerReport, ledgerStatus, ledgerSummary, openIous, orphanIous, recordNum, splitRecords, statusLines } from './check/debt-rule.js'
 import { CHECK_RUNS, catalogCount, cliRawGit, gatherRaw, ledgerDiff as rawLedgerDiff, NEVER_RED_RUNS, neverRedLines, neverRedStop, optValue, parseJobs, parseRuns, pickNeverRed, type RawGit, rawLine, readNeverRed, slowRuns, topTen } from './check/revisit-raw-rule.js'
 import { addDays, beijingDate, bornReport, carriedUntil, cliGit, conditionLineOf, currentOf, deathRota, dueItems, dueList, dueRow, iouNameAt, listings, movesUnread, rehungLines, rowCompare, weekIndex, type Listing } from './check/revisit-rule.js'
 import { CONDITIONS, RawShapeError, cliConditionGit, conditionFaults, conditionRaw, conditionReport, evaluate as evaluateConditions, firedSet, judge as judgeCondition, ledgerIndex, mergedBy, parseSubjects, pinOf as conditionPin, readTreeFile, registryArg, type Condition, type ConditionRaw, type Measure, type Op, type Outcome as ConditionOutcome, type Probe, type TreeFile, type Verdict } from './check/condition-rule.js'
@@ -63,7 +63,7 @@ import {
   JUDGMENT_EXEMPT, auditBook, coverageSummary, criterionMutations, deprecatedBlock, judgmentGaps, judgmentModules,
   judgmentSummary, ledger, selfcheckCriterionMutations, unguarded,
 } from './check/audit-rule.js'
-import { appended, declaredIn, fastLane, H2, iouOnlyRecord, laneOf, oneLineAdded, paragraphs, shapeFaults, type Change, type LaneInput } from './check/fast-lane-rule.js'
+import { appended, declaredIn, fastLane, H2, iouOnlyRecord, laneOf, oneLineAdded, oweCellFaults, paragraphs, shapeFaults, type Change, type LaneInput } from './check/fast-lane-rule.js'
 import { freshBlocks, GATE_LIMIT, iouGate, registersIou, revisitBranch, revisitLedger, roundOf, waitingOf } from './check/iou-gate-rule.js'
 import {
   VERIFIERS, allKilled, complete, crashEvidence, exemptionCovered, exemptionLead, exitFaults, exitRace,
@@ -116,7 +116,7 @@ import {
 } from './check/adr-rule.js'
 import { FACT_TABLE_FROM, FACT_TABLE_HEAD, OLD_GAPS, cellsOf, factTableFaults } from './check/adr-fact-table.js'
 import { HEADER_FROM, REQUIRED_FIELDS, VERDICTS, headerFaults } from './check/adr-header.js'
-import { PLAIN_INDEX_FILE, PLAIN_INDEX_HEAD, plainIndexFaults } from './check/adr-plain-index.js'
+import { PLAIN_INDEX_FILE, PLAIN_INDEX_HEAD, plainIndexFaults, statedOpen } from './check/adr-plain-index.js'
 import {
   type ChainCommit, DOCS_BLOCK, type ReviewComment, type Round, type Spot, WAIVER_TABLE_HEAD, WHOLE_FILE, type Waiver as SpotWaiver,
   chainFrom, changedRecords, freshWaivers, codeSpots, docSpots, hitsOf, positionIn, roundsOf, sameSpot, spotText, spotsOf, waiversOf,
@@ -14833,6 +14833,21 @@ await group('h-fast-lane', () => {
   eq('快车道回访：改的不是回访台账，红', shapeFaults('回访', input({ [REC]: before[REC] + block }))[0]?.includes('回访只改回访台账'), true)
   eq('快车道回访：块标题不是「日期 · 本跑 提交」的样子，红', revisit({ [LEDGER]: before[LEDGER] + '\n## 本周回访\n\n- 上周结果：已合入\n' })[0]?.includes('正好一块'), true)
   eq('快车道候选句：索引多的那一行不是这条记录的，红', cand({ ...withNew(), [INDEX]: before[INDEX] + '| **ADR-301** | [乙](b) |\n' })[0]?.includes('docs/adr/README.md 要正好多一行'), true)
+  // 欠条多了、关了一张，白话目录「还欠什么」那一格跟着改（ADR-281）
+  const plainOf = (a: string, b: string, more = '') => `| 编号 | 定了什么 | 对用户有什么影响 | 还欠什么 |\n|---|---|---|---|\n| ADR-07 | ${a} |\n| ADR-08 | ${b} |\n${more}`
+  const plainWas = plainOf('甲 | 无 | 无', '乙 | 无 | 无')
+  const cellOf = (now: string, added?: number) => oweCellFaults(plainWas, now, new Set([7]), added)
+  eq('快车道欠条：白话目录只改了动到的那条记录「还欠什么」那一格，过', cellOf(plainOf('甲 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')), [])
+  eq('快车道欠条：白话目录改了「定了什么」，红，交回那一行', cellOf(plainOf('改了 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')), ['| ADR-07 | 改了 | 无 | 开着 1 张：漏了 |'])
+  eq('快车道欠条：白话目录改了没动到的记录那一行，红', cellOf(plainOf('甲 | 无 | 无', '乙 | 无 | 开着 1 张：漏了')), ['| ADR-08 | 乙 | 无 | 开着 1 张：漏了 |'])
+  eq('快车道欠条：白话目录多出一格，红', cellOf(plainOf('甲 | 无 | 无 | 丁', '乙 | 无 | 无')).length, 1)
+  eq('快车道欠条：白话目录多了一行别的，红', cellOf(plainWas + '补一句\n'), ['多了或少了别的行'])
+  eq('快车道欠条：新开的记录多它那一行、同时改动到的那一格，过；少了它那一行，红',
+    [cellOf(plainOf('甲 | 无 | 开着 1 张：漏了', '乙 | 无 | 无', '| ADR-300 | 丙 | 无 | 无 |\n'), 300), cellOf(plainWas, 300)], [[], ['少了 ADR-300 那一行']])
+  const plainLane = (now: string) => shapeFaults('欠条', { ...input({}), changes: [{ status: 'M', path: REC }, { status: 'M', path: PLAIN }], before: p => p === PLAIN ? plainWas : before[p], after: p => p === PLAIN ? now : p === REC ? before[REC] + iou : before[p] })
+  eq('快车道欠条：追加欠条、连同白话目录那一格一起改，过；那一行别的格也改了，红、点名白话目录',
+    [plainLane(plainOf('甲 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')), plainLane(plainOf('改了 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')).map(f => f.startsWith('docs/adr/白话目录.md 只许改'))], [[], [true]])
+  eq('快车道欠条：新开记录时白话目录还改了别的行，红', owe({ ...withNew(), [PLAIN]: withNew()[PLAIN].replace('| 甲 |', '| 改了 |') }).some(f => f.startsWith('docs/adr/白话目录.md 只许改')), true)
   // 判定的几种结论
   const g = (after: Record<string, string>, extra: Partial<LaneInput>) => fastLane(input(after, extra))
   eq('快车道判定：没声明的不核、不红，只报一行', [g({ [REC]: '全换了' }, {}).red, g({ [REC]: '全换了' }, {}).lines[0].startsWith('快车道形状（只报数）：没声明走快车道')], [false, true])
@@ -31792,61 +31807,86 @@ await group('h-review-links', async () => {
 })
 
 await group('h-adr-plain-index', () => {
-  harness('决策记录白话目录：每份记录一行、编号一一对应、四格都填了（ADR-236）')
+  harness('决策记录白话目录：每份记录一行、编号一一对应、四格都填了、「还欠什么」写的张数与欠条台账一致（ADR-236、ADR-281）')
+  const faults = (nums: number[], text: string | undefined, open: Map<number, string[]> = new Map()) => plainIndexFaults(nums, text, open)
   const table = (...rows: string[]) => ['# 目录', '', PLAIN_INDEX_HEAD, '|---|---|---|---|', ...rows, ''].join('\n')
   const row = (n: string, a = '定了甲', b = '无', c = '无') => `| ADR-${n} | ${a} | ${b} | ${c} |`
-  eq('白话目录：一一对应、格都填了时不报', plainIndexFaults([1, 2], table(row('01'), row('02'))), [])
-  eq('白话目录：编号带前导零也认（与记录文件名一致）', plainIndexFaults([7], table(row('07'))), [])
-  const missingFile = plainIndexFaults([1], undefined)
+  eq('白话目录：一一对应、格都填了时不报', faults([1, 2], table(row('01'), row('02'))), [])
+  eq('白话目录：编号带前导零也认（与记录文件名一致）', faults([7], table(row('07'))), [])
+  const missingFile = faults([1], undefined)
   eq('白话目录：文件不在报红', [missingFile.length, missingFile[0]?.includes('缺少')], [1, true])
-  const missingRow = plainIndexFaults([1, 2], table(row('01')))
+  const missingRow = faults([1, 2], table(row('01')))
   eq('白话目录：新记录没补那一行报红，点出编号', [missingRow.length, missingRow[0]?.includes('ADR-2 在') && missingRow[0]?.includes('没有那一行')], [1, true])
-  const extra = plainIndexFaults([1], table(row('01'), row('09')))
+  const extra = faults([1], table(row('01'), row('09')))
   eq('白话目录：多出没有记录的一行报红，点出编号与行号', [extra.length, extra[0]?.includes('ADR-9') && extra[0]?.includes('第 6 行') && extra[0]?.includes('没有这份记录')], [1, true])
-  const dup = plainIndexFaults([1], table(row('01'), row('01', '又一行')))
+  const dup = faults([1], table(row('01'), row('01', '又一行')))
   eq('白话目录：同一个编号两行报红，点出两处行号', [dup.length, dup[0]?.includes('第 6 行') && dup[0]?.includes('第 5 行')], [1, true])
-  const empty = plainIndexFaults([1], table(row('01', '定了甲', ' ', '无')))
+  const empty = faults([1], table(row('01', '定了甲', ' ', '无')))
   eq('白话目录：有空格子报红', [empty.length, empty[0]?.includes('空格子')], [1, true])
-  const short = plainIndexFaults([1], table('| ADR-01 | 定了甲 | 无 |'))
+  const short = faults([1], table('| ADR-01 | 定了甲 | 无 |'))
   eq('白话目录：不是四格报红，说出这一行几格', [short.length, short[0]?.includes('这一行是 3 格')], [1, true])
-  const escaped = plainIndexFaults([1], table(row('01', '甲 \\| 乙')))
+  const escaped = faults([1], table(row('01', '甲 \\| 乙')))
   eq('白话目录：格子里转义的竖线不算分格', escaped, [])
-  const noHead = plainIndexFaults([1], ['# 目录', row('01'), ''].join('\n'))
+  const noHead = faults([1], ['# 目录', row('01'), ''].join('\n'))
   eq('白话目录：没有表头报红（没有表，那一行也不算数）', [noHead.some(f => f.includes('没有表头')), noHead.some(f => f.includes('第 2 行') && f.includes('不在目录表里')), noHead.some(f => f.includes('ADR-1 在'))], [true, true, true])
-  eq('白话目录：围栏代码块里举例的行不当目录行', plainIndexFaults([1], table(row('01')) + '```\n' + row('05') + '\n```\n'), [])
-  eq('白话目录：缩进四格的代码块里举例的行不当目录行', plainIndexFaults([1], table(row('01')) + '\n    ' + row('05') + '\n'), [])
-  const five = plainIndexFaults([1], table('| ADR-01 | 甲 | 乙 | 丙 | 丁 |'))
+  eq('白话目录：围栏代码块里举例的行不当目录行', faults([1], table(row('01')) + '```\n' + row('05') + '\n```\n'), [])
+  eq('白话目录：缩进四格的代码块里举例的行不当目录行', faults([1], table(row('01')) + '\n    ' + row('05') + '\n'), [])
+  const five = faults([1], table('| ADR-01 | 甲 | 乙 | 丙 | 丁 |'))
   eq('白话目录：多一格（格子里没转义的竖线）也报红，说出这一行几格', [five.length, five[0]?.includes('这一行是 5 格')], [1, true])
-  const firstBlank = plainIndexFaults([1], table(row('01', ' ')))
+  const firstBlank = faults([1], table(row('01', ' ')))
   eq('白话目录：「定了什么」那一格空着也报红', [firstBlank.length, firstBlank[0]?.includes('空格子')], [1, true])
-  const placeholder = plainIndexFaults([1, 2, 3], table(row('01', '&nbsp;'), row('02', '定了甲', '<br>'), row('03', '定了甲', '无', '-')))
+  const placeholder = faults([1, 2, 3], table(row('01', '&nbsp;'), row('02', '定了甲', '<br>'), row('03', '定了甲', '无', '-')))
   eq('白话目录：只写占位（&nbsp;、<br>、一个横线）的格子算空，三行各报一次', [placeholder.length, placeholder.every(f => f.includes('空格子'))], [3, true])
-  const fencedHead = plainIndexFaults([1], ['```', PLAIN_INDEX_HEAD, '```', row('01'), ''].join('\n'))
+  const fencedHead = faults([1], ['```', PLAIN_INDEX_HEAD, '```', row('01'), ''].join('\n'))
   eq('白话目录：围栏代码块里举例的表头不算表头', [fencedHead.some(f => f.includes('没有表头'))], [true])
-  const indented = plainIndexFaults([1], ['    ' + PLAIN_INDEX_HEAD, '    |---|---|---|---|', '    ' + row('01'), ''].join('\n'))
+  const indented = faults([1], ['    ' + PLAIN_INDEX_HEAD, '    |---|---|---|---|', '    ' + row('01'), ''].join('\n'))
   eq('白话目录：整张表缩进四格（页面上是代码块）不算目录表', [indented.length, indented[0]?.includes('没有表头'), indented[1]?.includes('ADR-1 在')], [2, true, true])
-  const otherHead = plainIndexFaults([1], ['| 编号 | 定了什么 | 影响 | 欠 |', '|---|---|---|---|', row('01'), ''].join('\n'))
+  const otherHead = faults([1], ['| 编号 | 定了什么 | 影响 | 欠 |', '|---|---|---|---|', row('01'), ''].join('\n'))
   eq('白话目录：表头差一个字就不是目录表', [otherHead.some(f => f.includes('没有表头')), otherHead.some(f => f.includes('第 1 行起另有一张表')), otherHead.some(f => f.includes('ADR-1 在'))], [true, true, true])
-  const commented = plainIndexFaults([1], table(row('01'), row('01') + ' <!-- 又一行 -->'))
+  const commented = faults([1], table(row('01'), row('01') + ' <!-- 又一行 -->'))
   eq('白话目录：行尾挂 HTML 注释的行照样核，逃不过重复', [commented.some(f => f.includes('第 6 行') && f.includes('同一个编号'))], [true])
-  const noSep = plainIndexFaults([1], ['# 目录', PLAIN_INDEX_HEAD, row('01'), ''].join('\n'))
+  const noSep = faults([1], ['# 目录', PLAIN_INDEX_HEAD, row('01'), ''].join('\n'))
   eq('白话目录：表头下少了分隔行报红，点出那几行', [noSep.some(f => f.includes('没有表头')), noSep.filter(f => f.includes('不在目录表里')).map(f => f.match(/第 (\d+) 行/)?.[1])], [true, ['2', '3']])
-  const above = plainIndexFaults([1], [row('01'), '', PLAIN_INDEX_HEAD, '|---|---|---|---|', ''].join('\n'))
+  const above = faults([1], [row('01'), '', PLAIN_INDEX_HEAD, '|---|---|---|---|', ''].join('\n'))
   eq('白话目录：表头之前的行不算目录里的行，报红', [above.length, above[0]?.includes('第 1 行') && above[0]?.includes('不在目录表里'), above[1]?.includes('ADR-1 在')], [2, true, true])
-  const detached = plainIndexFaults([1, 2], table(row('01')) + '\n' + row('02') + '\n')
+  const detached = faults([1, 2], table(row('01')) + '\n' + row('02') + '\n')
   eq('白话目录：表后隔了空行再写的行不算目录里的行，报红，那份记录也算缺', [detached.length, detached[0]?.includes('第 7 行') && detached[0]?.includes('不在目录表里'), detached[1]?.includes('ADR-2 在')], [2, true, true])
-  const noNumber = plainIndexFaults([1], table(row('01'), '| | 定了甲 | 无 | 无 |', '| ADR-x | 定了甲 | 无 | 无 |'))
+  const noNumber = faults([1], table(row('01'), '| | 定了甲 | 无 | 无 |', '| ADR-x | 定了甲 | 无 | 无 |'))
   eq('白话目录：表里第一格不是 ADR-编号的行报红（空着、写错都报）', [noNumber.length, noNumber.every(f => f.includes('第一格应是')), noNumber.map(f => f.match(/第 (\d+) 行/)?.[1])], [2, true, ['6', '7']])
-  const second = plainIndexFaults([1], table(row('01')) + '\n| 甲 | 乙 |\n|---|---|\n| 1 | 2 |\n')
+  const second = faults([1], table(row('01')) + '\n| 甲 | 乙 |\n|---|---|\n| 1 | 2 |\n')
   eq('白话目录：目录表之外另有一张表报红，点出行号', [second.length, second[0]?.includes('第 7 行起另有一张表')], [1, true])
-  const twice = plainIndexFaults([1, 2], table(row('01')) + '\n' + [PLAIN_INDEX_HEAD, '|---|---|---|---|', row('02'), ''].join('\n'))
+  const twice = faults([1, 2], table(row('01')) + '\n' + [PLAIN_INDEX_HEAD, '|---|---|---|---|', row('02'), ''].join('\n'))
   eq('白话目录：同样表头的第二张表不算目录表，只认第一张', [twice.length, twice[0]?.includes('第 7 行起另有一张表'), twice[1]?.includes('ADR-2 在')], [2, true, true])
-  const quoted = plainIndexFaults([1], table(row('01')) + '\n> ' + PLAIN_INDEX_HEAD + '\n> |---|---|---|---|\n> ' + row('01') + '\n')
+  const quoted = faults([1], table(row('01')) + '\n> ' + PLAIN_INDEX_HEAD + '\n> |---|---|---|---|\n> ' + row('01') + '\n')
   eq('白话目录：引用块里套的表也报红，报到引用块开头那一行', [quoted.length, quoted[0]?.includes('第 7 行起另有一张表')], [1, true])
-  const commentOnly = plainIndexFaults([1, 2, 3], table(row('01', '<!-- 待补 -->'), row('02', '定了乙 <!-- 备注 -->'), row('03', '**<!-- 待补 -->**')))
+  const commentOnly = faults([1, 2, 3], table(row('01', '<!-- 待补 -->'), row('02', '定了乙 <!-- 备注 -->'), row('03', '**<!-- 待补 -->**')))
   eq('白话目录：只写了 HTML 注释的格子算空（套在加粗里也算），有字带注释的不算', [commentOnly.length, commentOnly.map(f => f.includes('空格子') ? f.match(/第 (\d+) 行/)?.[1] : '')], [2, ['5', '7']])
-  const bare = plainIndexFaults([1, 2], table('ADR-01 | 定了甲 | 无 | 无 |', 'XADR-02 | 定了乙 | 无 | 无 |'))
+  const bare = faults([1, 2], table('ADR-01 | 定了甲 | 无 | 无 |', 'XADR-02 | 定了乙 | 无 | 无 |'))
   eq('白话目录：开头省了竖线的行照样认出整个编号，多一个字的编号不当成对的', [bare.length, bare[0]?.includes('第 6 行') && bare[0]?.includes('第一格应是'), bare[1]?.includes('ADR-2 在')], [2, true, true])
+  // 「还欠什么」写的张数（ADR-281）
+  const cell = (c: string, ious: string[] = []) => faults([1], table(row('01', '定了甲', '无', c)), new Map(ious.length ? [[1, ious]] : []))
+  eq('白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出',
+    ['开着 2 张：甲；乙', '开着 1 张（甲）', '开着 12 张', '无', '无（两张已还）', '无欠条；边界在原文', '无', '开着 0 张', '两张：甲；乙', '开着两张：甲', '开着 2 张甲', '无法还上', '几张：甲', '甲还没还'].map(statedOpen),
+    [2, 1, 12, 0, 0, 0, 0, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  eq('白话目录：「还欠什么」写的张数与台账一致时不报', [cell('开着 2 张：甲；乙', ['「甲」', '「乙」']), cell('无（已还）')], [[], []])
+  const fewer = cell('开着 1 张：甲', ['「甲」', '第 9 行'])
+  eq('白话目录：台账里多开了一张、那一格没跟着改，报红，说出该写几张、是哪几张',
+    [fewer.length, fewer[0]?.includes('第 5 行（ADR-01）') && fewer[0]?.includes('以「开着 2 张」开头') && fewer[0]?.includes('「甲」、第 9 行')], [1, true])
+  const paid = cell('开着 1 张：甲')
+  eq('白话目录：欠条都关上了、那一格还写着开着，报红，说该以「无」开头', [paid.length, paid[0]?.includes('以「无」开头')], [1, true])
+  eq('白话目录：台账里有开着的、那一格写「无」，报红', cell('无', ['「甲」']).length, 1)
+  eq('白话目录：那一格没照固定开头写张数，报红（哪怕意思对）', [cell('一张：甲', ['「甲」']).length, cell('早还了').length], [1, 1])
+  // 台账那一侧：每条记录开着几张
+  const rec = (...blocks: string[]) => ['# ADR-07 甲', '', ...blocks.flatMap(b => [b, ''])].join('\n')
+  const owed = (docs: Record<string, string>) => [...openIous(new Map(Object.entries(docs)))]
+  const iouA = '> ⚠️ 欠条「甲」：缺甲 · 档：登记 · 重启条件：下次', iouB = '> ⚠️ 欠条：缺乙 · 重启条件：下次'
+  eq('欠条台账：每条记录开着的欠条，起了名字的用名字、没起的用块头那一行', owed({ 'docs/adr/ADR-07-甲.md': rec(iouA, iouB) }), [[7, ['「甲」', '第 5 行']]])
+  eq('欠条台账：已还、收尾、已重挂的不算开着，续挂的照算；状态行写在别的记录里也认',
+    owed({ 'docs/adr/ADR-07-甲.md': rec(iouA, iouB, '> ⚠️ 续挂：ADR-7「甲」 · 在 #1 · 到 2027-01-01 · 因为没空'), 'docs/adr/ADR-08-乙.md': '# ADR-08 乙\n\n> ⚠️ 已还：ADR-7 第 5 行 · 还在 #2\n' }), [[7, ['「甲」']]])
+  eq('欠条台账：都关上的记录不在表里', owed({ 'docs/adr/ADR-07-甲.md': rec(iouA, '> ⚠️ 收尾：ADR-7「甲」 · 需求所有者 2026-12-21 · 不做，因为用不着') }), [])
+  eq('欠条台账：主文件与历史文件里开着的算同一条记录', owed({ 'docs/adr/ADR-07-甲.md': rec(iouA), 'docs/adr/历史/ADR-07-甲.md': rec('> ⚠️ 欠条「丙」：缺丙 · 重启条件：下次') }), [[7, ['「甲」', '「丙」']]])
+  eq('欠条台账：欠条块外散写的重启条件不算一张；一个块里写两处重启条件只算一张',
+    owed({ 'docs/adr/ADR-07-甲.md': rec('1. 先这样写。重启条件：有人反馈', '> ⚠️ 欠条「甲」：缺甲\n> 重启条件：下次\n> 重启条件（放宽）：下下次') }), [[7, ['「甲」']]])
   // 接线：npm run adr 读目录时调到它，缺一行就红
   const root = mkdtempSync(join(tmpdir(), 'kol-adr-plain-'))
   try {
@@ -31860,6 +31900,9 @@ await group('h-adr-plain-index', () => {
     writeFileSync(join(root, 'docs', 'adr', PLAIN_INDEX_FILE), table(row('01'), row('02')))
     const fixed = adrSync(root, true)
     eq('白话目录：补上那一行就绿，目录文件不当成一份记录进索引', [fixed.ok, rf(join(root, 'docs', 'adr', 'README.md'), 'utf8').includes(PLAIN_INDEX_FILE)], [true, false])
+    writeFileSync(join(root, 'docs', 'adr', 'ADR-02-乙.md'), `# ADR-02 乙\n\n${iouA}\n`)
+    const owes = adrSync(root, false)
+    eq('白话目录：npm run adr 拿欠条台账核「还欠什么」，记录里多开一张、那一格没改就红', [owes.ok, owes.err.some(e => e.includes('（ADR-02）') && e.includes('「甲」'))], [false, true])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

@@ -13,10 +13,14 @@
  *   拆过的（`docs/adr/历史/` 下有同名文件）只许插在主文件里装开着的欠条的那一节（那一节里已有 `⚠️ 欠条「` 起头的块）；
  *   或者新开一条只装欠条的记录（开头那几栏、事实那一节的表或「不列：」之外，每一段都是一整块 `⚠️`，至少一块），连同索引、白话目录各一行。两样可以同在一条改动里，新记录至多一条。
  *
+ *   欠条多了或关了一张，白话目录里那条记录「还欠什么」那一格的张数就要跟着改（`npm run adr` 核，ADR-281），所以这一格也许改：
+ *   只许改这条改动动到的那几条记录的行、只许改最后一格，编号、定了什么、对用户有什么影响一个字不动。
+ *
  * 没声明的不核，只报一行；声明了两种、trailer 的值认不得，都红。主干上只报数（合进来了，拦不回去），与体量闸门一样。
  * 只看提交了的（改动前那个提交到 HEAD），工作区里没提交的不算。
  */
 
+import { cellsOf } from './adr-fact-table.js'
 import { trailerLines } from './trailer.js'
 
 /** 声明走欠条快车道的 trailer：键与值都写死 */
@@ -124,6 +128,26 @@ export function oneLineAdded(before: string, after: string): string | undefined 
 }
 
 /**
+ * 欠条快车道改白话目录：除了新记录多出来的那一行（`added`，没新开记录时 undefined），别的行只许改「还欠什么」（最后一格），
+ * 而且只许改 `nums` 里那几条记录的行。交回不合的那几行（改动后的写法）；行数对不上、多出来的那一行找不到，交回那句话
+ */
+export function oweCellFaults(before: string, after: string, nums: ReadonlySet<number>, added: number | undefined): string[] {
+  const b = lines(before), a = lines(after)
+  const numOf = (l: string) => { const m = /^\| ADR-(\d+) \|/.exec(l); return m ? Number(m[1]) : undefined }
+  if (added !== undefined) {
+    const at = a.findIndex(l => numOf(l) === added)
+    if (at < 0) return [`少了 ADR-${added} 那一行`]
+    a.splice(at, 1)
+  }
+  if (a.length !== b.length) return ['多了或少了别的行']
+  return a.filter((l, i) => {
+    if (l === b[i]) return false
+    const was = cellsOf(b[i]), now = cellsOf(l), num = numOf(l)
+    return num === undefined || !nums.has(num) || was.length !== 4 || now.length !== 4 || was.slice(0, 3).some((c, k) => c !== now[k])
+  })
+}
+
+/**
  * 一份新记录是不是只装欠条：开头那几栏只许是 `- ` 起头的栏（缩进的续行也算）；「要用到的事实，各找谁要」一节只许是那张表
  * 或一段以「不列：」起头的话；其余每一段都要是一整块 `⚠️`，而且至少一块。不是就交回第一处不合的那一行
  */
@@ -185,7 +209,8 @@ function newRecordFaults(input: LaneInput, added: Change, iouOnly: boolean): str
     if (line === undefined || !ok(line)) faults.push(`${path} 要正好多一行${what}、别的一个字不动`)
   }
   row(INDEX_PATH, l => l.includes(`**${tag}**`), `（${tag} 的索引行，由 \`npm run adr -- --write\` 写）`)
-  row(PLAIN_PATH, l => l.startsWith(`| ${tag} |`), `（${tag} 的白话那一行）`)
+  // 欠条快车道的白话目录另由 `oweCellFaults` 核：那里除了这一行，还许改别的记录「还欠什么」那一格
+  if (!iouOnly) row(PLAIN_PATH, l => l.startsWith(`| ${tag} |`), `（${tag} 的白话那一行）`)
   if (iouOnly) {
     const text = input.after(added.path) ?? ''
     const bad = iouOnlyRecord(text)
@@ -223,7 +248,8 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
   // 欠条
   if (adds.length > 1) faults.push(`新开了 ${adds.length} 条记录；只装欠条的记录同一条改动里至多一条（流程：多条合在一条里）`)
   for (const c of ch) {
-    if (adds.includes(c) || (adds.length === 1 && (c.path === INDEX_PATH || c.path === PLAIN_PATH))) continue
+    if (adds.includes(c) || (adds.length === 1 && c.path === INDEX_PATH)) continue
+    if (c.path === PLAIN_PATH && c.status === 'M') continue
     if (c.status !== 'M' || !ADR_MAIN.test(c.path)) { faults.push(`${c.status} ${c.path}：欠条快车道只许在记录主文件里插进 ⚠️ 块，或新开一条只装欠条的记录（拆过的记录关欠条要把块挪进历史文件、重钉指纹，走普通 PR）`); continue }
     const was = input.before(c.path) ?? ''
     const ins = inserted(was, input.after(c.path) ?? '')
@@ -239,6 +265,12 @@ export function shapeFaults(lane: Lane, input: LaneInput): string[] {
     if (bad !== undefined) faults.push(`${c.path} 加进去的「${lines(bad)[0].slice(0, 40)}」这一段不是一整块 ⚠️：欠条快车道只加 ⚠️ 块（块里不夹标题、表格、代码块）`)
   }
   if (adds.length === 1) faults.push(...newRecordFaults(input, adds[0], true))
+  if (adds.length === 1 || ch.some(c => c.path === PLAIN_PATH && c.status === 'M')) {
+    const numOf = (c: Change) => Number(ADR_MAIN.exec(c.path)?.[1])
+    const touched = new Set(ch.filter(c => ADR_MAIN.test(c.path)).map(numOf))
+    const bad = oweCellFaults(input.before(PLAIN_PATH) ?? '', input.after(PLAIN_PATH) ?? '', touched, adds.length === 1 ? numOf(adds[0]) : undefined)
+    if (bad.length > 0) faults.push(`${PLAIN_PATH} 只许改这条改动动到的记录「还欠什么」那一格（新开的记录多它那一行），别的一个字不动；不合的：${bad.map(l => `「${l.slice(0, 40)}」`).join('、')}`)
+  }
   return faults
 }
 

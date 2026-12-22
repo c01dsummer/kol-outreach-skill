@@ -37395,6 +37395,271 @@
       ]
     },
     {
+      "id": "M-H281-a",
+      "req": "harness",
+      "why": "「开着 N 张」后面不要求接标点，「开着 2 张甲」也读成两张",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "const OPEN_RE = /^开着 (\\d+) 张(?=[：（；。]|$)/",
+      "replace": "const OPEN_RE = /^开着 (\\d+) 张/",
+      "by": "test",
+      "kills": [
+        "白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出"
+      ]
+    },
+    {
+      "id": "M-H281-b",
+      "req": "harness",
+      "why": "「无」后面不要求接标点，「无法还上」读成一张都没有",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "const NONE_RE = /^无(?:欠条)?(?=[（；。，]|$)/",
+      "replace": "const NONE_RE = /^无(?:欠条)?/",
+      "by": "test",
+      "kills": [
+        "白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出"
+      ]
+    },
+    {
+      "id": "M-H281-c",
+      "req": "harness",
+      "why": "写「开着 0 张」也认，同一件事有了两种写法",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "  if (m && Number(m[1]) > 0) return Number(m[1])",
+      "replace": "  if (m) return Number(m[1])",
+      "by": "test",
+      "kills": [
+        "白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出"
+      ]
+    },
+    {
+      "id": "M-H281-d",
+      "req": "harness",
+      "why": "「无欠条」不认，读不出",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "const NONE_RE = /^无(?:欠条)?(?=[（；。，]|$)/",
+      "replace": "const NONE_RE = /^无(?=[（；。，]|$)/",
+      "by": "test",
+      "kills": [
+        "白话目录：「还欠什么」开头几种写法各读成几张，认不得的读不出"
+      ]
+    },
+    {
+      "id": "M-H281-e",
+      "req": "harness",
+      "why": "张数对不上不报 —— 欠条还上了、那一格照旧写着开着",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "        if (statedOpen(cells[3]) !== ious.length) {",
+      "replace": "        if (false) {",
+      "by": "test",
+      "kills": [
+        "白话目录：台账里多开了一张、那一格没跟着改，报红，说出该写几张、是哪几张",
+        "白话目录：欠条都关上了、那一格还写着开着，报红，说该以「无」开头"
+      ]
+    },
+    {
+      "id": "M-H281-f",
+      "req": "harness",
+      "why": "没照固定开头写的格子不报，机器其实没核到",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "        if (statedOpen(cells[3]) !== ious.length) {",
+      "replace": "        if ((statedOpen(cells[3]) ?? ious.length) !== ious.length) {",
+      "by": "test",
+      "kills": [
+        "白话目录：那一格没照固定开头写张数，报红（哪怕意思对）"
+      ]
+    },
+    {
+      "id": "M-H281-g",
+      "req": "harness",
+      "why": "只核开着几张、不核「无」：台账里有开着的，写「无」照过",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "        if (statedOpen(cells[3]) !== ious.length) {",
+      "replace": "        if ((statedOpen(cells[3]) || ious.length) !== ious.length) {",
+      "by": "test",
+      "kills": [
+        "白话目录：台账里有开着的、那一格写「无」，报红"
+      ]
+    },
+    {
+      "id": "M-H281-h",
+      "req": "harness",
+      "why": "报红时不列开着的是哪几张，改的人只会改数字",
+      "file": "scripts/check/adr-plain-index.ts",
+      "find": "后面照这几张重写：${ious.join('、')}`)",
+      "replace": "后面照这几张重写`)",
+      "by": "test",
+      "kills": [
+        "白话目录：台账里多开了一张、那一格没跟着改，报红，说出该写几张、是哪几张"
+      ]
+    },
+    {
+      "id": "M-H281-i",
+      "req": "harness",
+      "why": "npm run adr 不把欠条台账交给白话目录那道核法，张数永远当作零",
+      "file": "scripts/check/adr-rule.ts",
+      "find": "undefined, openIous(adrDocs(dir))))",
+      "replace": "undefined, new Map()))",
+      "by": "test",
+      "kills": [
+        "白话目录：npm run adr 拿欠条台账核「还欠什么」，记录里多开一张、那一格没改就红"
+      ]
+    },
+    {
+      "id": "M-H281-j",
+      "req": "harness",
+      "why": "续挂的欠条不算开着，那一格少写一张照过",
+      "file": "scripts/check/debt-rule.ts",
+      "find": "const rows = ledgerStatus(docs).rows.filter(r => r.status === '开着' || r.status === '续挂')",
+      "replace": "const rows = ledgerStatus(docs).rows.filter(r => r.status === '开着')",
+      "by": "test",
+      "kills": [
+        "欠条台账：已还、收尾、已重挂的不算开着，续挂的照算；状态行写在别的记录里也认"
+      ]
+    },
+    {
+      "id": "M-H281-k",
+      "req": "harness",
+      "why": "已还、收尾的也算开着，欠条还上了那一格还得写着",
+      "file": "scripts/check/debt-rule.ts",
+      "find": "const rows = ledgerStatus(docs).rows.filter(r => r.status === '开着' || r.status === '续挂')",
+      "replace": "const rows = ledgerStatus(docs).rows",
+      "by": "test",
+      "kills": [
+        "欠条台账：都关上的记录不在表里"
+      ]
+    },
+    {
+      "id": "M-H281-l",
+      "req": "harness",
+      "why": "主文件与历史文件各算各的，后读到的盖掉先读到的",
+      "file": "scripts/check/debt-rule.ts",
+      "find": "    out.set(num, [...out.get(num) ?? [], ...",
+      "replace": "    out.set(num, [...",
+      "by": "test",
+      "kills": [
+        "欠条台账：主文件与历史文件里开着的算同一条记录"
+      ]
+    },
+    {
+      "id": "M-H281-m",
+      "req": "harness",
+      "why": "块外散写的「重启条件：」也算一张欠条",
+      "file": "scripts/check/debt-rule.ts",
+      "find": "flatMap(r => blockAt(blocks, r.entry.line - 1)?.start ?? [])",
+      "replace": "flatMap(r => blockAt(blocks, r.entry.line - 1)?.start ?? r.entry.line - 1)",
+      "by": "test",
+      "kills": [
+        "欠条台账：欠条块外散写的重启条件不算一张；一个块里写两处重启条件只算一张"
+      ]
+    },
+    {
+      "id": "M-H281-n",
+      "req": "harness",
+      "why": "起了短名字的欠条也报行号，拆记录以后指错地方",
+      "file": "scripts/check/debt-rule.ts",
+      "find": "return n === null ? `第 ${i + 1} 行` : `「${n}」` })",
+      "replace": "return `第 ${i + 1} 行` })",
+      "by": "test",
+      "kills": [
+        "欠条台账：每条记录开着的欠条，起了名字的用名字、没起的用块头那一行"
+      ]
+    },
+    {
+      "id": "M-H281-o",
+      "req": "harness",
+      "why": "欠条快车道改白话目录时不核改的是哪几条记录的行",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "num === undefined || !nums.has(num) ||",
+      "replace": "num === undefined ||",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录改了没动到的记录那一行，红"
+      ]
+    },
+    {
+      "id": "M-H281-p",
+      "req": "harness",
+      "why": "欠条快车道改白话目录时，别的格也许改",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": " || was.slice(0, 3).some((c, k) => c !== now[k])",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录改了「定了什么」，红，交回那一行"
+      ]
+    },
+    {
+      "id": "M-H281-q",
+      "req": "harness",
+      "why": "改出五格的一行也放行",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "was.length !== 4 || now.length !== 4 || ",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录多出一格，红"
+      ]
+    },
+    {
+      "id": "M-H281-r",
+      "req": "harness",
+      "why": "白话目录多出别的行不说",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "  if (a.length !== b.length) return ['多了或少了别的行']",
+      "replace": "  if (a.length !== b.length) return []",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录多了一行别的，红"
+      ]
+    },
+    {
+      "id": "M-H281-s",
+      "req": "harness",
+      "why": "新开的记录没补它那一行，照过",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "    if (at < 0) return [`少了 ADR-${added} 那一行`]",
+      "replace": "    if (at < 0) return []",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新开的记录多它那一行、同时改动到的那一格，过；少了它那一行，红"
+      ]
+    },
+    {
+      "id": "M-H281-t",
+      "req": "harness",
+      "why": "追加欠条时改了白话目录，形状不核",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "  if (adds.length === 1 || ch.some(c => c.path === PLAIN_PATH && c.status === 'M')) {",
+      "replace": "  if (adds.length === 1) {",
+      "by": "test",
+      "kills": [
+        "快车道欠条：追加欠条、连同白话目录那一格一起改，过；那一行别的格也改了，红、点名白话目录"
+      ]
+    },
+    {
+      "id": "M-H281-u",
+      "req": "harness",
+      "why": "新开只装欠条的记录时，白话目录改了别的行不核",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "  if (adds.length === 1 || ch.some(c => c.path === PLAIN_PATH && c.status === 'M')) {",
+      "replace": "  if (adds.length === 0 && ch.some(c => c.path === PLAIN_PATH && c.status === 'M')) {",
+      "by": "test",
+      "kills": [
+        "快车道欠条：新开记录时白话目录还改了别的行，红"
+      ]
+    },
+    {
+      "id": "M-H281-v",
+      "req": "harness",
+      "why": "追加欠条的改动碰白话目录就红，那一格没法跟着改",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "    if (c.path === PLAIN_PATH && c.status === 'M') continue\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "快车道欠条：追加欠条、连同白话目录那一格一起改，过；那一行别的格也改了，红、点名白话目录"
+      ]
+    },
+    {
       "id": "M-H235-r",
       "req": "harness",
       "why": "夹具不挡用户级的忽略文件 —— 本机那份忽略文件写了 scripts/ 时，玩具仓库的提交是空的，体量断言跟着失真",
@@ -43926,8 +44191,8 @@
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
       "why": "白话目录多出来的那一行不核是不是这条新记录的",
-      "find": "  row(PLAIN_PATH, l => l.startsWith(`| ${tag} |`),",
-      "replace": "  row(PLAIN_PATH, l => true,",
+      "find": "  if (!iouOnly) row(PLAIN_PATH, l => l.startsWith(`| ${tag} |`),",
+      "replace": "  if (!iouOnly) row(PLAIN_PATH, l => true,",
       "by": "test",
       "kills": [
         "快车道候选句：白话目录多的那一行不是这条记录的，红"
@@ -43949,9 +44214,9 @@
       "id": "M-H268-q",
       "req": "harness",
       "file": "scripts/check/fast-lane-rule.ts",
-      "why": "没新开记录时改索引、白话目录也放行",
-      "find": "    if (adds.includes(c) || (adds.length === 1 && (c.path === INDEX_PATH || c.path === PLAIN_PATH))) continue",
-      "replace": "    if (adds.includes(c) || (c.path === INDEX_PATH || c.path === PLAIN_PATH)) continue",
+      "why": "没新开记录时改索引也放行",
+      "find": "    if (adds.includes(c) || (adds.length === 1 && c.path === INDEX_PATH)) continue",
+      "replace": "    if (adds.includes(c) || c.path === INDEX_PATH) continue",
       "by": "test",
       "kills": [
         "快车道欠条：没有新记录时改索引，红"

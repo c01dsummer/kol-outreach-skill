@@ -3,7 +3,7 @@
  *
  * 机器只管「一一对应、格都填了」：目录里每一行是 `| ADR-<编号> | 定了什么 | 对用户有什么影响 | 还欠什么 |`，
  * 编号与 `docs/adr/` 下的记录一一对应 —— 新记录没补那一行、目录里多出没有记录的一行、同一个编号写了两行，
- * 都报红；四格任何一格是空的也报红。写得白不白、说得对不对，仍由写的人和评审读（`docs/GLOSSARY.md` 那套白话规矩）。
+ * 都报红；四格任何一格是空的也报红。「还欠什么」那一格开头写的张数与欠条台账数出来的开着几张对不上，也报红（ADR-281）。写得白不白、说得对不对，仍由写的人和评审读（`docs/GLOSSARY.md` 那套白话规矩）。
  *
  * 哪几行是目录表、哪几行不是，交给 Markdown 解析器（`marked`，GFM）定，不自己认：读的人在页面上看到的那张表，
  * 就是检查核的那张表。围栏或缩进四格的代码块、HTML 注释、引用块和列表里的东西，解析器怎么渲染，这里就怎么算 ——
@@ -28,6 +28,16 @@ const blankCell = (c: string): boolean => ['', '-', '—', '–'].includes(visib
 /** 目录行：第一格是 `ADR-<编号>`（编号可带前导零，与记录文件名一致） */
 const ROW_RE = /^ADR-(\d+)$/
 
+/** 「还欠什么」那一格的开头：还有开着的写「开着 N 张」，后面接冒号、括号或就此结束；一张都没有的写「无」或「无欠条」，后面接标点或就此结束 */
+const OPEN_RE = /^开着 (\d+) 张(?=[：（；。]|$)/
+const NONE_RE = /^无(?:欠条)?(?=[（；。，]|$)/
+/** 那一格开头写的是几张；两种写法都不是，交回 undefined */
+export function statedOpen(cell: string): number | undefined {
+  const m = OPEN_RE.exec(cell.trim())
+  if (m && Number(m[1]) > 0) return Number(m[1])
+  return NONE_RE.test(cell.trim()) ? 0 : undefined
+}
+
 const isDirectoryTable = (t: Token): t is Tokens.Table =>
   t.type === 'table' && (t as Tokens.Table).header.length === HEAD_CELLS.length
   && (t as Tokens.Table).header.every((c, i) => c.text.trim() === HEAD_CELLS[i])
@@ -45,10 +55,12 @@ function strays(t: Token): { kind: 'line' | 'table', at: number }[] {
 }
 
 /**
- * 核白话目录：`nums` 是 `docs/adr/` 下现有记录的编号，`text` 是目录全文（读不到时传 `undefined`）。
+ * 核白话目录：`nums` 是 `docs/adr/` 下现有记录的编号，`text` 是目录全文（读不到时传 `undefined`），
+ * `open` 是欠条台账数出来的、每条记录还开着的欠条（`debt-rule.ts` 的 `openIous`；不在表里就是一张都没有）。
+ * 张数对不上时把开着的那几张列出来：改的人要照着重写那一格，不是只改数字。
  * 返回每一处问题一句话；一一对应、格都填了时返回空数组。
  */
-export function plainIndexFaults(nums: readonly number[], text: string | undefined): string[] {
+export function plainIndexFaults(nums: readonly number[], text: string | undefined, open: ReadonlyMap<number, readonly string[]>): string[] {
   if (text === undefined) return [`缺少 docs/adr/${PLAIN_INDEX_FILE}（每份决策记录一行白话，ADR-236）`]
   const faults: string[] = []
   const tokens = marked.lexer(text, { gfm: true })
@@ -84,6 +96,14 @@ export function plainIndexFaults(nums: readonly number[], text: string | undefin
       else seen.set(num, at)
       if (cells.length !== 4) faults.push(`${where} 应是四格（编号、定了什么、对用户有什么影响、还欠什么），这一行是 ${cells.length} 格`)
       else if (cells.slice(1).some(blankCell)) faults.push(`${where} 有空格子（或只写了占位）：定了什么、对用户有什么影响、还欠什么三格都要写（没有就写「无」）`)
+      else {
+        const ious = open.get(num) ?? []
+        if (statedOpen(cells[3]) !== ious.length) {
+          faults.push(ious.length === 0
+            ? `${where}「还欠什么」与欠条台账对不上：台账里一张开着的都没有，这一格要以「无」开头（后面可接「（…）」说已还的）`
+            : `${where}「还欠什么」与欠条台账对不上：台账里开着 ${ious.length} 张，这一格要以「开着 ${ious.length} 张」开头，后面照这几张重写：${ious.join('、')}`)
+        }
+      }
     })
   }
   const have = new Set(nums)
