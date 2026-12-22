@@ -46769,7 +46769,7 @@
     },
     {
       "id": "M-D19-bp",
-      "req": "D19.o",
+      "req": "D19.r",
       "why": "版本号坏了一律说成「更新的版本写的」—— 被改坏的那一种照着换版本，永远修不好",
       "file": "scripts/lib/resume-progress.ts",
       "find": "(Number.isSafeInteger(raw.progress_version) && Number(raw.progress_version) > PROGRESS_VERSION",

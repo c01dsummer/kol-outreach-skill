@@ -9705,7 +9705,7 @@ suite('D19', '续跑进度字段先验校验')
       found: { 1: null }, pages: { 2: 12 } }, 3), [])
   criterion('D19.d')
 
-  // D19.o–q：根上有 progress_version 的目录，与它丢了的目录。期望只出自判据原文：只认 2；四张表、每个任务一格都不许缺；"none_yet" 只在这一版合法
+  // D19.o–r：根上有 progress_version 的目录，与它丢了的目录。期望只出自判据原文：只认 2；四张表、每个任务一格都不许缺；"none_yet" 只在这一版合法
   {
     const v2 = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ done: [0], progress_version: 2,
       offsets: { 0: 40, 1: 'none_yet' }, answered: { 0: 2, 1: 'none_yet' }, found: { 0: null, 1: 'none_yet' }, pages: { 0: 2, 1: 'none_yet' }, ...over })
@@ -9750,6 +9750,7 @@ suite('D19', '续跑进度字段先验校验')
   criterion('D19.o')
   criterion('D19.p')
   criterion('D19.q')
+  criterion('D19.r')
 
   // D19.k：进度键写了不止一次。JSON.parse 只留最后一处 —— "found":{"917":1e400,"917":4.00e1} 读进来是合法的 40，1e400 不见了。
   // 走 collect 与 render 的同一接法（readCostDocument 读入，按原文 token 与原文里的重复键判）。期望只来自判据原文与下面写进夹具的字面值：

@@ -489,7 +489,7 @@ export interface TaskState {
   done: number[]
 
   /**
-   * D6.ac、D19.o–q：下面四张进度表是哪一版记法。`2` ＝ 每个任务每张表都有一格，还没有记录的写 `"none_yet"`；
+   * D6.ac、D19.o–r：下面四张进度表是哪一版记法。`2` ＝ 每个任务每张表都有一格，还没有记录的写 `"none_yet"`；
    * 缺席 ＝ 这个字段加进来之前建的目录，照旧记法读（键在不在），collect 续跑也不给它补（ADR-283）。
    * 两种记法怎么写、怎么读只在 `lib/progress-format.ts`。
    */
