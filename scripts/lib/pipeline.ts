@@ -316,33 +316,42 @@ export function searchOrder(state: TaskState): number[] {
   return state.tasks.map((_, i) => i).sort((a, b) => pages[a] - pages[b] || a - b)
 }
 
-/** 任务现状那半句（F10.a／b）：`qualified` 是达标判断数的那个数，收下与拒绝都报同一个 */
-const targetNow = (qualified: number) => `已采到 ${qualified} 位（粉丝数不合格的不算，还没查到粉丝数的算）`
+/** 目标再高也不受达标限制时，续跑还会搜几个词 —— 与「续跑会去抓哪些」同一份判定，只把目标当成够不着 */
+const searchableIfRaised = (state: TaskState, qualified: number): number =>
+  keywordsResumeWillRun({ ...state, target_count: Infinity }, qualified).length
+
+/**
+ * 任务现状那半句（F10.a／b）：已有几位、还能接着搜几个词。**问现状、拒绝、调高三处都用这一句**，
+ * Agent 照它分路，不从退出码和别的措辞里猜还能不能搜。`qualified` 是达标判断数的那个数。
+ */
+function targetNow(state: TaskState, qualified: number): string {
+  const left = searchableIfRaised(state, qualified)
+  return `已采到 ${qualified} 位（粉丝数不合格的不算，还没查到粉丝数的算），`
+    + (left ? `还能接着搜的关键词 ${left} 个`
+      : `没有能接着搜的关键词${firstPagePending(state) === null ? '（没有分页记录，查过哪些无从确认）' : ''}，要更多人得用新关键词另建一个任务`)
+}
 
 /**
  * 能不能把目标人数调到 `target`（F10.b）；可以时返回 undefined，在改动 `state` 之前问。
- * 没写人数（undefined）也在这里拒绝：Agent 靠它不花钱就问到现在的目标与已有人数，再算新总数。
- * 与现目标相同、但人还没找够时放行。已经够了时拒绝：照收只会马上说达标，用户以为为他多找过一遍了。
- * 但「够了」不等于续跑什么都不搜 —— 一次都没搜过的词照样会去搜（F9），所以去掉 `--target` 会发生什么按续跑那一份判定说。
+ * 没写人数（undefined）也在这里拒绝：Agent 靠它不花钱就问到现状，再算新总数。
+ * 一个词都不能再搜、或人数已经到了，照收只会马上收尾，用户以为为他多找过一遍了，所以拒绝。
+ * 与现目标相同、人还没找够、还有词可搜时放行。去掉 `--target` 会发生什么，按续跑那一份判定说（F9.c）。
  */
 export function raiseTargetProblem(target: number | undefined, state: TaskState, qualified: number): string | undefined {
-  const now = `现在的目标是 ${state.target_count} 人，${targetNow(qualified)}`
+  const now = `现在的目标是 ${state.target_count} 人，${targetNow(state, qualified)}`
   if (target === undefined) return `--target 缺少人数（调高后一共要多少人）。${now}`
   if (target < state.target_count) return `--target ${target} 比现在的目标少；它只用来调高，不想再找就直接用已有名单。${now}`
-  if (target > qualified) return undefined
-  const left = keywordsResumeWillRun(state, qualified).length
-  return `--target ${target} 不用调，人数已经到了。${now}。要再多找，给一个比 ${qualified} 大的总数；`
-    + (left ? `另有 ${left} 个关键词一次都没搜过，去掉 --target 续跑就会搜它们，要花钱` : '去掉 --target 续跑不再搜索，只补没补完的资料，补资料也要花钱')
+  const searchable = searchableIfRaised(state, qualified) > 0
+  if (searchable && target > qualified) return undefined
+  const plain = keywordsResumeWillRun(state, qualified).length
+  return `--target ${target} ${searchable ? `不用调，人数已经到了；要再多找，给一个比 ${qualified} 大的总数` : '没有用，调高也不会多搜'}。${now}。`
+    + (plain ? `去掉 --target 续跑会给 ${plain} 个还没拿到第一页的关键词补搜，要花钱` : '去掉 --target 续跑不再搜索，只给资料没补完的人补资料（有这样的人才花钱）')
 }
 
-/** 调高目标时说给用户的那句话（F10.a），在改动 `state` 之前问。一个词都不会再搜时明说原因，免得以为再跑就会多出人 */
+/** 调高目标时说给用户的那句话（F10.a），在改动 `state` 之前问 */
 export function raiseTargetLine(state: TaskState, target: number, qualified: number): string {
-  const left = keywordsResumeWillRun({ ...state, target_count: target }, qualified).length
   return (target === state.target_count ? `目标人数仍是 ${target}` : `目标人数 ${state.target_count} → ${target}`)
-    + `，${targetNow(qualified)}；`
-    + (left ? `还能接着搜的关键词 ${left} 个`
-      : (firstPagePending(state) === null ? '这个任务没有分页记录，哪些关键词查过无从确认，所以都不再搜' : '这个任务已经没有能接着搜的关键词')
-        + '，要更多人得用新关键词另建一个任务')
+    + `，${targetNow(state, qualified)}`
 }
 
 export function pendingKeywords(state: TaskState): string[] {

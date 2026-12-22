@@ -100,7 +100,7 @@
 | `scripts/lib/search-tasks.ts` | 逻辑 | D16 P1 | 任务列表与三个必填字段的判定；不补、不改写 |
 | `scripts/lib/resume-progress.ts` | 逻辑 | D19 P1 | 恢复已有采集任务与 render 导出前按有效任务数只读校验原始进度，进度键写重复也拒；enrich 与 `calibration version` 写回前只用其中判重复的一半；缺表保留未知 |
 | `scripts/lib/duplicate-keys.ts` | 逻辑 | D27 D28 P1 P3 | task.json 与 collect --config、probe 读的配置任一层写重复的键逐处成问题：位置、次数与按先后的每一处原文；可跳过 D19.k 那几处，留给进度判据报；找不到原文判为无从核对；不改输入 |
-| `scripts/lib/config-input.ts` | 逻辑 | D17 D30 F10 P1 | 另判续跑的 `--target` 认不认这个写法（F10.b；能不能调到这个数由 `pipeline.ts` 的 `raiseTargetProblem` 判）。按 new / resume / probe 角色只读原始市场与人数，collect 两种角色另查可选的发件人姓名（出现就须是非空白字符串）；不填缺省，collect 与 probe 在应用缺省和产生副作用前调用 |
+| `scripts/lib/config-input.ts` | 逻辑 | D17 D30 F10 P1 | 按 new / resume / probe 角色只读原始市场与人数，collect 两种角色另查可选的发件人姓名（出现就须是非空白字符串）；不填缺省，collect 与 probe 在应用缺省和产生副作用前调用。另认续跑的 `--target` 这个写法（F10.b；能不能调到这个数由 `pipeline.ts` 的 `raiseTargetProblem` 判） |
 | `scripts/lib/brand-calibration.ts` | 逻辑 | D20 P1 | 只读检查任务级可选品牌输入的形状和来源性质；结构合规且 version 为内容哈希时另按内容复算，不改写输入、不补字段；collect、enrich、render 共用两项判定，人工反馈模板命令只用结构判定；不替 Agent 判断偏好是否合适或事实是否已证实 |
 | `scripts/lib/content-hash.ts` | 逻辑 | D20 | 规范化 JSON（对象键逐码点排序、数组保持原顺序、无空白、标量照 `JSON.stringify`）与 `sha256:` 内容哈希；批次 A 只有这一份实现，不读写文件 |
 | `scripts/lib/review.ts` | 逻辑 | D21 D22 P1 P2 | 任务级 Agent 评审正本的严格读写、平台身份及候选轮次冻结；旧池先于新池，已冻结来源不回填，读写只核快照结构，当前任务来源一致性由持有任务状态的调用方核验；不读写采集原件或人工反馈 |
@@ -602,8 +602,9 @@ enrich 与 render 同样使用 `taskListProblems` 校验原样任务列表；与
 显式 null 不是缺席，旧任务不套这些缺省；人数为 0 仍受 F9 第一页保证及其预算边界约束。
 
 collect 续跑可以带 `--target N` 调高目标人数（F10，ADR-282）：N 是调高后的总数，只收十进制正整数，不改总预算。
-缺人数、写法不对（含 `--target=N`）、比现在的目标小、不大于已采到粉丝数合格的人数、没和 `--resume` 一起用，都退出 2，零预留、零请求，task.json 与评审正本不动；
-缺人数、比现在的目标小、人已经够了这三种，stderr 写出现在的目标与已采到的人数 —— Agent 靠不写人数的那一次不花钱问到这两个数；人已经够了而还有词一次都没搜过时，写明去掉 `--target` 续跑会搜它们、要花钱。收下后 stderr 写一行「目标人数 旧 → 新」，带现有合格人数与还能接着搜的关键词个数。
+缺人数、写法不对（含 `--target=N`）、比现在的目标小、不大于已采到粉丝数合格的人数、一个能接着搜的关键词都没有、没和 `--resume` 一起用，都退出 2，零预留、零请求，task.json 与评审正本不动。
+问现状（不写人数）、因为目标太小或人已经够了或没词可搜而拒绝、收下，这几处 stderr 带的是同一句现状：已采到几位、还能接着搜的关键词几个，没有时说要用新关键词另建任务。
+这句只在 `pipeline.ts` 的 `targetNow` 写一份，Skill 照它分路，不从退出码推断还能不能搜。收下后另写「目标人数 旧 → 新」。
 
 退出码按可行动的原因区分，collect、enrich、probe、render 共用这一套（ADR-193，名字在 `scripts/lib/exit-codes.ts`）：
 

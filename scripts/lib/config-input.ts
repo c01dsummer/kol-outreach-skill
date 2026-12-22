@@ -54,7 +54,7 @@ export function configFieldProblems(
  * 没写人数时交回 undefined，由 `raiseTargetProblem` 连同任务现状一起拒绝。
  */
 export function parseTargetArg(text: string | undefined, resuming: boolean): number | undefined {
-  if (!resuming) throw new Error(`--target ${text ?? '（没写人数）'} 用不上：它只用于 --resume 续跑，新建任务的目标人数写在配置的 target_count 里`)
+  if (!resuming) throw new Error(`--target 只用于 --resume 续跑，这里给的是 ${text ?? '（没写人数）'}；新建任务的目标人数写在配置的 target_count 里`)
   if (text === undefined) return undefined
   const target = /^[1-9]\d*$/.test(text) ? Number(text) : NaN
   if (!Number.isSafeInteger(target)) throw new Error(`--target 必须是正整数（调高后一共要多少人），与人数之间隔一个空格，这里是 ${text}`)
