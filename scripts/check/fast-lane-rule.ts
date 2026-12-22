@@ -21,7 +21,7 @@
  * 只看提交了的（改动前那个提交到 HEAD），工作区里没提交的不算。
  */
 
-import { cellsOf } from './adr-fact-table.js'
+import { rowCells, rowNumber } from './adr-plain-index.js'
 import { statusLines } from './debt-rule.js'
 import { trailerLines } from './trailer.js'
 
@@ -135,16 +135,15 @@ export function oneLineAdded(before: string, after: string): string | undefined 
  */
 export function oweCellFaults(before: string, after: string, nums: ReadonlySet<number>, added: number | undefined): string[] {
   const b = lines(before), a = lines(after)
-  const numOf = (l: string) => { const m = /^\| ADR-(\d+) \|/.exec(l); return m ? Number(m[1]) : undefined }
   if (added !== undefined) {
-    const at = a.findIndex(l => numOf(l) === added)
+    const at = a.findIndex(l => rowNumber(l) === added)
     if (at < 0) return [`少了 ADR-${added} 那一行`]
     a.splice(at, 1)
   }
   if (a.length !== b.length) return ['多了或少了别的行']
   return a.filter((l, i) => {
     if (l === b[i]) return false
-    const was = cellsOf(b[i]), now = cellsOf(l), num = numOf(l)
+    const was = rowCells(b[i]), now = rowCells(l), num = rowNumber(l)
     return num === undefined || !nums.has(num) || was.length !== 4 || now.length !== 4 || was.slice(0, 3).some((c, k) => c !== now[k])
   })
 }

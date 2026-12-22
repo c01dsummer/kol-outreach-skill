@@ -27,6 +27,13 @@ const visibleText = (tokens: readonly Token[]): string =>
 const blankCell = (c: string): boolean => ['', '-', '—', '–'].includes(visibleText(Lexer.lexInline(c)).replace(/&nbsp;/gi, '').trim())
 /** 目录行：第一格是 `ADR-<编号>`（编号可带前导零，与记录文件名一致） */
 const ROW_RE = /^ADR-(\d+)$/
+/** 目录一行的各格。开头那根竖线 GFM 允许省略；`cellsOf` 从第二个字起读，省了就先补上，免得把编号头一个字吃掉 */
+export const rowCells = (raw: string): string[] => cellsOf(raw.trim().startsWith('|') ? raw : `|${raw.trim()}`)
+/** 目录一行写的是哪条记录；不是目录行交回 undefined */
+export const rowNumber = (raw: string): number | undefined => {
+  const m = ROW_RE.exec(rowCells(raw)[0] ?? '')
+  return m ? Number(m[1]) : undefined
+}
 
 /** 「还欠什么」那一格的开头：还有开着的写「开着 N 张」，一张都没有的写「无」或「无欠条」；两种后面都只许接全角的冒号、括号、逗号、分号、句号，或就此结束 */
 const OPEN_RE = /^开着 (\d+) 张(?=[：（，；。]|$)/
@@ -85,8 +92,7 @@ export function plainIndexFaults(nums: readonly number[], text: string | undefin
     const rows = directory.token.raw.split('\n').slice(2).filter(l => l.trim() !== '')
     rows.forEach((raw, k) => {
       const at = directory!.line + 2 + k
-      // 开头那根竖线 GFM 允许省略；`cellsOf` 从第二个字起读，省了就先补上，免得把编号头一个字吃掉
-      const cells = cellsOf(raw.trim().startsWith('|') ? raw : `|${raw.trim()}`)
+      const cells = rowCells(raw)
       const m = ROW_RE.exec(cells[0] ?? '')
       if (!m) { faults.push(`${PLAIN_INDEX_FILE} 第 ${at} 行第一格应是 \`ADR-<编号>\``); return }
       const num = Number(m[1])

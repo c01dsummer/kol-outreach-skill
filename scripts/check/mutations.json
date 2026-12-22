@@ -37984,6 +37984,18 @@
       ]
     },
     {
+      "id": "M-H281-z",
+      "req": "harness",
+      "why": "欠条快车道不认省了开头竖线的目录行，目录检查认的写法到这里被拦",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "num = rowNumber(l)",
+      "replace": "num = l.startsWith('|') ? rowNumber(l) : undefined",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录那一行省了开头的竖线，只改那一格过、改了别的格红"
+      ]
+    },
+    {
       "id": "M-H235-r",
       "req": "harness",
       "why": "夹具不挡用户级的忽略文件 —— 本机那份忽略文件写了 scripts/ 时，玩具仓库的提交是空的，体量断言跟着失真",
