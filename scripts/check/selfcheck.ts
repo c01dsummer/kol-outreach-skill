@@ -3808,6 +3808,18 @@ group('first-page-before-target-stop', [], () => {
             `花了 ${tight.cost_estimate_usd}/${tight.budget_usd}，那句话说的是`
             + `「${tightRun.stderr.split('\n').find(l => l.includes('续跑')) ?? '（没说）'}」`
             + ' —— 第一页保证在达标判断之前生效，不在预算之前；少报一个，那个词的第一页就永远丢了')
+      // F9.g：同一跑里，排在前面的三个 TikTok 词各搜过一页（假供应商说还有下一页，所以没跑完），
+      // 后面三个 Instagram 词一次都没搜。两种都在 pending_keywords 里，分组要分得出来。
+      const groups = tight.pending_by_status
+      const words = (list: unknown): string[] => Array.isArray(list)
+        ? list.map(l => /「(.+)」/.exec(String(l))?.[1] ?? String(l)) : ['（不是列表）']
+      named('预算先用尽时，汇总把没搜过的词和搜过没跑完的词分开列',
+            tight.pending_keywords?.length === F9_TASKS
+            && isDeepStrictEqual(words(groups?.unqueried), ['f9k1', 'f9k3', 'f9k5'])
+            && isDeepStrictEqual(words(groups?.queried), ['f9k0', 'f9k2', 'f9k4'])
+            && isDeepStrictEqual(groups?.unknown, []),
+            `pending_keywords ${JSON.stringify(tight.pending_keywords)}，pending_by_status ${JSON.stringify(groups)}`
+            + ' —— 分不开的话，用户不知道哪些方向是真没看过')
     }
   }
 
@@ -3913,6 +3925,7 @@ group('first-page-before-target-stop', [], () => {
   criterion('F9.a')
   criterion('F9.b')
   criterion('F9.d')
+  criterion('F9.g')
   criterion('F9.e')
 })
 
