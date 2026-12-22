@@ -9,7 +9,7 @@ import {
 } from './score.js'
 import { filterByMemory, type MemoryStatus } from './memory.js'
 import { sortForOutput } from './rows.js'
-import { costView } from './budget.js'
+import { costView, newLimitWouldFix } from './budget.js'
 import { normalizedAccountKey, type AgentReviewDocument } from './review.js'
 import type { ManualFeedbackRow } from './manual-feedback.js'
 
@@ -153,11 +153,12 @@ export function keywordsResumeWillRun(state: TaskState, qualified: number): stri
 }
 
 /**
- * 续跑时还能请求的任务 —— 判定用调度那一份 `canRequestPage`（ADR-111 第二节）；续跑时手里一律没有令牌。
- * 与「不在 done 里的」只差一种：抓过页、手里没令牌的 IG 任务，续跑记进 done、一次请求都不发（D6.v）。
+ * 续跑时还能请求的任务 —— 判定用调度那两份 `underPageCap`、`canRequestPage`（ADR-111 第二节）；续跑时手里一律没有令牌。
+ * 与「不在 done 里的」差两种，续跑都记进 done、一次请求都不发：页数已达上限或无从确认的（D6.h／D6.m），
+ * 抓过页、手里没令牌的 IG 任务（D6.v）。
  */
 function requestableOnResume(state: TaskState): string[] {
-  return state.tasks.flatMap((t, i) => canRequestPage(state, i, undefined) ? [taskLabel(t, i)] : [])
+  return state.tasks.flatMap((t, i) => underPageCap(state, i) && canRequestPage(state, i, undefined) ? [taskLabel(t, i)] : [])
 }
 
 /**
@@ -304,6 +305,79 @@ export function canRequestPage(state: TaskState, i: number, token: string | unde
   return !(i in offsets) || token !== undefined
 }
 
+/**
+ * 一轮里先抓谁（F10.d）：累计页数少的先抓，一样多的照任务列表的先后；页数无从确认的排最后（它们本来就不再翻页，D6.m）。
+ *
+ * 新任务里每一轮开始时还没跑完的任务页数都相同，顺序就是任务列表的先后。续跑不同：上一跑多半断在半圈中间，
+ * 从头走一遍会让排在前面、已经多抓过一页的词先吃掉新加的名额，后面的词一直少一页（ADR-94 那张欠条的后半句）。
+ */
+export function searchOrder(state: TaskState): number[] {
+  const pages = state.tasks.map((_, i) => pagesFetched(state, i) ?? MAX_PAGES)
+  return state.tasks.map((_, i) => i).sort((a, b) => pages[a] - pages[b] || a - b)
+}
+
+/** 费用账现在为什么不能付下一次请求（账缺失、对不上、有没结清的预留）；能付时返回 undefined。钱够不够不在这里判 */
+function costBlock(cost: ReturnType<typeof costView>): string | undefined {
+  if (cost.cost_status !== 'known') return cost.cost_problems.map(p => `${p.path}：${p.reason}`).join('；')
+  return cost.cost_pending_usd !== '0' ? '存在未结预留，须先核清该次请求的费用' : undefined
+}
+
+/** 怎么都付不了：费用账现在不能付，定新的总上限也修不好。定了就能付的那一种不算（`newLimitWouldFix`） */
+const cannotPay = (state: TaskState): string | undefined =>
+  newLimitWouldFix(state) ? undefined : costBlock(costView(state))
+
+/** 把目标调高以后续跑还能搜几个词 —— 与「续跑会去抓哪些」同一份判定，只把目标当成够不着；怎么都付不了时一个都搜不了 */
+const searchableIfRaised = (state: TaskState, qualified: number): number =>
+  cannotPay(state) !== undefined ? 0 : keywordsResumeWillRun({ ...state, target_count: Infinity }, qualified).length
+
+/**
+ * 任务现状那半句（F10.a／e）：已有几位、还能接着搜几个词、钱用到哪了。**问现状、拒绝、调高三处都用这一句**，
+ * Agent 照它分路，不从退出码和别的措辞里猜还能不能搜。`qualified` 是达标判断数的那个数。
+ */
+function targetNow(state: TaskState, qualified: number): string {
+  const cost = costView(state), dead = cannotPay(state)
+  const left = searchableIfRaised(state, qualified)
+  const none = [
+    firstPagePending(state) === null ? '没有分页记录，查过哪些无从确认' : '',
+    dead !== undefined ? `费用账核不了，不能再发付费请求：${dead}` : '',
+  ].filter(Boolean).join('；')
+  return `已采到 ${qualified} 位（粉丝数不合格的不算，还没查到粉丝数的算），`
+    + (left ? `还能接着搜的关键词 ${left} 个` : `没有能接着搜的关键词${none && `（${none}）`}，要更多人得用新关键词另建一个任务`)
+    + (dead !== undefined ? ''
+      : newLimitWouldFix(state) ? `；任务里两处总上限对不上，要加 --budget <新总上限> 才能再发付费请求`
+        : `；估算占用 $${cost.cost_estimate_usd} / 总上限 $${cost.budget_usd}`)
+}
+
+/**
+ * 能不能把目标人数调到 `target`（F10.b／e／f／g）；可以时返回 undefined，在改动 `state` 之前问。
+ * 没写人数（undefined）也在这里拒绝：Agent 靠它不花钱就问到现状，再算新总数。
+ * 一个词都不能再搜、或人数已经到了，照收只会马上收尾，用户以为为他多找过一遍了，所以拒绝。
+ * 与现目标相同、人还没找够、还有词可搜时放行。去掉 `--target` 会发生什么，按续跑那一份判定说（F9.c）。
+ * `newLimit`：同一条命令带了 `--budget`。两处总上限对不上的任务，带了才收。
+ */
+export function raiseTargetProblem(
+  target: number | undefined, state: TaskState, qualified: number, newLimit: boolean,
+): string | undefined {
+  const now = `现在的目标是 ${state.target_count} 人，${targetNow(state, qualified)}`
+  if (target === undefined) return `--target 缺少人数（调高后一共要多少人）。${now}`
+  if (target < state.target_count) return `--target ${target} 比现在的目标少；它只用来调高，不想再找就直接用已有名单。${now}`
+  const searchable = searchableIfRaised(state, qualified) > 0
+  const limitFirst = newLimitWouldFix(state) && !newLimit
+  if (searchable && target > qualified) return limitFirst ? `--target ${target} 要与 --budget <新总上限> 一起给。${now}` : undefined
+  const plain = keywordsResumeWillRun(state, qualified).length
+  const without = cannotPay(state) !== undefined ? '去掉 --target 续跑也不会再搜、再补资料'
+    : (plain ? `去掉 --target 续跑会给 ${plain} 个还没拿到第一页的关键词补搜，要花钱`
+      : '去掉 --target 续跑不再搜索，只给资料没补完的人补资料（有这样的人才花钱）')
+      + (limitFirst ? '；同样要加 --budget' : '')
+  return `--target ${target} ${searchable ? `不用调，人数已经到了；要再多找，给一个比 ${qualified} 大的总数` : '没有用，调高也不会多搜'}。${now}。${without}`
+}
+
+/** 调高目标时说给用户的那句话（F10.a），在改动 `state` 之前问 */
+export function raiseTargetLine(state: TaskState, target: number, qualified: number): string {
+  return (target === state.target_count ? `目标人数仍是 ${target}` : `目标人数 ${state.target_count} → ${target}`)
+    + `，${targetNow(state, qualified)}`
+}
+
 export function pendingKeywords(state: TaskState): string[] {
   return state.tasks.flatMap((t, i) => !state.done.includes(i) ? [taskLabel(t, i)] : [])
 }
@@ -360,13 +434,10 @@ export function resumeCostLine(
   const keywordsLeft = keywordsResumeWillRun(state, qualified).length
   const profilesLeft = creators.filter(needsProfile).length
   // D6.q/r：待查量仍由原调度判定；费用不可用只限制新增付费，不抹去待查项。
-  const cost = costView(state)
-  const costBlock = cost.cost_status !== 'known'
-    ? cost.cost_problems.map(p => `${p.path}：${p.reason}`).join('；')
-    : cost.cost_pending_usd !== '0' ? '存在未结预留，须先核清该次请求的费用' : undefined
-  const nextRequest = costBlock === undefined
+  const blocked = costBlock(costView(state))
+  const nextRequest = blocked === undefined
     ? '续跑会继续发请求、继续花钱。'
-    : `费用尚无法核验，当前不能新增付费请求：${costBlock}。`
+    : `费用尚无法核验，当前不能新增付费请求：${blocked}。`
   // F9.e：整张分页记录表缺失时**要说出来**。走不到下面那两支 ——
   // 关键词那一半确实为零，但理由是「无从确认」，而下面那句「采集与补全都已跑完」
   // 会被读成「都查过了」，那正是 F9.e 逐字禁的第二种误读。

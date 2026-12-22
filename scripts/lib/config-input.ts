@@ -47,3 +47,16 @@ export function configFieldProblems(
   }
   return out
 }
+
+/**
+ * `--target` 的实参（F10.b）：续跑时目标人数的**新总数**，不是再加几个 —— 与 `--budget` 同一种读法。
+ * 只认十进制正整数；`Number('')` 是 0、`Number('0x50')` 是 80，所以按原文认，不先转换。
+ * 没写人数时交回 undefined，由 `raiseTargetProblem` 连同任务现状一起拒绝。
+ */
+export function parseTargetArg(text: string | undefined, resuming: boolean): number | undefined {
+  if (!resuming) throw new Error(`--target 只用于 --resume 续跑，这里给的是 ${text ?? '（没写人数）'}；新建任务的目标人数写在配置的 target_count 里`)
+  if (text === undefined) return undefined
+  const target = /^[1-9]\d*$/.test(text) ? Number(text) : NaN
+  if (!Number.isSafeInteger(target)) throw new Error(`--target 必须是正整数（调高后一共要多少人），与人数之间隔一个空格，这里是 ${text}`)
+  return target
+}
