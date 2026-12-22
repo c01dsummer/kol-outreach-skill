@@ -1695,6 +1695,66 @@
       ]
     },
     {
+      "id": "M-F9-j",
+      "req": "F9.f",
+      "why": "没跑完的词不看搜过没有、一律列成没搜过：搜过一页的词也说成没查过，用户会以为那个方向还是空白",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "groups[taskQueryStatus(state, i)].push(taskLabel(t, i))",
+      "replace": "groups.unqueried.push(taskLabel(t, i))",
+      "by": "test",
+      "kills": [
+        "没跑完的词分开列：没搜过的一组，搜过没跑完的一组，跑完的哪组都不进"
+      ]
+    },
+    {
+      "id": "M-F9-k",
+      "req": "F9.f",
+      "why": "旧任务目录里没有搜索请求的记录，却把那些词说成没搜过：无从确认被说成了确知",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "groups[taskQueryStatus(state, i)].push(taskLabel(t, i))",
+      "replace": "groups[state.answered === undefined ? 'unqueried' : taskQueryStatus(state, i)].push(taskLabel(t, i))",
+      "by": "test",
+      "kills": [
+        "搜索请求痕迹整张缺失：没跑完的词全归「无从确认」，不说成没搜过"
+      ]
+    },
+    {
+      "id": "M-F9-l",
+      "req": "F9.f",
+      "why": "分组时不去掉已经跑完的词：跑完的也列进「搜过没跑完」，与没跑完的总名单对不上",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "    if (!state.done.includes(i)) groups[",
+      "replace": "    groups[",
+      "by": "test",
+      "kills": [
+        "没跑完的词分开列：没搜过的一组，搜过没跑完的一组，跑完的哪组都不进"
+      ]
+    },
+    {
+      "id": "M-F9-m",
+      "req": "F9.f",
+      "why": "搜没搜过改看分页记录表：请求发了、钱可能花了、没拿回页的词被说成没搜过，与报告里的关键词表对不上",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "groups[taskQueryStatus(state, i)].push(taskLabel(t, i))",
+      "replace": "groups[state.answered == null ? 'unknown' : i in (state.offsets ?? {}) ? 'queried' : 'unqueried'].push(taskLabel(t, i))",
+      "by": "test",
+      "kills": [
+        "发过请求却没拿回页的词算搜过，不看分页记录表"
+      ]
+    },
+    {
+      "id": "M-F9-n",
+      "req": "F9.f",
+      "why": "collect 的汇总不带分组：预算先用尽时，没搜过的词和搜过没跑完的词混在一张名单里分不出来",
+      "file": "scripts/collect.ts",
+      "find": "    pending_by_status: pendingByStatus(state),\n",
+      "replace": "",
+      "by": "selfcheck",
+      "kills": [
+        "预算先用尽时，汇总把没搜过的词和搜过没跑完的词分开列"
+      ]
+    },
+    {
       "id": "M-F1-a",
       "req": "F1.a",
       "why": "开工前的必问表多了一问（不加粗也算）：用户在第一页要多答一个问题",
