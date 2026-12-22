@@ -3919,12 +3919,12 @@ group('first-page-before-target-stop', [], () => {
 // ---- F10：用户说「人不够，再多找点」，续跑时把目标人数调高 ----
 group('raise-target-entry', [], () => {
   // 单元那一头（scripts/test.ts 的 raise-target 组）量判定；这里量入口：真的先存再搜、拒绝时什么都没动、预算没跟着变、先抓少抓的那个词。
-  // 起点：目标 1 已达标（采到 1 位），第一个词抓过两页、第二个词一页 —— 上一跑断在半圈的样子
+  // 起点：目标 1 已达标（合格的 1 位，另有 1 位粉丝太少、不该算），第一个词抓过两页、第二个词一页 —— 上一跑断在半圈的样子
   const raised = (name: string, limit: number, usd: number) => costFixture(`raise-${name}`, knownCosts(limit, []), {
     target_count: 1, budget_usd: usd, done: [],
     tasks: ['ahead', 'behind'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })),
     offsets: { 0: 10, 1: 5 }, pages: { 0: 2, 1: 1 }, answered: { 0: 2, 1: 1 }, found: { 0: 6, 1: 3 },
-  }, [costPerson()])
+  }, [costPerson(), costPerson('tiktok', 'too_small', { followers: 10 })])
   const go = (f: ReturnType<typeof raised>, what: string, args: string[], status: number, extra: NodeJS.ProcessEnv = {}) =>
     runBoth(`collect 调高目标人数：${what}`, [S('collect.ts'), '--resume', f.taskDir, ...args], f.cwd,
       { status, soft: [0, 1, 2, 3, 4, 5, 6, 7].filter(x => x !== status) }, costEnv(f.log, extra))
@@ -3935,7 +3935,7 @@ group('raise-target-entry', [], () => {
     const t = jsonFile(f.task), sum = summaryOf(first.stdout)
     named('collect --resume --target 按新目标接着搜，新目标存进 task.json，stderr 说从几调到几',
       first.status === 4 && sum.stopped === 'target' && sum.target === 2 && t?.target_count === 2
-        && searchHits(f.log) === 1 && first.stderr.includes('目标人数 1 → 2'),
+        && searchHits(f.log) === 1 && first.stderr.includes('目标人数 1 → 2，已采到 1 位'),
       `退出 ${first.status}，stopped=${sum.stopped}，target=${sum.target}，盘上=${t?.target_count}，搜了 ${searchHits(f.log)} 次`)
     // 假供应商在每次请求发出时抄一份盘上的 task.json
     const [seen] = fileText(`${f.log}.events`).split('\n').filter(Boolean).map(l => JSON.parse(l))
@@ -3947,13 +3947,19 @@ group('raise-target-entry', [], () => {
     if (again.ok) named('调高过的目标人数留在任务里，之后不带 --target 续跑仍按它',
       summaryOf(again.stdout).target === 2 && jsonFile(f.task)?.target_count === 2 && searchHits(f.log) === 1,
       `target=${summaryOf(again.stdout).target}，盘上=${jsonFile(f.task)?.target_count}，一共搜了 ${searchHits(f.log)} 次`)
+    const kept = fileText(f.task)
+    const less = go(f, '比现在的目标小', ['--target', '1'], 2)
+    if (less.ok) named('--target 比盘上的目标人数小时以 2 拒绝，任务不变',
+      less.status === 2 && less.stderr.includes('只用来调高') && less.stderr.includes('现在的目标是 2 人') && fileText(f.task) === kept,
+      `退出 ${less.status}：${less.stderr.trim().slice(-200)}`)
   }
 
   const no = raised('refused', 1_000_000, 1)
   const before = fileText(no.task)
   const refusals = [
-    { what: '缺人数', args: ['--target'], says: '缺少人数' },
-    { what: '人已经够了', args: ['--target', '1'], says: '已经采到 1 位' },
+    { what: '缺人数', args: ['--target'], says: '已采到 1 位' },
+    { what: '用等号连着写', args: ['--target=9'], says: '--target=9' },
+    { what: '人已经够了', args: ['--target', '1'], says: '已采到 1 位' },
   ].map(c => ({ ...c, r: go(no, c.what, c.args, 2) }))
   if (refusals.every(c => c.r.ok)) named('--target 被拒时以 2 退出、一次请求都不发、task.json 逐字不变、不写评审正本',
     refusals.every(c => c.r.status === 2 && c.r.stderr.includes(c.says))

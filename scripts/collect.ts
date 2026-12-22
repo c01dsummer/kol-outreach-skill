@@ -24,7 +24,8 @@ import { readCostDocument, readCostLimit, sourceDuplicateKeys, sourceDuplicates,
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import {
   MAX_PAGES, canRequestPage, canonicalReviewLinks, finalize, firstPagePending, igAfterPage, mergePage, mergeProfile, needsProfile,
-  pagesFetched, pendingKeywords, raiseTargetLine, rawSeedFromLegacy, resumeCostLine, reviewRelations, searchOrder, underPageCap,
+  pagesFetched, pendingKeywords, raiseTargetLine, raiseTargetProblem, rawSeedFromLegacy, resumeCostLine, reviewRelations, searchOrder,
+  underPageCap,
 } from './lib/pipeline.js'
 import { MemoryUnreadable } from './lib/memory.js'
 import { lockTaskDir } from './lib/write-lease.js'
@@ -38,7 +39,7 @@ import { creatorKey, textProblem } from './lib/types.js'
 import { asHashtagProblems, igRouteProblems } from './lib/ig-route.js'
 import { taskListProblems } from './lib/search-tasks.js'
 import { EXIT, isSaveFailure, saving } from './lib/exit-codes.js'
-import { configFieldProblems, parseTargetArg, raiseTargetProblem } from './lib/config-input.js'
+import { configFieldProblems, parseTargetArg } from './lib/config-input.js'
 import { brandCalibrationProblems, calibrationVersionProblems } from './lib/brand-calibration.js'
 import { resumeProgressProblems } from './lib/resume-progress.js'
 import { prepareTaskReviews, type TaskReviews } from './lib/task-reviews.js'
@@ -97,10 +98,11 @@ try {
   }
 } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }
 
-// F10.b：--target 只在续跑时用；写法不对、没给数、用在新建上，都在任何副作用之前以 2 拒绝
+// F10.b：--target 只在续跑时用；写法不对（`--target=80` 也算）、用在新建上，都在任何副作用之前以 2 拒绝
 let newTarget: number | undefined
-if (argv.includes('--target')) {
-  try { newTarget = parseTargetArg(arg('--target'), resume !== undefined) }
+const targetFlag = argv.find(a => a === '--target' || a.startsWith('--target='))
+if (targetFlag !== undefined) {
+  try { newTarget = parseTargetArg(targetFlag === '--target' ? arg('--target') : targetFlag, resume !== undefined) }
   catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }
 }
 
@@ -198,8 +200,8 @@ const rawSeed = inputs.rawPresent ? inputs.raw : rawSeedFromLegacy(inputs.previo
 for (const c of rawSeed) creators.set(creatorKey(c), c)
 
 // F10.b：调高目标要在保存评审、改额、预留及请求之前判；够格人数与下面 run() 的达标判断是同一个数
-if (newTarget !== undefined) {
-  const problem = raiseTargetProblem(newTarget, state.target_count, qualified())
+if (targetFlag !== undefined) {
+  const problem = raiseTargetProblem(newTarget, state, qualified())
   if (problem) { console.error(problem); process.exit(2) }
 }
 try { reviews.save(new Date().toISOString()) }

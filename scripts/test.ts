@@ -150,7 +150,7 @@ import { asHashtagProblems, hashtagKeyword, igRouteProblems } from './lib/ig-rou
 import { taskListProblems } from './lib/search-tasks.js'
 import { duplicateProgressProblems, resumeProgressProblems } from './lib/resume-progress.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
-import { configFieldProblems, parseTargetArg, raiseTargetProblem, type ConfigInputRole } from './lib/config-input.js'
+import { configFieldProblems, parseTargetArg, type ConfigInputRole } from './lib/config-input.js'
 import {
   brandCalibrationProblems, calibrationContentVersion, calibrationVersionProblems, isContentVersion,
 } from './lib/brand-calibration.js'
@@ -199,7 +199,7 @@ import { claimsLines, draftClaims, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES } fro
 import { filterByMemory, loadMemory, MemoryUnreadable, recordRecommendations, useMemoryFile } from './lib/memory.js'
 import {
   MAX_PAGES, canRequestPage, finalize, firstPagePending, igAfterPage, keywordsResumeWillRun,
-  keywordRows, mergePage, mergeProfile, needsProfile, pagesFetched, pendingKeywords, raiseTargetLine, rankCreators, rawSeedFromLegacy,
+  keywordRows, mergePage, mergeProfile, needsProfile, pagesFetched, pendingKeywords, raiseTargetLine, raiseTargetProblem, rankCreators, rawSeedFromLegacy,
   searchOrder, taskPlatforms, taskQueryStatus, tierCounts, resumeCostLine, underPageCap,
 } from './lib/pipeline.js'
 import {
@@ -1792,37 +1792,49 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
   }
   eq('--target 收十进制正整数，原样当新的总数', parseTargetArg('80', true), 80)
   eq('--target 不是十进制正整数 → 拒绝并写出原文',
-     ['0', '-5', '1.5', '1e3', '0x50', ' 80', '八十', '9007199254740993']
+     ['0', '-5', '1.5', '1e3', '0x50', ' 80', '八十', '9007199254740993', '--target=80']
        .filter(bad => !(refused(bad).startsWith('--target 必须是正整数') && refused(bad).endsWith(bad))), [])
-  ok('--target 缺人数 → 拒绝', refused(undefined).includes('缺少人数'))
-  ok('--target 用在新建上 → 拒绝，指到配置的 target_count',
-     refused('80', false).includes('--resume') && refused('80', false).includes('target_count'))
-
-  eq('比现在的目标大、人还没够 → 放行', raiseTargetProblem(80, 50, 52), undefined)
-  eq('与现在的目标相同、人还没够 → 放行（预算停下后原样再跑）', raiseTargetProblem(80, 80, 60), undefined)
-  const lower = raiseTargetProblem(40, 50, 10) ?? ''
-  ok('比现在的目标小 → 拒绝，两个数都写出来', lower.includes('40') && lower.includes('50') && lower.includes('只用来调高'))
-  const enough = raiseTargetProblem(80, 50, 80) ?? ''
-  ok('正好等于已有的合格人数 → 拒绝并写出现有人数，不是照跑一遍说达标', enough.includes('已经采到 80 位'))
-  criterion('F10.b')
+  ok('--target 用在新建上 → 拒绝，写出给的值，指到配置的 target_count',
+     ['80', '--resume', 'target_count'].every(x => refused('80', false).includes(x)))
 
   const st = (over: Partial<TaskState> = {}): TaskState => ({
     product: 'p', market: 'US', target_count: 50, budget_usd: 1,
     tasks: ['a', 'b', 'c'].map(keyword => ({ keyword, dimension: 'category' as const, platform: 'tiktok' as const })),
     done: [], offsets: {}, pages: {}, requests: 0, created_at: '', updated_at: '', ...over,
   })
+  const paged = { offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } }
+
+  const why = (target: number | undefined, qualified: number, over: Partial<TaskState> = paged) =>
+    raiseTargetProblem(target, st(over), qualified) ?? '放行'
+  eq('比现在的目标大、人还没够 → 放行', why(80, 52), '放行')
+  eq('与现在的目标相同、人还没够 → 放行（预算停下后原样再跑）', why(50, 40), '放行')
+  ok('比现在的目标小 → 拒绝，两个数都写出来', ['--target 40', '目标是 50 人', '只用来调高'].every(x => why(40, 10).includes(x)))
+  ok('没写人数 → 拒绝，写出现在的目标与已采到的人数', ['缺少人数', '目标是 50 人', '已采到 48 位'].every(x => why(undefined, 48).includes(x)))
+  ok('正好等于已有的合格人数 → 拒绝并写出现有人数，不是照跑一遍说达标',
+     why(80, 80).includes('已采到 80 位') && why(80, 80).includes('不再搜索'))
+  ok('人够了但还有词一次都没搜过 → 照实说去掉 --target 续跑会搜它们、要花钱',
+     why(80, 80, { offsets: { 0: 9 }, pages: { 0: 1 } }).includes('2 个关键词一次都没搜过，去掉 --target 续跑就会搜它们，要花钱'))
+  criterion('F10.b')
+
   eq('新任务：照任务列表的先后', searchOrder(st()), [0, 1, 2])
   eq('页数都一样：照任务列表的先后', searchOrder(st({ offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 1, 1: 1, 2: 1 } })), [0, 1, 2])
   eq('上一跑断在半圈：少抓一页的先抓', searchOrder(st({ offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } })), [1, 2, 0])
   eq('页数无从确认的排最后，不当成 0 页抢先', searchOrder(st({ offsets: { 0: 9, 2: 9 }, pages: { 2: 1 } })), [1, 2, 0])
   criterion('F10.d')
 
-  const paged = { offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } }
   const line = raiseTargetLine(st({ ...paged, done: [2] }), 80, 52)
   ok('调高那句话：原目标、新目标、已有人数、还能搜几个词，按新目标算',
-     line.includes('50 → 80') && line.includes('52 位') && line.includes('接着搜的关键词 2 个'))
+     line.includes('目标人数 50 → 80') && line.includes('已采到 52 位') && line.includes('接着搜的关键词 2 个'))
   const none = raiseTargetLine(st({ ...paged, done: [0, 1, 2] }), 80, 52)
   ok('没有能接着搜的词时明说，指到用新关键词另建任务', none.includes('没有能接着搜的关键词') && none.includes('另建一个任务'))
+
+  ok('目标没变时说「仍是」，不写成从几调到几',
+     raiseTargetLine(st(paged), 50, 40).startsWith('目标人数仍是 50，'))
+  ok('没有分页记录的旧目录：说无从确认，不说成搜到头了',
+     ['没有分页记录', '无从确认'].every(x => raiseTargetLine(st({ offsets: undefined }), 80, 52).includes(x))
+       && !raiseTargetLine(st({ offsets: undefined }), 80, 52).includes('没有能接着搜'))
+  ok('页数到顶或无从确认的词不算还能接着搜',
+     raiseTargetLine(st({ offsets: { 0: 9, 1: 9 }, pages: { 0: MAX_PAGES } }), 80, 52).includes('接着搜的关键词 1 个'))
 
   // ── F10 × P3：调高目标不等于同意多花钱 ──
   // 这里证单元那一半：调高以后，续跑那句话照实说要花钱。预算不变、不够就退 3，由自检组 raise-target-entry 真跑（F10.c）
@@ -1862,7 +1874,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
       tasks: [{ keyword: 'tt', dimension: 'category', platform: 'tiktok' },
               { keyword: 'ig-paged', dimension: 'scene', platform: 'instagram' },
               { keyword: 'ig-fresh', dimension: 'scene', platform: 'instagram' }],
-      offsets: { 0: 20, 1: 1 },
+      offsets: { 0: 20, 1: 1 }, pages: { 0: 1, 1: 1 },   // 缺页数的话 TikTok 那个也读作无从确认、不再翻页（D6.m）
     })
     const left = keywordsResumeWillRun(mixed, 10)
     eq('没达标：抓过页、没令牌的 IG 任务续跑不会再请求，不算进要花钱的那一半', left.length, 2)
@@ -2076,7 +2088,7 @@ suite('D6', '收尾那句话说的是「续跑要不要花钱」—— 两支都
   const line = (o: { qualified?: number; done?: number[]; creators?: Creator[]
                      offsets?: Record<number, number> } = {}) =>
     resumeCostLine('out/x',
-                   st({ done: o.done ?? [], offsets: 'offsets' in o ? o.offsets : { 0: 20, 1: 20 } }),
+                   st({ done: o.done ?? [], offsets: 'offsets' in o ? o.offsets : { 0: 20, 1: 20 }, pages: { 0: 1, 1: 1 } }),
                    o.qualified ?? 10, o.creators ?? [done1])
 
   // 说反了的代价不对称：说成「不花钱」，账单在用户不知情时又长一截；说成
