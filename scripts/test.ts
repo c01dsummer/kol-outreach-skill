@@ -1810,7 +1810,7 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
   const paged = { offsets: { 0: 9, 1: 9, 2: 9 }, pages: { 0: 2, 1: 1, 2: 1 } }
 
   const why = (target: number | undefined, qualified: number, over: Partial<TaskState> = paged) =>
-    raiseTargetProblem(target, st(over), qualified) ?? '放行'
+    raiseTargetProblem(target, st(over), qualified, false) ?? '放行'
   eq('比现在的目标大、人还没够 → 放行', why(80, 52), '放行')
   eq('与现在的目标相同、人还没够 → 放行（预算停下后原样再跑）', why(50, 40), '放行')
   ok('比现在的目标小 → 拒绝，两个数都写出来', ['--target 40', '目标是 50 人', '只用来调高'].every(x => why(40, 10).includes(x)))
@@ -1828,7 +1828,14 @@ suite('F10', '续跑时把目标人数调高：收什么、拒什么、先抓谁
      why(80, 52, { offsets: undefined }).includes('没有分页记录，查过哪些无从确认'))
   ok('费用账核不了 → 不说还能搜，拒绝，也不说去掉 --target 会接着搜或补资料',
      ['没有能接着搜的关键词（费用账核不了', '另建一个任务', '也不会再搜、再补资料']
-       .every(x => (raiseTargetProblem(80, bare(paged), 52) ?? '放行').includes(x)))
+       .every(x => (raiseTargetProblem(80, bare(paged), 52, true) ?? '放行').includes(x)))
+  ok('分页记录与费用账都缺 → 两个原因都写', ['没有分页记录', '费用账核不了']
+     .every(x => (raiseTargetProblem(undefined, bare({ offsets: undefined }), 52, false) ?? '').includes(x)))
+  const conflict = { ...st(paged), budget_usd: 3 } as TaskState
+  const asked = raiseTargetProblem(80, conflict, 52, false) ?? '放行'
+  ok('两处总上限对不上、没给 --budget → 拒绝，叫人一起给，不说没词可搜',
+     asked.includes('要与 --budget <新总上限> 一起给') && asked.includes('接着搜的关键词 3 个') && !asked.includes('另建'))
+  eq('两处总上限对不上、同时给了 --budget → 放行', raiseTargetProblem(80, conflict, 52, true) ?? '放行', '放行')
   ok('问现状时写出钱用到哪了', why(undefined, 48).includes('估算占用 $0 / 总上限 $1'))
   ok('页数到顶或无从确认的词不算还能接着搜',
      why(undefined, 52, { offsets: { 0: 9, 1: 9 }, pages: { 0: MAX_PAGES } }).includes('接着搜的关键词 1 个'))

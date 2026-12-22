@@ -1735,8 +1735,8 @@
       "req": "F10.b",
       "why": "一个词都不能再搜了也放行：目标改高了，一次都没搜就收尾，用户以为又找过一遍了",
       "file": "scripts/lib/pipeline.ts",
-      "find": "  if (searchable && target > qualified) return undefined",
-      "replace": "  if (target > qualified) return undefined",
+      "find": "  if (searchable && target > qualified) return limitFirst",
+      "replace": "  if (target > qualified) return limitFirst",
       "by": "test",
       "kills": [
         "一个词都不能再搜 → 目标给得再高也拒绝，指到用新关键词另建任务，不叫人再给一个更大的数"
@@ -1867,8 +1867,8 @@
       "req": "F10.b",
       "why": "没有分页记录的旧目录只说没有能接着搜的关键词，不说查过哪些无从确认：用户以为这批词都搜过了",
       "file": "scripts/lib/pipeline.ts",
-      "find": "firstPagePending(state) === null ? '（没有分页记录",
-      "replace": "false ? '（没有分页记录",
+      "find": "firstPagePending(state) === null ? '没有分页记录，",
+      "replace": "false ? '没有分页记录，",
       "by": "test",
       "kills": [
         "没有分页记录的旧目录：拒绝并说无从确认"
@@ -1891,8 +1891,8 @@
       "req": "F10.b",
       "why": "入口拿采到的总人数当已有人数：粉丝不合格的也算进去，人还没找够就说已经够了",
       "file": "scripts/collect.ts",
-      "find": "raiseTargetProblem(newTarget, state, qualified())",
-      "replace": "raiseTargetProblem(newTarget, state, creators.size)",
+      "find": "raiseTargetProblem(newTarget, state, qualified(), ",
+      "replace": "raiseTargetProblem(newTarget, state, creators.size, ",
       "by": "selfcheck",
       "kills": [
         "collect --resume --target 按新目标接着搜，新目标存进 task.json，stderr 说从几调到几"
@@ -1927,11 +1927,35 @@
       "req": "F10.b",
       "why": "费用账核不了（账缺失，或强行结束留下没结清的一次）时仍说还能接着搜、还收下新目标：Agent 去问用户加多少钱，用户答应后命令一次都搜不了",
       "file": "scripts/lib/pipeline.ts",
-      "find": "  costBlock(costView(state)) !== undefined ? 0 : keywordsResumeWillRun(",
+      "find": "  cannotPay(state) !== undefined ? 0 : keywordsResumeWillRun(",
       "replace": "  keywordsResumeWillRun(",
       "by": "test",
       "kills": [
         "费用账核不了 → 不说还能搜，拒绝，也不说去掉 --target 会接着搜或补资料"
+      ]
+    },
+    {
+      "id": "M-F10-v",
+      "req": "F10.b",
+      "why": "入口不把「同时给了 --budget」告诉判定：能修好的命令照样被拒，叫用户加一个他已经给了的参数",
+      "file": "scripts/collect.ts",
+      "find": "qualified(), replacementLimit !== undefined)",
+      "replace": "qualified(), false)",
+      "by": "selfcheck",
+      "kills": [
+        "两处总上限对不上时 --target 与 --budget 一起给照样收下、接着搜"
+      ]
+    },
+    {
+      "id": "M-F10-u",
+      "req": "F10.b",
+      "why": "两处总上限对不上、给个新上限就能修好的任务，说成费用账核不了、没词可搜：用户放弃一个还能用的任务，另建一个把付过钱的第一页再买一遍",
+      "file": "scripts/lib/pipeline.ts",
+      "find": "  newLimitWouldFix(state) ? undefined : costBlock(costView(state))",
+      "replace": "  costBlock(costView(state))",
+      "by": "test",
+      "kills": [
+        "两处总上限对不上、同时给了 --budget → 放行"
       ]
     },
     {

@@ -3992,6 +3992,12 @@ group('raise-target-entry', [], () => {
       jsonFile(tight.task)?.target_count === 20 && jsonFile(tight.task)?.budget_usd === 0.002,
       `盘上 target_count=${jsonFile(tight.task)?.target_count}，budget_usd=${jsonFile(tight.task)?.budget_usd}`)
   }
+  // 根上的总预算与账上的上限对不上：给一个新总上限就能修好，不许因此拒绝调高
+  const mixed = raised('conflict', 1_000_000, 3)
+  const fixed = go(mixed, '两处总上限对不上，同时给新的', ['--target', '2', '--budget', '1'], 4)
+  if (fixed.ok) named('两处总上限对不上时 --target 与 --budget 一起给照样收下、接着搜',
+    fixed.status === 4 && jsonFile(mixed.task)?.target_count === 2 && jsonFile(mixed.task)?.budget_usd === 1 && searchHits(mixed.log) === 1,
+    `退出 ${fixed.status}，target_count=${jsonFile(mixed.task)?.target_count}，budget_usd=${jsonFile(mixed.task)?.budget_usd}，搜了 ${searchHits(mixed.log)} 次`)
   // 发请求途中被强行结束留下的没结清的一次：续跑付不了钱，调高要拒绝，并照实说
   const stuck = costFixture('raise-pending',
     knownCosts(1_000_000, [], { endpoint: TT_PROFILE, price_version: COST_VERSION, unit_micro_usd: 1000, attempt_id: 1 }),

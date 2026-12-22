@@ -9,7 +9,7 @@ import {
 } from './score.js'
 import { filterByMemory, type MemoryStatus } from './memory.js'
 import { sortForOutput } from './rows.js'
-import { costView } from './budget.js'
+import { costView, newLimitWouldFix } from './budget.js'
 import { normalizedAccountKey, type AgentReviewDocument } from './review.js'
 import type { ManualFeedbackRow } from './manual-feedback.js'
 
@@ -322,22 +322,30 @@ function costBlock(cost: ReturnType<typeof costView>): string | undefined {
   return cost.cost_pending_usd !== '0' ? '存在未结预留，须先核清该次请求的费用' : undefined
 }
 
-/** 把目标调高以后续跑还能搜几个词 —— 与「续跑会去抓哪些」同一份判定，只把目标当成够不着；费用账付不了时一个都搜不了 */
+/** 怎么都付不了：费用账现在不能付，定新的总上限也修不好。定了就能付的那一种不算（`newLimitWouldFix`） */
+const cannotPay = (state: TaskState): string | undefined =>
+  newLimitWouldFix(state) ? undefined : costBlock(costView(state))
+
+/** 把目标调高以后续跑还能搜几个词 —— 与「续跑会去抓哪些」同一份判定，只把目标当成够不着；怎么都付不了时一个都搜不了 */
 const searchableIfRaised = (state: TaskState, qualified: number): number =>
-  costBlock(costView(state)) !== undefined ? 0 : keywordsResumeWillRun({ ...state, target_count: Infinity }, qualified).length
+  cannotPay(state) !== undefined ? 0 : keywordsResumeWillRun({ ...state, target_count: Infinity }, qualified).length
 
 /**
  * 任务现状那半句（F10.a／b）：已有几位、还能接着搜几个词、钱用到哪了。**问现状、拒绝、调高三处都用这一句**，
  * Agent 照它分路，不从退出码和别的措辞里猜还能不能搜。`qualified` 是达标判断数的那个数。
  */
 function targetNow(state: TaskState, qualified: number): string {
-  const cost = costView(state), blocked = costBlock(cost)
+  const cost = costView(state), dead = cannotPay(state)
   const left = searchableIfRaised(state, qualified)
-  const none = blocked !== undefined ? `（费用账核不了，不能再发付费请求：${blocked}）`
-    : firstPagePending(state) === null ? '（没有分页记录，查过哪些无从确认）' : ''
+  const none = [
+    firstPagePending(state) === null ? '没有分页记录，查过哪些无从确认' : '',
+    dead !== undefined ? `费用账核不了，不能再发付费请求：${dead}` : '',
+  ].filter(Boolean).join('；')
   return `已采到 ${qualified} 位（粉丝数不合格的不算，还没查到粉丝数的算），`
-    + (left ? `还能接着搜的关键词 ${left} 个` : `没有能接着搜的关键词${none}，要更多人得用新关键词另建一个任务`)
-    + (blocked === undefined ? `；估算占用 $${cost.cost_estimate_usd} / 总上限 $${cost.budget_usd}` : '')
+    + (left ? `还能接着搜的关键词 ${left} 个` : `没有能接着搜的关键词${none && `（${none}）`}，要更多人得用新关键词另建一个任务`)
+    + (dead !== undefined ? ''
+      : newLimitWouldFix(state) ? `；任务里两处总上限对不上，要加 --budget <新总上限> 才能再发付费请求`
+        : `；估算占用 $${cost.cost_estimate_usd} / 总上限 $${cost.budget_usd}`)
 }
 
 /**
@@ -345,17 +353,22 @@ function targetNow(state: TaskState, qualified: number): string {
  * 没写人数（undefined）也在这里拒绝：Agent 靠它不花钱就问到现状，再算新总数。
  * 一个词都不能再搜、或人数已经到了，照收只会马上收尾，用户以为为他多找过一遍了，所以拒绝。
  * 与现目标相同、人还没找够、还有词可搜时放行。去掉 `--target` 会发生什么，按续跑那一份判定说（F9.c）。
+ * `newLimit`：同一条命令带了 `--budget`。两处总上限对不上的任务，带了才收。
  */
-export function raiseTargetProblem(target: number | undefined, state: TaskState, qualified: number): string | undefined {
+export function raiseTargetProblem(
+  target: number | undefined, state: TaskState, qualified: number, newLimit: boolean,
+): string | undefined {
   const now = `现在的目标是 ${state.target_count} 人，${targetNow(state, qualified)}`
   if (target === undefined) return `--target 缺少人数（调高后一共要多少人）。${now}`
   if (target < state.target_count) return `--target ${target} 比现在的目标少；它只用来调高，不想再找就直接用已有名单。${now}`
   const searchable = searchableIfRaised(state, qualified) > 0
-  if (searchable && target > qualified) return undefined
+  const limitFirst = newLimitWouldFix(state) && !newLimit
+  if (searchable && target > qualified) return limitFirst ? `--target ${target} 要与 --budget <新总上限> 一起给。${now}` : undefined
   const plain = keywordsResumeWillRun(state, qualified).length
-  const without = costBlock(costView(state)) !== undefined ? '去掉 --target 续跑也不会再搜、再补资料'
-    : plain ? `去掉 --target 续跑会给 ${plain} 个还没拿到第一页的关键词补搜，要花钱`
-      : '去掉 --target 续跑不再搜索，只给资料没补完的人补资料（有这样的人才花钱）'
+  const without = cannotPay(state) !== undefined ? '去掉 --target 续跑也不会再搜、再补资料'
+    : (plain ? `去掉 --target 续跑会给 ${plain} 个还没拿到第一页的关键词补搜，要花钱`
+      : '去掉 --target 续跑不再搜索，只给资料没补完的人补资料（有这样的人才花钱）')
+      + (limitFirst ? '；同样要加 --budget' : '')
   return `--target ${target} ${searchable ? `不用调，人数已经到了；要再多找，给一个比 ${qualified} 大的总数` : '没有用，调高也不会多搜'}。${now}。${without}`
 }
 

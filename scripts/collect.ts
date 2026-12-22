@@ -201,7 +201,7 @@ for (const c of rawSeed) creators.set(creatorKey(c), c)
 
 // F10.b：调高目标要在保存评审、改额、预留及请求之前判；够格人数与下面 run() 的达标判断是同一个数
 if (targetFlag !== undefined) {
-  const problem = raiseTargetProblem(newTarget, state, qualified())
+  const problem = raiseTargetProblem(newTarget, state, qualified(), replacementLimit !== undefined)
   if (problem) { console.error(problem); process.exit(2) }
 }
 try { reviews.save(new Date().toISOString()) }
