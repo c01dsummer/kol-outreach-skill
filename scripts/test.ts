@@ -9738,6 +9738,13 @@ suite('D19', '续跑进度字段先验校验')
     eq('progress_version 按数字原文认：2.0 就是 2；2.00000000000000000001 读入后舍入成 2，仍拒绝并印原文',
       [problemsOf('2.0').length, problemsOf('2.00000000000000000001').map(p => p.includes('2.00000000000000000001'))], [0, [true]])
   }
+  eq('progress_version 是更新的版本：叫人换那一版来跑；是别的坏值：叫人只改回这个字段、不要整份换回旧文件',
+    [3, 1, null, '2', 2.5].map(version => {
+      const [p] = resumeProgressProblems({ done: [], progress_version: version }, 1)
+      return [p.includes('更新的版本'), p.includes('不要整份换回旧文件')]
+    }), [[true, false], [false, true], [false, true], [false, true], [false, true]])
+  eq('progress_version 不认得时四张表不再往下判：表也坏着，只报版本号这一条',
+    resumeProgressProblems({ done: [], progress_version: 3, offsets: [] }, 1).map(p => p.startsWith('progress_version')), [true])
   ok('没有 progress_version 而写着 none_yet：诊断叫人补回版本号，不要改成数', resumeProgressProblems({ ...base(), offsets: { 0: 'none_yet' } }, 3)
     .some(p => p.includes('补回 "progress_version": 2') && p.includes('不要把这一格改成数')))
   criterion('D19.o')

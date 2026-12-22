@@ -482,7 +482,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 变异集开跑前的静态核对全过 → 才施加任何变异（锚点在目标文件里至多一处、验证者的名字认得……最后一道是本表点名的变异对得上，几道之间的先后见锚点表 `scripts/check/mutate.ts` 那一行） | `scripts/check/mutate.ts`、`scripts/check/mutate-rule.ts` | 出现两处的锚点被数成一处，替换静默改掉第一处，作者要验的那一处一个字没动；写错的验证者名漏过接线那一道，到建清册那一道才抛，报出来的是一个栈，指不回写错的那一行；先施后拒的话，退出跳过恢复那一步，目标文件留着一处故意的违例 | 锚点那一道被拿掉：M-H45-a；核对的判定：M-H45-b M-H14-w；入口里先施后拒没有负片（由自检来验的变异指着 `mutate.ts` 会被「自己验自己」拦下，由需求测试来验的不被拦，可今天的需求测试只在重号那一道走到拒、那棵玩具树里没有目标文件，其余几道拒的那一支走不到，ADR-148 第十四节），由自检 `anchors`、`order-binding-entry` 两组夹具核拒了之后目标文件一个字没动 |
 | 开跑前三道体检：验证者接线成不成立 → 自己验自己 → `kills` 点的夹具立不立得住；前一道有毛病就停，不再问后面的 | `scripts/check/mutate-rule.ts`、`scripts/check/mutate.ts` | 先查自己验自己，名字写错的变异先被当成自己验自己打回，人改完名字再撞第二堵墙；先查点的夹具，整份不算数的证据被说成功劳记错了人；前一道有毛病还接着问，不认得的验证者被拿去建清册，入口抛一个栈而不是说清哪条写错了 | M-H238-a…e |
 | 原样任务列表与 IG 路线一并校验 → 才读续跑进度、建目录、开账或改额 | `scripts/collect.ts`、`scripts/probe.ts` | 提前读坏列表会崩溃；先补平台或维度会把缺席当成合法配置；续跑先改额会在拒绝坏任务之前改写旧文件 | M-D16-x M-D16-y M-D16-ab M-D16-ac M-D16-ad M-D16-ae M-D16-af M-D16-ag M-D15-u M-D15-v M-D15-w M-D17-ac M-D17-ad M-D17-ae |
-| 续跑任务列表有效 → 校验原始进度 → 才读进度行、构造预算、改额、预留或请求 | `scripts/collect.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/cost-json.ts` | 坏索引与坏统计表会在付费或保存后才暴露；旧缺表若补成空表会把历史未知写成零；数字解析后舍入会放过原始坏值 | M-D19-c M-D19-e M-D19-h M-D19-ah M-D19-ap M-D19-bj M-D19-bk |
+| 续跑任务列表有效 → 校验原始进度 → 才读进度行、构造预算、改额、预留或请求 | `scripts/collect.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/cost-json.ts` | 坏索引与坏统计表会在付费或保存后才暴露；旧缺表若补成空表会把历史未知写成零；数字解析后舍入会放过原始坏值 | M-D19-c M-D19-e M-D19-h M-D19-ah M-D19-ap M-D19-bj M-D19-bk M-D19-bl M-D19-bm M-D19-bn M-D19-bq |
 | render 任务列表有效 → 按原文校验进度 → 才读名单、写任务、交付物或记忆 | `scripts/render.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/cost-json.ts` | 溢出的 `found` 会在报告里印成 Infinity、在 meta.json 里写成 null；先写再拒绝会让任务目录不再是原字节 | M-D19-m M-D19-n M-D19-ai M-D16-ao |
 | collect 续跑与 render 读 task.json：进度键以外位置写重复的键先写出、不当场退出（render 的品牌输入问题同样）→ 任务列表有效时照判进度（含进度键写重复）→ 才一并以 2 退出 | `scripts/collect.ts`、`scripts/render.ts` | 不判其余位置的重复，会按读入后只剩的最后一处改额、请求、导出并整份写回，前几处原文从盘上消失；见到重复或品牌问题就先退，同一份里的坏进度与进度键重复这一轮不报，用户改完一轮再撞下一轮 | M-D27-l M-D27-m M-D27-w M-D27-x M-D19-w M-D16-as M-D19-e M-D19-m M-D19-ah M-D19-ai |
 | enrich 与要写盘的 `calibration version` 按原文判写没写重复的键（进度键与其余位置） → 才整份写回 task.json | `scripts/enrich.ts`、`scripts/lib/calibration-version-task.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/duplicate-keys.ts`、`scripts/lib/cost-json.ts` | 整份写回只留最后一处；先写再拒绝，前几处原文已从盘上消失，拒绝了也找不回 | M-D19-as M-D19-au M-D19-av M-D19-az M-D27-n M-D27-o |
@@ -585,7 +585,7 @@ collect 恢复已有任务还要校验原始进度（D19、ADR-117）：`done` �
 | 别的值 | 不认得 | — | — | 整份拒绝，不往下判 |
 
 旧目录不换算成第 2 版，续跑后照旧记法写回：缺着的整张表是事实丢了，补什么都是编的。第 2 版丢了 `progress_version` 时，
-表里只要还有一格 `"none_yet"` 就按旧记法判成坏值而拒绝；一格都不剩、每格都在时，两种记法读出来一样；版本号和某个任务的格一起丢、其余全是数时认不出来，那个词会当成没搜过再买一遍。
+表里只要还有一格 `"none_yet"` 就按旧记法判成坏值而拒绝；每格每表都在、全是数时，两种记法读出来一样。版本号丢了、盘上又一格 `"none_yet"` 都不剩时，认不出它是新目录，整份照旧记法读；这时再丢了格或表，就和旧目录丢了一样看不出来。
 没有版本号照旧读、不拒收，是有意不照 `process/3-BUILD.md` 第 9 条第三件，理由在 ADR-283 第二节。
 旧版本读第 2 版的目录：5.0.0 起的 collect 与 render 遇到 `"none_yet"` 以 2 拒绝；4.0.0 的 render、3.0.0 的 collect 不拒，会印错、照常花钱。
 任务列表有效后、首次读取进度行与预算构造前拒绝坏进度；普通续跑和改额续跑都退出 2，

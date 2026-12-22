@@ -71,8 +71,8 @@ duplicates?: readonly SourceDuplicate[] | null): string[] {
   const explicit = Object.hasOwn(raw, 'progress_version')
   const known = !explicit || (nonnegative(raw.progress_version, raw, 'progress_version') && raw.progress_version === PROGRESS_VERSION)
   if (!known) out.push(`progress_version 只认 ${PROGRESS_VERSION}，这里是 ${shown(raw.progress_version, raw, 'progress_version')}`
-    + (typeof raw.progress_version === 'number' && raw.progress_version > PROGRESS_VERSION
-      ? ' —— 可能是更新的版本写的，换那一版来跑' : ' —— 这个字段被改坏了，从备份找回原来的 task.json')
+    + (Number.isSafeInteger(raw.progress_version) && Number(raw.progress_version) > PROGRESS_VERSION
+      ? ' —— 可能是更新的版本写的，换那一版来跑' : ' —— 这个字段被改坏了，只把它改回原来的值（本版只写过 2），不要整份换回旧文件，那会丢掉后来花的钱')
     + '；四张进度表按哪种记法读无从确认，没有往下判')
   for (const field of known ? ['offsets', 'answered', 'found', 'pages'] as const : []) {
     if (!Object.hasOwn(raw, field)) {

@@ -46766,6 +46766,30 @@
       "kills": [
         "没有 progress_version 而写着 none_yet：诊断叫人补回版本号，不要改成数"
       ]
+    },
+    {
+      "id": "M-D19-bp",
+      "req": "D19.o",
+      "why": "版本号坏了一律说成「更新的版本写的」—— 被改坏的那一种照着换版本，永远修不好",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "(Number.isSafeInteger(raw.progress_version) && Number(raw.progress_version) > PROGRESS_VERSION",
+      "replace": "(raw.progress_version !== PROGRESS_VERSION",
+      "by": "test",
+      "kills": [
+        "progress_version 是更新的版本：叫人换那一版来跑；是别的坏值：叫人只改回这个字段、不要整份换回旧文件"
+      ]
+    },
+    {
+      "id": "M-D19-bq",
+      "req": "D19.o",
+      "why": "不认得的版本还按第 2 版的样子往下判四张表 —— 报出一堆按错记法得出的毛病，人照着改会把好的数据改坏",
+      "file": "scripts/lib/resume-progress.ts",
+      "find": "of known ? ['offsets', 'answered', 'found', 'pages'] as const : []) {",
+      "replace": "of ['offsets', 'answered', 'found', 'pages'] as const) {",
+      "by": "test",
+      "kills": [
+        "progress_version 不认得时四张表不再往下判：表也坏着，只报版本号这一条"
+      ]
     }
   ],
   "exemptions": [
