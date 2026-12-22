@@ -21,7 +21,15 @@ import { quotedMask } from './quoted.js'
 export const ADR_DIR = 'docs/adr/'
 
 /**
- * 读进 `dir` 下的全部 `*.md`（含子目录）。键是 `dir` 接上文件在它下面的相对路径 ——
+ * 台账读不读这份文件：只读决策记录（主文件与历史文件，`ADR-编号-….md`，编号怎么认见 `recordNum`）。目录下别的 `.md` ——
+ * 索引 `README.md`、白话目录 —— 是照记录写的汇总，不是登记的地方，一律不读：读了的话，在汇总里写一句「已还」就能把欠条关上，
+ * 写一句「重启条件：」台账就多出一条，记录里却都没有（ADR-281 第八节）。
+ * 读工作区（`adrDocs`）与读某个提交（`revisit-raw-rule.ts` 的 `adrTree`）用的是这同一句。
+ */
+export const ledgerReads = (path: string): boolean => path.endsWith('.md') && recordNum(path) !== null
+
+/**
+ * 读进 `dir` 下的全部决策记录（含子目录；哪些算，见 `ledgerReads`）。键是 `dir` 接上文件在它下面的相对路径 ——
  * 不给 `dir`、在仓库根上跑时，就是全表每行开头那个 `docs/adr/…`。
  *
  * 审计与只读入口读的是**同一批**，所以读哪些文件也在这里、不在两个入口里：各走各的目录的话，
@@ -34,7 +42,7 @@ export function adrDocs(dir: string = ADR_DIR): Map<string, string> {
     for (const e of readdirSync(d)) {
       const p = join(d, e)
       if (statSync(p).isDirectory()) walk(p)
-      else if (p.endsWith('.md')) out.set(p, readFileSync(p, 'utf8'))
+      else if (ledgerReads(p)) out.set(p, readFileSync(p, 'utf8'))
     }
   }
   walk(dir)
@@ -380,6 +388,28 @@ export function ledgerStatus(docs: Map<string, string>): Ledger {
     }
   }
   return { rows: list, unmatched: all.filter(s => !used.has(s)) }
+}
+
+/**
+ * 每条记录还开着的欠条（续挂的也算开着），一张一个称呼：起了短名字的用「短名字」，没起的用「第 N 行」（块头那一行，在历史文件里的写明）。
+ * 主文件与历史文件算同一条记录；没有开着的记录不在表里。白话目录「还欠什么」那一格的张数拿它核（ADR-281）。
+ *
+ * 数的是**欠条块**，不是台账里开着的行：块外散写的「重启条件：」（做法后面顺手写的一句什么时候重看）不是欠条，不数；
+ * 一个块里写了几处重启条件的只数一张，有一处还开着就算开着。
+ */
+export function openIous(docs: Map<string, string>): Map<number, string[]> {
+  const rows = ledgerStatus(docs).rows.filter(r => r.status === '开着' || r.status === '续挂')
+  const out = new Map<number, string[]>()
+  for (const [file, text] of docs) {
+    const num = recordNum(file)
+    if (num === null) continue
+    const lines = text.split('\n')
+    const blocks = iouBlocks(lines, quotedMask(text))
+    const starts = new Set(rows.filter(r => r.entry.file === file).flatMap(r => blockAt(blocks, r.entry.line - 1)?.start ?? []))
+    if (starts.size === 0) continue
+    out.set(num, [...out.get(num) ?? [], ...[...starts].map(i => { const n = iouName(lines[i]); return n === null ? `${isHistory(file) ? '历史文件' : ''}第 ${i + 1} 行` : `「${n}」` })])
+  }
+  return out
 }
 
 /**

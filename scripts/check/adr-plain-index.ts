@@ -3,7 +3,7 @@
  *
  * 机器只管「一一对应、格都填了」：目录里每一行是 `| ADR-<编号> | 定了什么 | 对用户有什么影响 | 还欠什么 |`，
  * 编号与 `docs/adr/` 下的记录一一对应 —— 新记录没补那一行、目录里多出没有记录的一行、同一个编号写了两行，
- * 都报红；四格任何一格是空的也报红。写得白不白、说得对不对，仍由写的人和评审读（`docs/GLOSSARY.md` 那套白话规矩）。
+ * 都报红；四格任何一格是空的也报红。「还欠什么」那一格开头写的张数与欠条台账数出来的开着几张对不上，也报红（ADR-281）。写得白不白、说得对不对，仍由写的人和评审读（`docs/GLOSSARY.md` 那套白话规矩）。
  *
  * 哪几行是目录表、哪几行不是，交给 Markdown 解析器（`marked`，GFM）定，不自己认：读的人在页面上看到的那张表，
  * 就是检查核的那张表。围栏或缩进四格的代码块、HTML 注释、引用块和列表里的东西，解析器怎么渲染，这里就怎么算 ——
@@ -27,6 +27,23 @@ const visibleText = (tokens: readonly Token[]): string =>
 const blankCell = (c: string): boolean => ['', '-', '—', '–'].includes(visibleText(Lexer.lexInline(c)).replace(/&nbsp;/gi, '').trim())
 /** 目录行：第一格是 `ADR-<编号>`（编号可带前导零，与记录文件名一致） */
 const ROW_RE = /^ADR-(\d+)$/
+/** 目录一行的各格。开头那根竖线 GFM 允许省略；`cellsOf` 从第二个字起读，省了就先补上，免得把编号头一个字吃掉 */
+export const rowCells = (raw: string): string[] => cellsOf(raw.trim().startsWith('|') ? raw : `|${raw.trim()}`)
+/** 目录一行写的是哪条记录；不是目录行交回 undefined */
+export const rowNumber = (raw: string): number | undefined => {
+  const m = ROW_RE.exec(rowCells(raw)[0] ?? '')
+  return m ? Number(m[1]) : undefined
+}
+
+/** 「还欠什么」那一格的开头：还有开着的写「开着 N 张」，一张都没有的写「无」或「无欠条」；两种后面都只许接全角的冒号、括号、逗号、分号、句号，或就此结束 */
+const OPEN_RE = /^开着 (\d+) 张(?=[：（，；。]|$)/
+const NONE_RE = /^无(?:欠条)?(?=[：（，；。]|$)/
+/** 那一格开头写的是几张；两种写法都不是，交回 undefined */
+export function statedOpen(cell: string): number | undefined {
+  const m = OPEN_RE.exec(cell.trim())
+  if (m && Number(m[1]) > 0) return Number(m[1])
+  return NONE_RE.test(cell.trim()) ? 0 : undefined
+}
 
 const isDirectoryTable = (t: Token): t is Tokens.Table =>
   t.type === 'table' && (t as Tokens.Table).header.length === HEAD_CELLS.length
@@ -45,10 +62,12 @@ function strays(t: Token): { kind: 'line' | 'table', at: number }[] {
 }
 
 /**
- * 核白话目录：`nums` 是 `docs/adr/` 下现有记录的编号，`text` 是目录全文（读不到时传 `undefined`）。
+ * 核白话目录：`nums` 是 `docs/adr/` 下现有记录的编号，`text` 是目录全文（读不到时传 `undefined`），
+ * `open` 是欠条台账数出来的、每条记录还开着的欠条（`debt-rule.ts` 的 `openIous`；不在表里就是一张都没有）。
+ * 张数对不上时把开着的那几张列出来：改的人要照着重写那一格，不是只改数字。
  * 返回每一处问题一句话；一一对应、格都填了时返回空数组。
  */
-export function plainIndexFaults(nums: readonly number[], text: string | undefined): string[] {
+export function plainIndexFaults(nums: readonly number[], text: string | undefined, open: ReadonlyMap<number, readonly string[]>): string[] {
   if (text === undefined) return [`缺少 docs/adr/${PLAIN_INDEX_FILE}（每份决策记录一行白话，ADR-236）`]
   const faults: string[] = []
   const tokens = marked.lexer(text, { gfm: true })
@@ -73,8 +92,7 @@ export function plainIndexFaults(nums: readonly number[], text: string | undefin
     const rows = directory.token.raw.split('\n').slice(2).filter(l => l.trim() !== '')
     rows.forEach((raw, k) => {
       const at = directory!.line + 2 + k
-      // 开头那根竖线 GFM 允许省略；`cellsOf` 从第二个字起读，省了就先补上，免得把编号头一个字吃掉
-      const cells = cellsOf(raw.trim().startsWith('|') ? raw : `|${raw.trim()}`)
+      const cells = rowCells(raw)
       const m = ROW_RE.exec(cells[0] ?? '')
       if (!m) { faults.push(`${PLAIN_INDEX_FILE} 第 ${at} 行第一格应是 \`ADR-<编号>\``); return }
       const num = Number(m[1])
@@ -84,6 +102,14 @@ export function plainIndexFaults(nums: readonly number[], text: string | undefin
       else seen.set(num, at)
       if (cells.length !== 4) faults.push(`${where} 应是四格（编号、定了什么、对用户有什么影响、还欠什么），这一行是 ${cells.length} 格`)
       else if (cells.slice(1).some(blankCell)) faults.push(`${where} 有空格子（或只写了占位）：定了什么、对用户有什么影响、还欠什么三格都要写（没有就写「无」）`)
+      else {
+        const ious = open.get(num) ?? []
+        if (statedOpen(cells[3]) !== ious.length) {
+          faults.push(ious.length === 0
+            ? `${where}「还欠什么」与欠条台账对不上：台账里一张开着的欠条都没有，这一格要以「无」开头，后面紧接全角标点或到此为止（已还的可写进括号）`
+            : `${where}「还欠什么」与欠条台账对不上：台账里开着 ${ious.length} 张，这一格要以「开着 ${ious.length} 张」开头、后面紧接全角标点，再照这几张重写：${ious.join('、')}`)
+        }
+      }
     })
   }
   const have = new Set(nums)

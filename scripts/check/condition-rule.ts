@@ -71,9 +71,6 @@ export interface Condition {
  * 参数填错（PR 号写错）检查链拦不住，只能靠评审对着原文看 —— 每行后面写着原文怎么说的。
  */
 export const CONDITIONS: readonly Condition[] = [
-  // 原文：「还法：台账认得出已还、已重挂、收尾之后（ADR-151「台账不判哪张欠条已还」…）」
-  { binds: 'ADR-236「还欠什么那一栏没有机器跟着改」', kind: '欠条', name: 'ADR-151「台账不判哪张欠条已还」已还',
-    probe: { judge: 'ledger-status', waits: 'ADR-151「台账不判哪张欠条已还」', status: '已还' } },
   // 原文：「重启条件：上一张「生词提示的提示太多会没人看」还上时」
   { binds: 'ADR-237「生词提示只看 Markdown」', kind: '欠条', name: 'ADR-237「生词提示的提示太多会没人看」已还',
     probe: { judge: 'ledger-status', waits: 'ADR-237「生词提示的提示太多会没人看」', status: '已还' } },
