@@ -6220,10 +6220,10 @@ group('progress-none-yet', [], () => {
     }
   }
 
-  // 旧目录：表在、第二个任务没有键（没问过），没有 progress_version。剩下的钱够再搜一次（轮到第一个词的第二页），
-  // 搜完写回，盘上不改成新记法
+  // 旧目录：表在、第二和第三个任务没有键（没问过），没有 progress_version。剩下的钱够再搜一次（F10.d：先轮到一页没抓过的
+  // 第二个词），搜完写回，盘上不改成新记法，没轮到的第三个词仍没有键
   const old = costFixture('old-progress-stays', knownCosts(2000, [costEntry(TT_SEARCH, 1000, 1)]), { budget_usd: 0.002,
-    tasks: ['old-a', 'old-b'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })),
+    tasks: ['old-a', 'old-b', 'old-c'].map(keyword => ({ keyword, dimension: 'category', platform: 'tiktok' })),
     done: [], offsets: { 0: 5 }, answered: { 0: 1 }, found: { 0: 3 }, pages: { 0: 1 } })
   const kept = runBoth('collect 续跑旧记法的目录', [S('collect.ts'), '--resume', old.taskDir], old.cwd,
     { status: 3, soft: [0, 1, 2, 4, 5, 6, 7] }, costEnv(old.log))
@@ -6231,7 +6231,7 @@ group('progress-none-yet', [], () => {
     const t = jsonFile(old.task)
     named('旧记法的目录续跑后不补 progress_version，也不写 none_yet',
       kept.status === 3 && t !== undefined && t.updated_at !== '2026-01-01T00:00:00.000Z' && !Object.hasOwn(t, 'progress_version')
-        && !fileText(old.task).includes('none_yet') && t.pages?.[0] === 2 && TABLES.every(f => JSON.stringify(Object.keys(t[f])) === '["0"]'),
+        && !fileText(old.task).includes('none_yet') && t.pages?.[0] === 1 && t.pages?.[1] === 1 && TABLES.every(f => JSON.stringify(Object.keys(t[f])) === '["0","1"]'),
       `exit=${kept.status}，盘上是 ${JSON.stringify(t)}`)
     criterion('D6.ae')
   }
