@@ -4,11 +4,12 @@
  *
  * 用法：
  *   首次:  tsx scripts/collect.ts --config task.json
- *   续跑:  tsx scripts/collect.ts --resume output/anker-powerbank-202608251430 [--budget 3]
+ *   续跑:  tsx scripts/collect.ts --resume output/anker-powerbank-202608251430 [--budget 3] [--target 80]
  *
  * 退出码见 lib/exit-codes.ts（ADR-193）：关键词跑完 0、达标 4、预算不足以支付下一请求时保存断点并以 3 结束、
  * 供应商余额不足（402）5、保存失败 6、记忆读不出 7、输入问题 2、其他运行错误 1。
  * 续跑跳过已完成的关键词，并从有效逐端点费用账继续估算占用。
+ * `--target N` 只用于续跑：把目标人数调高到一共 N 人，接着往下搜（F10 · ADR-282）；不改预算。
  *
  * 记忆文件读不出来时**不产出名单**（退出码 7，采集结果完好，已抓到的不重抓）。
  * 修好后续跑要不要花钱，取决于剩余关键词与待补 profile 是否都为零 ——
@@ -23,7 +24,8 @@ import { readCostDocument, readCostLimit, sourceDuplicateKeys, sourceDuplicates,
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import {
   MAX_PAGES, canRequestPage, canonicalReviewLinks, finalize, firstPagePending, igAfterPage, mergePage, mergeProfile, needsProfile,
-  pagesFetched, pendingKeywords, rawSeedFromLegacy, resumeCostLine, reviewRelations, underPageCap,
+  pagesFetched, pendingKeywords, raiseTargetLine, raiseTargetProblem, rawSeedFromLegacy, resumeCostLine, reviewRelations, searchOrder,
+  underPageCap,
 } from './lib/pipeline.js'
 import { MemoryUnreadable } from './lib/memory.js'
 import { lockTaskDir } from './lib/write-lease.js'
@@ -37,7 +39,7 @@ import { creatorKey, textProblem } from './lib/types.js'
 import { asHashtagProblems, igRouteProblems } from './lib/ig-route.js'
 import { taskListProblems } from './lib/search-tasks.js'
 import { EXIT, isSaveFailure, saving } from './lib/exit-codes.js'
-import { configFieldProblems } from './lib/config-input.js'
+import { configFieldProblems, parseTargetArg } from './lib/config-input.js'
 import { brandCalibrationProblems, calibrationVersionProblems } from './lib/brand-calibration.js'
 import { countSoFar, freshProgress } from './lib/progress-format.js'
 import { resumeProgressProblems } from './lib/resume-progress.js'
@@ -90,12 +92,20 @@ try {
     productFrom = taskPath
   } else {
     const cfgPath = arg('--config')
-    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--ignore-memory]')
+    if (!cfgPath) throw new Error('用法: npm run collect -- --config task.json | --resume <dir> [--budget N] [--target N] [--ignore-memory]')
     const cfg = readCostDocument<TaskState>(readFileSync(cfgPath, 'utf8'))
     state = cfg
     productFrom = cfgPath
   }
 } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }
+
+// F10.b：--target 只在续跑时用；写法不对（`--target=80` 也算）、用在新建上，都在任何副作用之前以 2 拒绝
+let newTarget: number | undefined
+const targetFlag = argv.find(a => a === '--target' || a.startsWith('--target='))
+if (targetFlag !== undefined) {
+  try { newTarget = parseTargetArg(targetFlag === '--target' ? arg('--target') : targetFlag, resume !== undefined) }
+  catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }
+}
 
 // D17.h/i、D16.j/k、D15.j/n：原字段、任务、路线与 as_hashtag 一起查；先于缺省、进度、改额或任何副作用。
 const badFields = configFieldProblems(state, resume ? 'resume' : 'new')
@@ -183,6 +193,18 @@ try {
   reviews = prepareTaskReviews(dir, state, inputs.previous, new Date().toISOString(),
     reviewRelations(inputs.previous, inputs.raw))
 } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }
+// 已采集的人（续跑时接着累加）。
+// 读的是**累加器** creators.raw.json，不是交付物 creators.json ——
+// 交付物是过滤后的结果，拿它当续跑的输入会让每轮都比上一轮少人。
+const creators = new Map<string, Creator>()
+const rawSeed = inputs.rawPresent ? inputs.raw : rawSeedFromLegacy(inputs.previous)
+for (const c of rawSeed) creators.set(creatorKey(c), c)
+
+// F10.b：调高目标要在保存评审、改额、预留及请求之前判；够格人数与下面 run() 的达标判断是同一个数
+if (targetFlag !== undefined) {
+  const problem = raiseTargetProblem(newTarget, state, qualified(), replacementLimit !== undefined)
+  if (problem) { console.error(problem); process.exit(2) }
+}
 try { reviews.save(new Date().toISOString()) }
 catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(EXIT.save) }
 let budget: Budget
@@ -196,19 +218,17 @@ try {
   budget = resume ? new Budget(state, notify, persistCost) : startBudget(state, freshLimit!, 'task', notify, persistCost)
   if (resume && replacementLimit !== undefined) budget.setLimit(replacementLimit)
 } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(2) }
+// F10.a：与改额同一次保存 —— 改额被拒时上面已经退出，盘上的目标人数也没动（F10.c）
+if (newTarget !== undefined) {
+  console.error(raiseTargetLine(state, newTarget, qualified()))
+  state.target_count = newTarget
+}
 // D13.j：改额先保存根上限及 ledger，一旦保存失败不能发下一请求。
-if (!resume || replacementLimit !== undefined) {
+if (!resume || replacementLimit !== undefined || newTarget !== undefined) {
   try { saveTask(dir, state) }
   catch (e) { console.error(`保存费用失败：${String(e)}`); process.exit(EXIT.save) }
 }
 const api = new TikHub(process.env.TIKHUB_API_KEY, budget)
-
-// 已采集的人（续跑时接着累加）。
-// 读的是**累加器** creators.raw.json，不是交付物 creators.json ——
-// 交付物是过滤后的结果，拿它当续跑的输入会让每轮都比上一轮少人。
-const creators = new Map<string, Creator>()
-const rawSeed = inputs.rawPresent ? inputs.raw : rawSeedFromLegacy(inputs.previous)
-for (const c of rawSeed) creators.set(creatorKey(c), c)
 
 // ---------- 采集 ----------
 
@@ -300,7 +320,8 @@ async function run() {
   for (let round = 0; round < MAX_PAGES; round++) {
     let anyProgress = false
 
-    for (let i = 0; i < state.tasks.length; i++) {
+    // F10.d：抓得少的先抓。新任务里每一轮大家页数相同，就是任务列表的先后；续跑时接着上次断在半圈的那一处
+    for (const i of searchOrder(state)) {
       if (exhausted.has(i)) continue
       // F9.e：无从确认哪些任务查过 → 一个关键词都不抓。
       // **这一条排在达标判断之前**：写在下面那个 if 里面的话，没达标那条路根本走不到它，
