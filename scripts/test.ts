@@ -1883,7 +1883,7 @@ suite('D6', '续跑要花多少钱，数的是它真会去抓的，不是「不�
       found: { 0: 'none_yet', 1: 'none_yet' }, pages: { 0: 'none_yet', 1: 'none_yet' } })
     eq('写着 none_yet ＝ 一页都没抓过：两个任务都欠第一页，达标了续跑也去抓',
       [firstPagePending(st(freshProgress(2))), keywordsResumeWillRun(st(freshProgress(2)), 99).length], [[0, 1], 2])
-    eq('写着 none_yet ＝ 没发出过搜索请求，不读成查过', [0, 1].map(i => taskQueryStatus(st(freshProgress(2)), i)), ['unqueried', 'unqueried'])
+    eq('写着 none_yet ＝ 还没有记录，不读成查过', [0, 1].map(i => taskQueryStatus(st(freshProgress(2)), i)), ['unqueried', 'unqueried'])
     eq('一格有数、一格写着 none_yet：只有写着 none_yet 的那个还欠第一页',
       firstPagePending(st({ ...freshProgress(2), offsets: { 0: 20, 1: 'none_yet' } })), [1])
     eq('页数写着 none_yet、游标也写着 → 确知 0 页；游标里有数 → 无从确认，不给满配额',
@@ -9741,7 +9741,7 @@ suite('D19', '续跑进度字段先验校验')
   eq('progress_version 是更新的版本：叫人换那一版来跑；是别的坏值：叫人只改回这个字段、不要整份换回旧文件',
     [3, 1, null, '2', 2.5].map(version => {
       const [p] = resumeProgressProblems({ done: [], progress_version: version }, 1)
-      return [p.includes('更新的版本'), p.includes('不要整份换回旧文件')]
+      return [p.includes('更新的版本'), p.includes('只把它改回原来的值') && p.includes('不要整份换回旧文件')]
     }), [[true, false], [false, true], [false, true], [false, true], [false, true]])
   eq('progress_version 不认得时四张表不再往下判：表也坏着，只报版本号这一条',
     resumeProgressProblems({ done: [], progress_version: 3, offsets: [] }, 1).map(p => p.startsWith('progress_version')), [true])
