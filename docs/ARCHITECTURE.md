@@ -98,6 +98,7 @@
 | `scripts/lib/discovery.ts` | 逻辑 | D15 | 实际观察来源的稳定并集与人读投影；不从任务配置或 profile 推断历史，不控制请求或评分 |
 | `scripts/lib/ig-route.ts` | 逻辑 | D15 | IG 路线配置的校验与话题请求词；collect 与 probe 共用这一份，在任何请求之前调用 |
 | `scripts/lib/search-tasks.ts` | 逻辑 | D16 P1 | 任务列表与三个必填字段的判定；不补、不改写 |
+| `scripts/lib/progress-format.ts` | 逻辑 | D6 D19 P1 | `task.json` 四张进度表的两种记法：新建任务怎么写（每个任务一格，还没有记录写 `"none_yet"`）、一格算不算有记录、往上加从哪个数起，只此一份；用这几张表的地方不自己看键在不在（ADR-283） |
 | `scripts/lib/resume-progress.ts` | 逻辑 | D19 P1 | 恢复已有采集任务与 render 导出前按有效任务数只读校验原始进度，进度键写重复也拒；enrich 与 `calibration version` 写回前只用其中判重复的一半；缺表保留未知 |
 | `scripts/lib/duplicate-keys.ts` | 逻辑 | D27 D28 P1 P3 | task.json 与 collect --config、probe 读的配置任一层写重复的键逐处成问题：位置、次数与按先后的每一处原文；可跳过 D19.k 那几处，留给进度判据报；找不到原文判为无从核对；不改输入 |
 | `scripts/lib/config-input.ts` | 逻辑 | D17 D30 F10 P1 | 按 new / resume / probe 角色只读原始市场与人数，collect 两种角色另查可选的发件人姓名（出现就须是非空白字符串）；不填缺省，collect 与 probe 在应用缺省和产生副作用前调用。另认续跑的 `--target` 这个写法（F10.b；能不能调到这个数由 `pipeline.ts` 的 `raiseTargetProblem` 判） |
@@ -481,7 +482,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 变异集开跑前的静态核对全过 → 才施加任何变异（锚点在目标文件里至多一处、验证者的名字认得……最后一道是本表点名的变异对得上，几道之间的先后见锚点表 `scripts/check/mutate.ts` 那一行） | `scripts/check/mutate.ts`、`scripts/check/mutate-rule.ts` | 出现两处的锚点被数成一处，替换静默改掉第一处，作者要验的那一处一个字没动；写错的验证者名漏过接线那一道，到建清册那一道才抛，报出来的是一个栈，指不回写错的那一行；先施后拒的话，退出跳过恢复那一步，目标文件留着一处故意的违例 | 锚点那一道被拿掉：M-H45-a；核对的判定：M-H45-b M-H14-w；入口里先施后拒没有负片（由自检来验的变异指着 `mutate.ts` 会被「自己验自己」拦下，由需求测试来验的不被拦，可今天的需求测试只在重号那一道走到拒、那棵玩具树里没有目标文件，其余几道拒的那一支走不到，ADR-148 第十四节），由自检 `anchors`、`order-binding-entry` 两组夹具核拒了之后目标文件一个字没动 |
 | 开跑前三道体检：验证者接线成不成立 → 自己验自己 → `kills` 点的夹具立不立得住；前一道有毛病就停，不再问后面的 | `scripts/check/mutate-rule.ts`、`scripts/check/mutate.ts` | 先查自己验自己，名字写错的变异先被当成自己验自己打回，人改完名字再撞第二堵墙；先查点的夹具，整份不算数的证据被说成功劳记错了人；前一道有毛病还接着问，不认得的验证者被拿去建清册，入口抛一个栈而不是说清哪条写错了 | M-H238-a…e |
 | 原样任务列表与 IG 路线一并校验 → 才读续跑进度、建目录、开账或改额 | `scripts/collect.ts`、`scripts/probe.ts` | 提前读坏列表会崩溃；先补平台或维度会把缺席当成合法配置；续跑先改额会在拒绝坏任务之前改写旧文件 | M-D16-x M-D16-y M-D16-ab M-D16-ac M-D16-ad M-D16-ae M-D16-af M-D16-ag M-D15-u M-D15-v M-D15-w M-D17-ac M-D17-ad M-D17-ae |
-| 续跑任务列表有效 → 校验原始进度 → 才读进度行、构造预算、改额、预留或请求 | `scripts/collect.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/cost-json.ts` | 坏索引与坏统计表会在付费或保存后才暴露；旧缺表若补成空表会把历史未知写成零；数字解析后舍入会放过原始坏值 | M-D19-c M-D19-e M-D19-h M-D19-ah M-D19-ap |
+| 续跑任务列表有效 → 校验原始进度 → 才读进度行、构造预算、改额、预留或请求 | `scripts/collect.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/cost-json.ts` | 坏索引与坏统计表会在付费或保存后才暴露；旧缺表若补成空表会把历史未知写成零；数字解析后舍入会放过原始坏值 | M-D19-c M-D19-e M-D19-h M-D19-ah M-D19-ap M-D19-bj M-D19-bk M-D19-bl M-D19-bm M-D19-bn |
 | render 任务列表有效 → 按原文校验进度 → 才读名单、写任务、交付物或记忆 | `scripts/render.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/cost-json.ts` | 溢出的 `found` 会在报告里印成 Infinity、在 meta.json 里写成 null；先写再拒绝会让任务目录不再是原字节 | M-D19-m M-D19-n M-D19-ai M-D16-ao |
 | collect 续跑与 render 读 task.json：进度键以外位置写重复的键先写出、不当场退出（render 的品牌输入问题同样）→ 任务列表有效时照判进度（含进度键写重复）→ 才一并以 2 退出 | `scripts/collect.ts`、`scripts/render.ts` | 不判其余位置的重复，会按读入后只剩的最后一处改额、请求、导出并整份写回，前几处原文从盘上消失；见到重复或品牌问题就先退，同一份里的坏进度与进度键重复这一轮不报，用户改完一轮再撞下一轮 | M-D27-l M-D27-m M-D27-w M-D27-x M-D19-w M-D16-as M-D19-e M-D19-m M-D19-ah M-D19-ai |
 | enrich 与要写盘的 `calibration version` 按原文判写没写重复的键（进度键与其余位置） → 才整份写回 task.json | `scripts/enrich.ts`、`scripts/lib/calibration-version-task.ts`、`scripts/lib/resume-progress.ts`、`scripts/lib/duplicate-keys.ts`、`scripts/lib/cost-json.ts` | 整份写回只留最后一处；先写再拒绝，前几处原文已从盘上消失，拒绝了也找不回 | M-D19-as M-D19-au M-D19-av M-D19-az M-D27-n M-D27-o |
@@ -576,7 +577,20 @@ collect 恢复已有任务还要校验原始进度（D19、ADR-117）：`done` �
 拒绝经 Number 舍入或下溢后才成为整数的原文；错误显示非法 token，不把溢出数写成 null。
 根上五个进度键、或四张表里同一个键（按解码后的键名比）写了不止一次也判不合规：JSON 读入只留最后一处，
 判据回到源文本找出每一处，诊断按文件里的先后列出原文，对象与数组只标类型（D19.k–l、ADR-140）。
-整表缺席仍表示历史未知，不回填；已记录页数可高于当前页数上限，不作跨表推算。
+没有 `progress_version` 的旧目录里，整表缺席仍表示历史未知，不回填；已记录页数可高于当前页数上限，不作跨表推算。
+
+四张进度表（`offsets`、`answered`、`found`、`pages`）有两种记法，由根上的 `progress_version` 分（D6.ac–ae、D19.o–r、ADR-283）：
+
+| `progress_version` | 谁写的 | 这个任务还没有记录 | 整张表不在 | 表里缺一格 |
+|---|---|---|---|---|
+| `2` | 本条起新建的任务目录 | 那一格写 `"none_yet"` | 坏数据，拒绝 | 坏数据，拒绝 |
+| 缺席 | 之前建的任务目录 | 表里没有它的键 | 无从确认（D6.j、D6.m、F9.e） | 还没有记录 |
+| 别的值 | 不认得 | — | — | 整份拒绝，不往下判 |
+
+旧目录不换算成第 2 版，续跑后照旧记法写回：缺着的整张表是事实丢了，补什么都是编的。第 2 版丢了 `progress_version` 时，
+表里只要还有一格 `"none_yet"` 就按旧记法判成坏值而拒绝；每格每表都在、全是数时，两种记法读出来一样。版本号丢了、盘上又一格 `"none_yet"` 都不剩时，认不出它是新目录，整份照旧记法读；这时再丢了格或表，就和旧目录丢了一样看不出来。
+没有版本号照旧读、不拒收，是有意不照 `process/3-BUILD.md` 第 9 条第三件，理由在 ADR-283 第二节。
+旧版本读第 2 版的目录：5.0.0 起的 collect 与 render 遇到 `"none_yet"` 以 2 拒绝；4.0.0 的 render、3.0.0 的 collect 不拒，会印错、照常花钱。
 任务列表有效后、首次读取进度行与预算构造前拒绝坏进度；普通续跑和改额续跑都退出 2，
 stderr 点名任务文件及坏字段，任务原字节不变、零预留和请求。
 enrich（含改额）、`calibration version`、`sender` 与费用检查点整份写回 task.json 时，进度数字照原文留下，
@@ -711,6 +725,7 @@ JSON 摘要、CSV/XLSX 与 HTML 都带出范围状态，使历史视频窗口与
 | 有值 | 查过，就是它 |
 | 名单上的粉丝数、作品数缺席，且名字列在 `invalid_from_provider` 里 | 查过，供应商给了值但不是有限非负整数（**已查询但未取得有效值**），交付里显示 `未知`；与没查过（显示 `未查询`）分开（P1.m，ADR-227） |
 | `recent_posts` 的空数组 | **例外：读作没查过**，与缺席同一态。今天没有生产者，全是盘上旧数据里 IG 那条兜底路径凭空写的（ADR-102） |
+| `task.json` 四张进度表的一格 | 数 = 有记录 · `"none_yet"` = 还没有记录 · **第 2 版里缺格 = 坏数据**；没有 `progress_version` 的旧目录里缺格 = 还没有记录、缺整张表 = 无从确认（ADR-283） |
 | `Measurement<T>` | `measured`（带 source / observed_at / sample_size / basis）· `unavailable`（带 reason）· **字段整个缺席 = 未查询** |
 | `meta.json` 的 `capabilities` | 每种能力分别统计 `measured` / `unavailable` / `unqueried`，三个数不合并 |
 

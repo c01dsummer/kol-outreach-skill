@@ -40,32 +40,21 @@
                   "type": "number"
                 }
               },
+              "progress_version": {
+                "type": "number",
+                "const": 2
+              },
               "offsets": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "number"
-                }
+                "$ref": "#/definitions/ProgressTable<number>"
               },
               "answered": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "number"
-                }
+                "$ref": "#/definitions/ProgressTable<number>"
               },
               "found": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                }
+                "$ref": "#/definitions/ProgressTable<(number|null)>"
               },
               "pages": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "number"
-                }
+                "$ref": "#/definitions/ProgressTable<number>"
               },
               "requests": {},
               "memory_status": {
@@ -199,6 +188,37 @@
               "tiktok",
               "instagram"
             ]
+          },
+          "ProgressTable<number>": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "const": "none_yet"
+                }
+              ]
+            }
+          },
+          "ProgressTable<(number|null)>": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "const": "none_yet"
+                }
+              ]
+            }
           },
           "MemoryStatus": {
             "type": "string",

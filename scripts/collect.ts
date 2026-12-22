@@ -41,6 +41,7 @@ import { taskListProblems } from './lib/search-tasks.js'
 import { EXIT, isSaveFailure, saving } from './lib/exit-codes.js'
 import { configFieldProblems, parseTargetArg } from './lib/config-input.js'
 import { brandCalibrationProblems, calibrationVersionProblems } from './lib/brand-calibration.js'
+import { countSoFar, freshProgress } from './lib/progress-format.js'
 import { resumeProgressProblems } from './lib/resume-progress.js'
 import { prepareTaskReviews, type TaskReviews } from './lib/task-reviews.js'
 import { ReviewInputError } from './lib/review.js'
@@ -170,7 +171,7 @@ if (!resume) {
     ...(Object.hasOwn(cfg, 'brand_calibration') ? { brand_calibration: cfg.brand_calibration } : {}),
     // D30.a：发件人姓名原值透传；缺席就不写这个键（P1：不补默认）
     ...(Object.hasOwn(cfg, 'sender_name') ? { sender_name: cfg.sender_name } : {}),
-    tasks: cfg.tasks, done: [], offsets: {}, answered: {}, found: {}, pages: {},
+    tasks: cfg.tasks, done: [], ...freshProgress(cfg.tasks.length),
     created_at: new Date().toISOString(), updated_at: '',
   }
 }
@@ -273,7 +274,7 @@ function persistNow(point?: 'SP-BUD') {
  * 各抓一页填满目标时，后面的任务一个请求都不发；而 task.json 的顺序由 Agent 决定 ——
  * 实测 IG 写在后面时整个平台为零，而报告里它和「查了没人」长得一模一样（ADR-94）。
  *
- * 「抓过第一页没有」不另记一张表，就看 `state.offsets` 里有没有这个键 ——
+ * 「抓过第一页没有」不另记一张表，就看 `state.offsets` 里有没有它的记录 ——
  * 三态见 `TaskState.offsets` 的注释。判定在 `lib/pipeline.ts` 的 `firstPagePending`，
  * **调度与「续跑要不要花钱」那句话共用它**，不各写一份。
  */
@@ -363,7 +364,7 @@ async function run() {
       }
 
       const t = state.tasks[i]
-      const offset = offsets[i] ?? 0
+      const offset = countSoFar(offsets[i])
       // D6.s：仅在前后费用账均可核验时记录终态净次数增量。
       // 记在 finally 里，因为要记的正是**抛出去那条路**：钱扣了、而在写游标之前抛了。
       const paidBefore = budget.view().cost_status === 'known' ? budget.count : null
@@ -380,7 +381,7 @@ async function run() {
         // 凭空建一张就把它抹成「一个都没问过」，不可逆（D6.j，ADR-94 第十五节丙实测）。
         // 目录新建时就带着这两张表；缺表的是上一版留下的目录，它们从此也不长出来。
         if (paid !== null && paid > 0 && state.answered !== undefined) {
-          state.answered[i] = (state.answered[i] ?? 0) + paid
+          state.answered[i] = countSoFar(state.answered[i]) + paid
         }
         // 付了钱、却没走到下面记条数那一步 —— **这一次的条数永远补不回来**。
         // 于是这个任务的累计条数从此「注定不全」：不这么记的话，下一页成功时
@@ -397,18 +398,18 @@ async function run() {
       addedBy.set(i, (addedBy.get(i) ?? 0) + added)
 
       // offset 按 API **实际返回条数**递增。固定 +20 会在返回不足的一页之后跳过数据。
-      // 写下这个键本身也是「这个任务抓过第一页了」的记录（F9）—— 所以哪怕 raw_count 为 0 也要写。
+      // 写下这个数本身也是「这个任务抓过第一页了」的记录（F9）—— 所以哪怕 raw_count 为 0 也要写。
       offsets[i] = offset + raw_count
       // D6.h：只有真拿回了一页才计一页。**表缺失时不凭空建**（`??=` 也不行，D6.m）——
       // 凭空建一张就把「无从确认」抹成「一页都没抓过」，不可逆（D6.j 同款）。
       const ptbl = state.pages
-      const fetched = ptbl === undefined ? undefined : (ptbl[i] = (ptbl[i] ?? 0) + 1)
+      const fetched = ptbl === undefined ? undefined : (ptbl[i] = countSoFar(ptbl[i]) + 1)
       // 条数单独记 —— 它和 offset 不恒等：游标只在这一行写得到，而付了钱在这之前
       // 抛出去的那几次由上面的 finally 记成 `null`。**一旦判定不全就永远是 null**，
       // 不许凑出一个偏小却和真测量值印在同一列的数（D6.l）。
       const ftbl = state.found
       if (ftbl !== undefined) {
-        ftbl[i] = ftbl[i] === null ? null : ((ftbl[i] as number | undefined) ?? 0) + raw_count
+        ftbl[i] = ftbl[i] === null ? null : countSoFar(ftbl[i]) + raw_count
       }
       // 快照也要跟着改：**同一个事实记在两处，两处都得更新**。
       // 漏掉这一行的症状只在第二轮才露出来 —— 第一轮没达标、第二轮才达标时，
