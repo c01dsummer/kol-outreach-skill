@@ -309,7 +309,7 @@ export function pendingKeywords(state: TaskState): string[] {
 }
 
 /**
- * 没跑完的词按「搜过没有」分成三组（F9.f）：同一批词，合起来就是 `pendingKeywords`。
+ * 没跑完的词按「搜过没有」分成三组（F9.f，汇总里的键名见 F9.g）：同一批词，合起来就是 `pendingKeywords`。
  *
  * 搜没搜过用 `taskQueryStatus` 那一份判定，与 `meta.json`、HTML 报告的关键词表同一口径（P5.i）——
  * 另写一份的话，采集结束说「没搜过」、报告里却说「搜过」。

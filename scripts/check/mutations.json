@@ -1744,7 +1744,7 @@
     },
     {
       "id": "M-F9-n",
-      "req": "F9.f",
+      "req": "F9.g",
       "why": "collect 的汇总不带分组：预算先用尽时，没搜过的词和搜过没跑完的词混在一张名单里分不出来",
       "file": "scripts/collect.ts",
       "find": "    pending_by_status: pendingByStatus(state),\n",

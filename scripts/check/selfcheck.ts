@@ -3808,7 +3808,7 @@ group('first-page-before-target-stop', [], () => {
             `花了 ${tight.cost_estimate_usd}/${tight.budget_usd}，那句话说的是`
             + `「${tightRun.stderr.split('\n').find(l => l.includes('续跑')) ?? '（没说）'}」`
             + ' —— 第一页保证在达标判断之前生效，不在预算之前；少报一个，那个词的第一页就永远丢了')
-      // F9.f：同一跑里，排在前面的三个 TikTok 词各搜过一页（假供应商说还有下一页，所以没跑完），
+      // F9.g：同一跑里，排在前面的三个 TikTok 词各搜过一页（假供应商说还有下一页，所以没跑完），
       // 后面三个 Instagram 词一次都没搜。两种都在 pending_keywords 里，分组要分得出来。
       const groups = tight.pending_by_status
       const words = (list: unknown): string[] => Array.isArray(list)
@@ -3925,7 +3925,7 @@ group('first-page-before-target-stop', [], () => {
   criterion('F9.a')
   criterion('F9.b')
   criterion('F9.d')
-  criterion('F9.f')
+  criterion('F9.g')
   criterion('F9.e')
 })
 
