@@ -37868,7 +37868,7 @@
       "req": "harness",
       "why": "欠条快车道改白话目录时，别的格也许改",
       "file": "scripts/check/fast-lane-rule.ts",
-      "find": " || was.slice(0, 3).some((c, k) => c !== now[k])",
+      "find": " || withOwe(b[i], rowCells(l)[3] ?? '') !== l",
       "replace": "",
       "by": "test",
       "kills": [
@@ -37878,13 +37878,13 @@
     {
       "id": "M-H281-q",
       "req": "harness",
-      "why": "改出五格的一行也放行",
+      "why": "只比拆出来的格、不比原文，写法上的改动混过去",
       "file": "scripts/check/fast-lane-rule.ts",
-      "find": "was.length !== 4 || now.length !== 4 || ",
-      "replace": "",
+      "find": "withOwe(b[i], rowCells(l)[3] ?? '') !== l",
+      "replace": "rowCells(withOwe(b[i], rowCells(l)[3] ?? '')).join('|') !== rowCells(l).join('|')",
       "by": "test",
       "kills": [
-        "快车道欠条：白话目录多出一格，红"
+        "快车道欠条：白话目录改那一格的同时动了那一行别的写法（开头的竖线、空格、换行），红"
       ]
     },
     {
@@ -37988,11 +37988,23 @@
       "req": "harness",
       "why": "欠条快车道不认省了开头竖线的目录行，目录检查认的写法到这里被拦",
       "file": "scripts/check/fast-lane-rule.ts",
-      "find": "num = rowNumber(l)",
-      "replace": "num = l.startsWith('|') ? rowNumber(l) : undefined",
+      "find": "const num = rowNumber(b[i])",
+      "replace": "const num = b[i].startsWith('|') ? rowNumber(b[i]) : undefined",
       "by": "test",
       "kills": [
         "快车道欠条：白话目录那一行省了开头的竖线，只改那一格过、改了别的格红"
+      ]
+    },
+    {
+      "id": "M-H281-za",
+      "req": "harness",
+      "why": "按去掉 \\r 的行比，换行写法变了看不出来",
+      "file": "scripts/check/fast-lane-rule.ts",
+      "find": "const b = before.split('\\n'), a = after.split('\\n')",
+      "replace": "const b = lines(before), a = lines(after)",
+      "by": "test",
+      "kills": [
+        "快车道欠条：白话目录改那一格的同时动了那一行别的写法（开头的竖线、空格、换行），红"
       ]
     },
     {

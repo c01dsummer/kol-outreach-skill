@@ -14932,6 +14932,10 @@ await group('h-fast-lane', () => {
   const bare = (s: string) => s.replace('| ADR-07 |', 'ADR-07 |')
   eq('快车道欠条：白话目录那一行省了开头的竖线，只改那一格过、改了别的格红',
     [plainOf('甲 | 无 | 开着 1 张：漏了', '乙 | 无 | 无'), plainOf('改了 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')].map(s => oweCellFaults(bare(plainWas), bare(s), new Set([7]), undefined).length), [0, 1])
+  // 只看格里的字、不看别的写法，就会放过这几样（CodeRabbit 第 2 轮）：删掉开头的竖线、改格边的空格、换行换成 \r\n
+  const owed = plainOf('甲 | 无 | 开着 1 张：漏了', '乙 | 无 | 无')
+  eq('快车道欠条：白话目录改那一格的同时动了那一行别的写法（开头的竖线、空格、换行），红',
+    [bare(owed), owed.replace('甲 |', '甲  |'), owed.replace('漏了 |', '漏了 |\r')].map(s => cellOf(s).length), [1, 1, 1])
   eq('快车道欠条：白话目录多出一格，红', cellOf(plainOf('甲 | 无 | 无 | 丁', '乙 | 无 | 无')).length, 1)
   eq('快车道欠条：白话目录多了一行别的，红', cellOf(plainWas + '补一句\n'), ['多了或少了别的行'])
   eq('快车道欠条：新开的记录多它那一行、同时改动到的那一格，过；少了它那一行，红',

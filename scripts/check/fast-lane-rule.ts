@@ -129,12 +129,23 @@ export function oneLineAdded(before: string, after: string): string | undefined 
   return a.slice(i + 1).every((l, k) => l === b[i + k]) ? a[i] : undefined
 }
 
+/** 目录一行换上新的最后一格（「还欠什么」），别的字一个不动；最后一格是空的行换不出来，原样接在行尾（形状不合） */
+const withOwe = (row: string, owe: string): string => {
+  const was = rowCells(row)[3] ?? ''
+  const at = row.lastIndexOf(was)
+  return row.slice(0, at) + owe + row.slice(at + was.length)
+}
+
 /**
  * 欠条快车道改白话目录：除了新记录多出来的那一行（`added`，没新开记录时 undefined），别的行只许改「还欠什么」（最后一格），
- * 而且只许改 `nums` 里那几条记录的行。交回不合的那几行（改动后的写法）；行数对不上、多出来的那一行找不到，交回那句话
+ * 而且只许改 `nums` 里那几条记录的行。交回不合的那几行（改动后的写法）；行数对不上、多出来的那一行找不到，交回那句话。
+ *
+ * 怎么算「只改了那一格」：把改动后的那一格填回改动前的那一行，要与改动后的那一行一字不差。不拆成格逐格比 ——
+ * 拆格会抹掉写法上的差别（开头的竖线、格边的空格），抹掉一样就多一个洞（ADR-281 第七节）。
+ * 行也按 `\n` 原样切，不用 `lines`：它把 `\r` 去掉，换行写法变了就看不出来
  */
 export function oweCellFaults(before: string, after: string, nums: ReadonlySet<number>, added: number | undefined): string[] {
-  const b = lines(before), a = lines(after)
+  const b = before.split('\n'), a = after.split('\n')
   if (added !== undefined) {
     const at = a.findIndex(l => rowNumber(l) === added)
     if (at < 0) return [`少了 ADR-${added} 那一行`]
@@ -143,8 +154,8 @@ export function oweCellFaults(before: string, after: string, nums: ReadonlySet<n
   if (a.length !== b.length) return ['多了或少了别的行']
   return a.filter((l, i) => {
     if (l === b[i]) return false
-    const was = rowCells(b[i]), now = rowCells(l), num = rowNumber(l)
-    return num === undefined || !nums.has(num) || was.length !== 4 || now.length !== 4 || was.slice(0, 3).some((c, k) => c !== now[k])
+    const num = rowNumber(b[i])
+    return num === undefined || !nums.has(num) || withOwe(b[i], rowCells(l)[3] ?? '') !== l
   })
 }
 
