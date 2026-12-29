@@ -3,10 +3,10 @@
  * 产品说法核对的抽查（ADR-290，用法见 docs/REGRESSION.md「产品说法核对抽查」）。
  *
  * 哪句产品说法没依据由 Agent 判，机器判断不了准不准（P2.a 靠自觉的那一半）；能做的是拿一批答案已知的信让它核，数它漏了几处、多报了几处。
- * `docs/产品说法核对抽查集.json` 里每封信埋了几处错（errors，quote 是信里那段原文）。这个脚本只做两件确定的事：
+ * `docs/产品说法核对抽查集.json` 里有三批（easy、hard 与说明同源；blind 由没读过说明的会话造，ADR-291），每封信埋了几处错（errors，quote 是信里那段原文）。这个脚本只做两件确定的事：
  *
- *   npx tsx scripts/check/product-check-eval.ts input <easy|hard>            打印给核对一方看的那份：产品事实与信，不带答案
- *   npx tsx scripts/check/product-check-eval.ts score <easy|hard> <结果.json> 照答案数：抓到几处、漏了哪几处、多报了哪几处
+ *   npx tsx scripts/check/product-check-eval.ts input <easy|hard|blind>      打印给核对一方看的那份：产品事实与信，不带答案
+ *   npx tsx scripts/check/product-check-eval.ts score <批> <结果.json>        照答案数：抓到几处、漏了哪几处、多报了哪几处
  *   npx tsx scripts/check/product-check-eval.ts brief                        打印给核对一方的说明：写信说明里「写完以后逐句核产品说法」那一节原文，外加结果怎么交
  *
  * 结果文件是数组，每封信一项 `{ id, unsupported: [{ draft, why }] }`，和评审正本里的 `product_check` 同形（P2.i）。
