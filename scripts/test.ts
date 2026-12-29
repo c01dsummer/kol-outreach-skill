@@ -243,12 +243,14 @@ const GROUPS: readonly Group[] = [
   { id: 'p1-score-unqueried', needs: [] },
   { id: 'p2-placeholders', needs: [] },
   { id: 'p2-draft-claims', needs: [] },
+  { id: 'p2c-isolated', needs: [] },
   { id: 'p2-endorsement-claims', needs: [] },
   { id: 'raise-target', needs: [] },
   { id: 'd6-pipeline', needs: [] },
   { id: 'p2-draft-sources', needs: [] },
   { id: 'p2-sources-isolated', needs: [] },
   { id: 'p2-sources-isolated-entry', needs: [] },
+  { id: 'p2c-isolated-entry', needs: [] },
   { id: 'd4-memory', needs: [] },
   { id: 'd4-task-lock', needs: [] },
   { id: 'd4-task-lock-race', needs: [] },
@@ -1516,6 +1518,1253 @@ suite('P2', '开发信草稿里对不上产品资料的数字与承诺词在评�
 }
 })
 
+// 开发信数字核对（P2.c，连同「只在发件人自己的话里」那一段）的隔离重写（ADR-286），同 ADR-249 分两组：
+// 函数层一组不起进程；入口层一组真起 render（场景各起一次，几条断言共用）。
+// 断言、素材、期望值出自只读准入读物包的会话（项目文件 redline-rewrite/p2c-isolated/，哈希见 ADR-286 第一节），
+// 搬入时只换了接线：模块改用本文件的相对 import、入口用仓库的 prebuiltCommand 起、断言外壳换成本文件的 ok 加 passesP2c、
+// 它自带的 ok、eq 改名 must、same（免得与本文件同名）、它声明的类型名前加 P2c。这一步由脚本按语法树做，不是手改。
+
+
+interface P2cFlagged { text: string; context: string }
+interface P2cDraftClaims { unsourced: P2cFlagged[]; postsOnly: P2cFlagged[]; senderOnly: P2cFlagged[]; unmatchedBraces: boolean }
+interface P2cClaimsLines { unsourced: string; postsOnly?: string; senderOnly?: string }
+interface P2cDraftSource { draft: string; from: 'bio' | 'post' | 'nickname' | 'product' | 'self'; quote?: string; purpose?: 'schedule' | 'contact' }
+type P2cSenderOwn = (at: number, length: number) => boolean
+interface P2cRun { status: number | null; stdout: string; stderr: string }
+interface P2cSceneP { file: (name: string) => string; first: P2cRun; firstHtml: string; plainRun?: P2cRun; plainHtml?: string; purposeRun?: P2cRun; purposeHtml?: string }
+const p2cIsolatedKit = async () => {
+const fs = (await import('node:fs')).default
+const os = (await import('node:os')).default
+const path = (await import('node:path')).default
+const { spawnSync } = await import('node:child_process')
+const claimsMod: any = await import('./lib/draft-claims.js')
+const sourcesMod: any = await import('./lib/draft-sources.js')
+// 搬入时换的接线：临时目录在组末统一删，断言函数改名，入口用仓库的 prebuiltCommand 起
+const tmpDirs: string[] = []
+function tmp(): string {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'p2c-'))
+  tmpDirs.push(d)
+  return d
+}
+function must(cond: unknown, msg: string): void {
+  if (!cond) throw new Error(msg)
+}
+function same(actual: unknown, expected: unknown, msg: string): void {
+  const a = JSON.stringify(actual)
+  const e = JSON.stringify(expected)
+  if (a !== e) throw new Error(`${msg}：期望 ${e}，实际 ${a}`)
+}
+function runRender(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const env: Record<string, string | undefined> = { ...process.env, TIKHUB_API_KEY: '' }
+  delete env.KOL_TEST_OBSERVER_EVENTS
+  const [exe, argv] = prebuiltCommand([fileURLToPath(new URL('./render.ts', import.meta.url)), ...args])
+  const r = spawnSync(exe, argv, { cwd, env, encoding: 'utf8', timeout: 60000 })
+  return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr) }
+}
+
+
+const draftClaims: (draft: string, facts: readonly string[], posts: readonly string[], senderOwn?: P2cSenderOwn) => P2cDraftClaims = claimsMod.draftClaims
+const claimsLines: (draft: string | undefined, facts: readonly string[] | undefined, posts: readonly string[], senderOwn?: P2cSenderOwn) => P2cClaimsLines | undefined = claimsMod.claimsLines
+const verifiedFacts: (c: any) => string[] = claimsMod.verifiedFacts
+const { NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED } = claimsMod as Record<string, string>
+const senderOwnSpans: (draft: string, sources: readonly P2cDraftSource[] | undefined) => P2cSenderOwn = sourcesMod.senderOwnSpans
+
+/** 同一个场景只起一次子进程，几条断言共用结果。 */
+function once<T>(make: () => T): () => T {
+  let done = false
+  let value: T
+  let error: unknown
+  return () => {
+    if (!done) {
+      done = true
+      try { value = make() } catch (e) { error = e }
+    }
+    if (error) throw error
+    return value!
+  }
+}
+// ───────────────────────── 接线到此为止 ─────────────────────────
+
+// ───────────────────────── 单元层的小工具 ─────────────────────────
+
+/** 一条不含数字、不含承诺词的已证实产品事实：让「任务里没有已证实的产品事实」「不是英文」两句说明都不出。 */
+const F: readonly string[] = ['Portable blender for smoothies.']
+const SELF = 'self' as const
+
+const show = (r: unknown): string => JSON.stringify(r)
+const lists = (xs: readonly P2cFlagged[], needle: string): boolean =>
+  xs.some(x => x.text.toLowerCase().includes(needle.toLowerCase()))
+const find = (xs: readonly P2cFlagged[], needle: string): P2cFlagged[] =>
+  xs.filter(x => x.text.toLowerCase().includes(needle.toLowerCase()))
+const count = (hay: string, needle: string): number => hay.split(needle).length - 1
+
+/** 带登记扫一封草稿：登记经 senderOwnSpans 换成回调，同 render 的走法（签名注释）。 */
+function scan(draft: string, facts: readonly string[], posts: readonly string[], sources?: readonly P2cDraftSource[]): P2cDraftClaims {
+  return draftClaims(draft, facts, posts, sources ? senderOwnSpans(draft, sources) : undefined)
+}
+function lines(draft: string | undefined, facts: readonly string[] | undefined, posts: readonly string[], sources?: readonly P2cDraftSource[]): P2cClaimsLines | undefined {
+  return claimsLines(draft, facts, posts, sources && draft !== undefined ? senderOwnSpans(draft, sources) : undefined)
+}
+/** 草稿里这个写法列在「出处对不上」。 */
+function flagged(draft: string, facts: readonly string[], needle: string, why: string): void {
+  const r = draftClaims(draft, facts, [])
+  must(lists(r.unsourced, needle), `${why}：「${needle}」应列在出处对不上，实际 ${show(r)}`)
+}
+/** 草稿里什么都不列。 */
+function clean(draft: string, facts: readonly string[], why: string): void {
+  const r = draftClaims(draft, facts, [])
+  same(r.unsourced, [], `${why}：出处对不上应为空`)
+  same(r.postsOnly, [], `${why}：只在博主作品里有应为空`)
+  same(r.senderOnly, [], `${why}：只在发件人自己的话里应为空`)
+}
+
+// ═════════════════════════ 十、「只在发件人自己的话里」那一大段 ═════════════════════════
+
+const whole = (draft: string, purpose: 'schedule' | 'contact' = 'schedule'): P2cDraftSource[] => [{ draft, from: SELF, purpose }]
+
+// ═════════════════════════ 十一、入口层：真起 render ═════════════════════════
+
+const TASK_TASKS = [
+  { keyword: 'portable charger', dimension: 'category', platform: 'tiktok' },
+  { keyword: 'power bank', dimension: 'category', platform: 'instagram' },
+]
+function calibration(sources: Array<{ source: string; kind: string; detail: string }>): object {
+  return { version: 'p2c-test-v1', target_creator_types: [], tone_aesthetic: [], natural_scenarios: [], negative_signals: [], sources }
+}
+function creator(handle: string, nickname: string, extra: Record<string, unknown>): Record<string, unknown> {
+  return {
+    platform: 'tiktok', handle, nickname, followers: 80000, bio: 'Tech reviews', bio_links: [], verified: false,
+    profile_url: `https://www.tiktok.com/@${handle}`, source_keyword: 'portable charger', source_dimension: 'category',
+    source_tasks: [0], fit: '✅', fit_reason: '测评充电宝', ...extra,
+  }
+}
+/** 照 output-format.md「导出（render）读哪几个文件」的最小任务目录造：cwd 下 output/demo/ 里放 task.json 与 creators.json。 */
+function makeTask(creators: Array<Record<string, unknown>>, brand?: object): { cwd: string; dir: string } {
+  const cwd = tmp()
+  const dir = path.join(cwd, 'output', 'demo')
+  fs.mkdirSync(dir, { recursive: true })
+  const task: Record<string, unknown> = {
+    product: 'demo', market: 'US', target_count: 1, tasks: TASK_TASKS,
+    done: [0], answered: { '0': 1 }, found: { '0': creators.length }, offsets: { '0': 0 }, pages: { '0': 1 },
+    created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
+  }
+  if (brand) task.brand_calibration = brand
+  fs.writeFileSync(path.join(dir, 'task.json'), JSON.stringify(task, null, 2))
+  fs.writeFileSync(path.join(dir, 'creators.json'), JSON.stringify(creators, null, 2))
+  return { cwd, dir }
+}
+const render = (cwd: string) => runRender(cwd, ['--dir', 'output/demo'])
+const readJson = (file: string): any => JSON.parse(fs.readFileSync(file, 'utf8'))
+
+function plain(fragment: string): string {
+  return fragment.replace(/<[^<>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&#x0*27;/gi, "'").replace(/&amp;/g, '&')
+}
+/** 带着 attr="value" 的元素各自的文字（去掉标签、还原转义）。只认开始标签里的属性，不认样式表里的选择器。 */
+function elementsWith(html: string, attr: string, value: string): string[] {
+  const open = new RegExp(`<([a-zA-Z][a-zA-Z0-9]*)\\b[^<>]*\\s${attr}="${value}"[^<>]*>`, 'g')
+  const out: string[] = []
+  let m: RegExpExecArray | null
+  while ((m = open.exec(html))) {
+    const step = new RegExp(`<(/?)${m[1]}\\b[^<>]*>`, 'gi')
+    step.lastIndex = open.lastIndex
+    let depth = 1
+    let end = html.length
+    let s: RegExpExecArray | null
+    while ((s = step.exec(html))) {
+      if (s[1]) { depth--; if (depth === 0) { end = s.index; break } } else if (!s[0].endsWith('/>')) depth++
+    }
+    out.push(plain(html.slice(open.lastIndex, end)))
+  }
+  return out
+}
+const claimRows = (html: string, which: 'unsourced' | 'posts-only' | 'sender-only') => elementsWith(html, 'data-draft-claims', which)
+/** 那一行标签后面的内容；属性挂在只装内容的节点上时就是整段文字。 */
+function body(text: string, label: string): string {
+  const i = text.indexOf(label)
+  return (i >= 0 ? text.slice(i + label.length) : text).trimStart()
+}
+const L_UNSOURCED = '出处对不上：'
+const L_POSTS = '只在博主作品里有：'
+const L_SENDER = '只在发件人自己的话里：'
+
+const DRAFT_A = [
+  'Subject: Smoothies with {name}',
+  '',
+  'Hi Alice,',
+  'Your 3-ingredient smoothie series is great.',
+  'Our blender has a 400ml cup.',
+  'It runs at only 40 dB.',
+  'It comes with a warranty.',
+  'Can we talk on Nov 20 next?',
+  'More details: {shipping time}',
+  'Best,',
+  '{name}',
+].join('\n')
+const FACT_A = 'Portable blender with a 400ml cup.'
+const BRAND_A = calibration([
+  { source: 'https://example.com/product', kind: 'verified_product_fact', detail: FACT_A },
+  { source: 'brand brief', kind: 'brand_preference', detail: 'Comes with a warranty.' },
+])
+const POSTS_A = [{ desc: 'my 3 ingredient smoothie series' }]
+
+/** 场景甲：alice 有草稿、bob 没有草稿；任务带一条已证实的产品事实和一条品牌偏好；没有 agent-review.json（旧行迁成正本）。 */
+const sceneA = once(() => {
+  const { cwd, dir } = makeTask([
+    creator('alice', 'Alice', { recent_posts: POSTS_A, outreach_draft: DRAFT_A }),
+    creator('bob', 'Bob', { bio: 'Gadget unboxings', followers: 90000 }),
+  ], BRAND_A)
+  const run = render(cwd)
+  const file = (name: string) => path.join(dir, name)
+  const html = fs.existsSync(file('report.html')) ? fs.readFileSync(file('report.html'), 'utf8') : ''
+  return { cwd, dir, run, html, file }
+})
+function needA(): ReturnType<typeof sceneA> {
+  const a = sceneA()
+  same(a.run.status, 0, `场景甲 render 应以 0 结束，stderr：${a.run.stderr.slice(0, 800)}`)
+  must(a.html.length > 0, '场景甲应写出 report.html')
+  return a
+}
+
+/** 用 render 存下的名单与 meta 直接调公开的 renderHtml，分别看默认模式、只开评审模式。 */
+const modesA = once(async () => {
+  const a = needA()
+  const report: any = await import('./lib/report.js')
+  const creators = () => readJson(a.file('creators.json'))
+  const meta = () => readJson(a.file('meta.json'))
+  return {
+    a,
+    legacy: report.renderHtml(creators(), meta()) as string,
+    legacyEmpty: report.renderHtml(creators(), meta(), {}) as string,
+    reviewOnly: report.renderHtml(creators(), meta(), { mode: 'review', facts: [FACT_A] }) as string,
+    reviewNoFacts: report.renderHtml(creators(), meta(), { mode: 'review' }) as string,
+    dual: report.renderHtml(creators(), meta(), { mode: 'review', filters: 'dual', facts: [FACT_A] }) as string,
+  }
+})
+
+/** 场景乙：一张草稿只有空白的卡片、一张没有草稿的卡片。 */
+const sceneB = once(() => {
+  const { cwd, dir } = makeTask([
+    creator('carol', 'Carol', { outreach_draft: '  \n\t  \n' }),
+    creator('dave', 'Dave', { bio: 'Kitchen gadgets' }),
+  ], BRAND_A)
+  const run = render(cwd)
+  const file = path.join(dir, 'report.html')
+  return { run, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
+})
+
+/** 场景丙：任务没有 brand_calibration。 */
+const sceneC = once(() => {
+  const { cwd, dir } = makeTask([creator('alice', 'Alice', { recent_posts: POSTS_A, outreach_draft: DRAFT_A })])
+  const run = render(cwd)
+  const file = path.join(dir, 'report.html')
+  return { run, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
+})
+
+/** 场景丁：产品资料是中文；草稿末尾有一个没闭合的花括号；都找得到之外另有说法。 */
+const DRAFT_D = ['Hi Alice,', 'It comes with a warranty.', 'Best,', '{name'].join('\n')
+const sceneD = once(() => {
+  const { cwd, dir } = makeTask(
+    [creator('alice', 'Alice', { outreach_draft: DRAFT_D })],
+    calibration([{ source: 'https://example.com/product', kind: 'verified_product_fact', detail: '便携榨汁杯，容量 400 毫升' }]),
+  )
+  const run = render(cwd)
+  const file = path.join(dir, 'report.html')
+  return { run, dir, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
+})
+
+/** 场景戊：都找得到。 */
+const sceneE = once(() => {
+  const { cwd, dir } = makeTask(
+    [creator('alice', 'Alice', { outreach_draft: 'Hi Alice,\nOur blender has a 400ml cup.\nBest,\n{name}' })],
+    BRAND_A,
+  )
+  const run = render(cwd)
+  const file = path.join(dir, 'report.html')
+  return { run, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
+})
+
+/**
+ * 场景己：正本 draft_sources 带 purpose。
+ * 先照场景甲的走法 render 一次，让入口把旧行迁成正本 agent-review.json（不手写整份正本）；
+ * 再往那条评审里写 draft_sources，重新 render 两次：先只登记没带 purpose 的 self，再加带 purpose 的。
+ */
+const DRAFT_P = [
+  'Subject: Quick call about {product}',
+  '',
+  'Hi Alice,',
+  'It runs at only 40 dB.',
+  'Can we talk on Nov 20 at 3:30pm?',
+  'Call me at 415 555 0199.',
+  'Best,',
+  '{name}',
+].join('\n')
+const PLAIN_SELF: P2cDraftSource[] = [
+  { draft: 'Hi Alice,', from: 'self' },
+  { draft: 'Can we talk on Nov 20 at 3:30pm?', from: 'self' },
+  { draft: 'Call me at 415 555 0199.', from: 'self' },
+]
+const WITH_PURPOSE: P2cDraftSource[] = [
+  ...PLAIN_SELF,
+  { draft: 'Nov 20 at 3:30pm', from: 'self', purpose: 'schedule' },
+  { draft: '415 555 0199', from: 'self', purpose: 'contact' },
+  { draft: 'It runs at only 40 dB.', from: 'self', purpose: 'schedule' },
+]
+const sceneP = once((): P2cSceneP => {
+  const { cwd, dir } = makeTask([creator('alice', 'Alice', { outreach_draft: DRAFT_P })], BRAND_A)
+  const file = (name: string) => path.join(dir, name)
+  const html = () => (fs.existsSync(file('report.html')) ? fs.readFileSync(file('report.html'), 'utf8') : '')
+  const setSources = (sources: P2cDraftSource[]): void => {
+    const doc = readJson(file('agent-review.json'))
+    const keys = Object.keys(doc.reviews).filter(k => doc.reviews[k].outreach_draft === DRAFT_P)
+    if (keys.length !== 1) throw new Error(`正本里应正好有一条评审带着这封草稿，实际 ${keys.length} 条`)
+    doc.reviews[keys[0]].draft_sources = sources
+    fs.writeFileSync(file('agent-review.json'), JSON.stringify(doc, null, 2))
+  }
+  const first = render(cwd)
+  if (first.status !== 0) return { file, first, firstHtml: '' }
+  const firstHtml = html()
+  setSources(PLAIN_SELF)
+  const plainRun = render(cwd)
+  const plainHtml = plainRun.status === 0 ? html() : ''
+  setSources(WITH_PURPOSE)
+  const purposeRun = render(cwd)
+  const purposeHtml = purposeRun.status === 0 ? html() : ''
+  return { file, first, firstHtml, plainRun, plainHtml, purposeRun, purposeHtml }
+})
+
+// ═════════════════════════ 十二、二轮补的断言 ═════════════════════════
+// 每条的依据原话见同目录 二轮说明.md；名字末尾括号里是它对着 04 号文件里的哪条变异。
+
+/** 认证类的句子单独成行，前后各隔一句，绕开断句口径。 */
+const sarah = (sentence: string): string => `Hello Sarah.\n${sentence}\nBest.`
+/** 这一句（去掉句末标点）整句列在出处对不上。 */
+function certListed(sentence: string, facts: readonly string[], why: string): void {
+  const core = sentence.replace(/[.!?]$/, '')
+  const r = draftClaims(sarah(sentence), facts, [])
+  must(r.unsourced.some(x => x.text.includes(core)), `${why}：「${core}」应整句列在出处对不上，实际 ${show(r)}`)
+}
+
+// —— 报告层：转义、作品记录缺文案 ——
+/** 拿场景甲 render 存下的名单与 meta，换掉 alice 的草稿、作品与登记，直接调公开的 renderHtml。 */
+async function reviewHtmlWith(patch: Record<string, unknown>): Promise<string> {
+  const a = needA()
+  const report: any = await import('./lib/report.js')
+  const creators: any[] = readJson(a.file('creators.json'))
+  const alice = creators.find(c => c.handle === 'alice')
+  must(alice, 'creators.json 里应有 alice')
+  Object.assign(alice, patch)
+  return report.renderHtml(creators, readJson(a.file('meta.json')), { mode: 'review', filters: 'dual', facts: [FACT_A] })
+}
+const DRAFT_X = [
+  'Hello Alice.',
+  'Our <zq9> blender is FDA approved & great.',
+  'Your <zq9> 3-ingredient <zq9> series rocks.',
+  'Talk on <zq9> Nov 20 <zq9> ok?',
+  'Best.',
+].join('\n')
+const htmlX = once(() => reviewHtmlWith({
+  outreach_draft: DRAFT_X,
+  recent_posts: POSTS_A,
+  draft_sources: [{ draft: 'Talk on <zq9> Nov 20 <zq9> ok?', from: 'self', purpose: 'schedule' }],
+}))
+return { fs, os, path, tmpDirs, tmp, must, same, runRender, claimsMod, sourcesMod, draftClaims, claimsLines, verifiedFacts, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED, senderOwnSpans, once, F, SELF, show, lists, find, count, scan, lines, flagged, clean, whole, TASK_TASKS, calibration, creator, makeTask, render, readJson, plain, elementsWith, claimRows, body, L_UNSOURCED, L_POSTS, L_SENDER, DRAFT_A, FACT_A, BRAND_A, POSTS_A, sceneA, needA, modesA, sceneB, sceneC, DRAFT_D, sceneD, sceneE, DRAFT_P, PLAIN_SELF, WITH_PURPOSE, sceneP, sarah, certListed, reviewHtmlWith, DRAFT_X, htmlX }
+}
+/** 每条断言原样是一段函数（可能是 async）：里面任一处不符就抛错，这里打出原因、交本文件的 ok 报红 */
+const passesP2c = async (fn: () => unknown): Promise<boolean> => {
+  try { await fn(); return true } catch (error) { console.log('    ' + String(error instanceof Error ? error.message : error).split('\n').join('\n    ')); return false }
+}
+await group('p2c-isolated', async () => {
+suite('P2', '开发信数字核对那一行（P2.c，连同只在发件人自己的话里那一段）：没读过实现的会话照准入读物包写的那一份')
+const { fs, os, path, tmpDirs, tmp, must, same, runRender, claimsMod, sourcesMod, draftClaims, claimsLines, verifiedFacts, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED, senderOwnSpans, once, F, SELF, show, lists, find, count, scan, lines, flagged, clean, whole, TASK_TASKS, calibration, creator, makeTask, render, readJson, plain, elementsWith, claimRows, body, L_UNSOURCED, L_POSTS, L_SENDER, DRAFT_A, FACT_A, BRAND_A, POSTS_A, sceneA, needA, modesA, sceneB, sceneC, DRAFT_D, sceneD, sceneE, DRAFT_P, PLAIN_SELF, WITH_PURPOSE, sceneP, sarah, certListed, reviewHtmlWith, DRAFT_X, htmlX } = await p2cIsolatedKit()
+try {
+
+// ═════════════════════════ 一、常量与说明文字 ═════════════════════════
+
+ok('四句说明文字与需求、对外文档里的原句逐字相同', await passesP2c(() => {
+  same(NONE_FLAGGED, '无', 'NONE_FLAGGED')
+  same(NO_FACTS, '任务里没有已证实的产品事实可对', 'NO_FACTS')
+  same(NOT_ENGLISH, '产品资料不是英文，承诺词和单位可能比不上，请自己核', 'NOT_ENGLISH')
+  same(UNMATCHED_BRACES, '草稿里有没配对的花括号', 'UNMATCHED_BRACES')
+}))
+// ═════════════════════════ 二、哪几类算说法 ═════════════════════════
+
+ok('带数字的说法·裸数字：产品事实里没有的数字列在出处对不上', await passesP2c(() => {
+  flagged('We sold 12 already.', F, '12', '裸数字')
+}))
+ok('带数字的说法·数字加单位：400ml 列在出处对不上', await passesP2c(() => {
+  flagged('It holds 400ml of juice.', F, '400', '数字加单位')
+}))
+ok('带数字的说法·价格：$29.99 列在出处对不上', await passesP2c(() => {
+  flagged('It is only $29.99 today.', F, '29.99', '价格')
+}))
+ok('带数字的说法·含数字的字母数字串：IPX7 列在出处对不上', await passesP2c(() => {
+  flagged('It is rated IPX7 by design.', F, 'IPX7', '字母数字串')
+}))
+ok('带数字的说法·百分比：30% 列在出处对不上', await passesP2c(() => {
+  flagged('You save 30% today.', F, '30', '百分比')
+}))
+ok('带数字的说法·日期：Nov 20 整串列为一条', await passesP2c(() => {
+  const r = draftClaims('We launch on Nov 20 for everyone.', F, [])
+  must(lists(r.unsourced, 'Nov 20'), `月份名写的日期应整串列出，实际 ${show(r)}`)
+  same(r.unsourced.length, 1, '这一句只有一个日期，应只列一条')
+}))
+ok('带数字的说法·日期：11/20/2026 整串列为一条，不拆成三个数', await passesP2c(() => {
+  const r = draftClaims('We launch on 11/20/2026 for everyone.', F, [])
+  must(lists(r.unsourced, '11/20/2026'), `带年份的日期应整串列出，实际 ${show(r)}`)
+  same(r.unsourced.length, 1, '这一句只有一个日期，应只列一条')
+}))
+for (const [draft, needle, kind] of [
+  ['It rinses clean in ten seconds flat.', 'ten seconds', '单位'],
+  ['It costs fifty dollars in stores.', 'fifty', '币种'],
+  ['You save thirty percent with us.', 'thirty', '百分比'],
+] as const) {
+  ok(`拼写出来的数字后面跟${kind}时算说法：${needle}`, await passesP2c(() => {
+    flagged(draft, F, needle, `拼写数字跟${kind}`)
+  }))
+}
+ok('拼写出来的数字后面不跟单位、币种、百分比时不算说法（one post、five colors）', await passesP2c(() => {
+  clean('I would love one post about it.', F, 'one post')
+  clean('It comes in five colors.', F, 'five colors')
+}))
+for (const [draft, needle] of [
+  ['Everything is half off right now.', 'half off'],
+  ['You can get it at half price.', 'half price'],
+  ['It gives you double the power.', 'double'],
+  ['It spins twice as fast.', 'twice'],
+  ['It ships with a dozen lids.', 'a dozen'],
+  ['It is loved by a million people.', 'a million'],
+  ['We already sold a thousand units.', 'a thousand'],
+  ['It lasts several hundred cycles.', 'several hundred'],
+  ['It lasts hundreds of cycles.', 'hundreds'],
+] as const) {
+  ok(`数量写法表：${needle} 算说法，列在出处对不上`, await passesP2c(() => {
+    flagged(draft, F, needle, '数量写法')
+  }))
+}
+for (const [draft, needle, kind] of [
+  ['It comes with a warranty.', 'warranty', '保修'],
+  ['You can always get a refund.', 'refund', '退款'],
+  ['We offer free shipping.', 'free', '免费'],
+  ['Here is a discount for you.', 'discount', '折扣'],
+  ['It is CE certified.', 'certified', '认证'],
+  ['The lid is patented.', 'patented', '专利'],
+  ['The jar is BPA-free.', 'BPA-free', '以 -free 结尾的词'],
+  ['The lid is leakproof.', 'leakproof', '以 -proof 结尾的词'],
+] as const) {
+  ok(`固定词表里的承诺词·${kind}：${needle} 在产品事实里找不到时列在出处对不上`, await passesP2c(() => {
+    flagged(draft, F, needle, `承诺词（${kind}）`)
+  }))
+}
+ok('网址、邮箱不算说法：里面的数字不列', await passesP2c(() => {
+  clean('See https://brightly.com/shop2024 for more, or email yu2024@brightly.com anytime.', F, '网址与邮箱')
+}))
+ok('电话这类一行里连着的一串数字合成一条列出', await passesP2c(() => {
+  const r = draftClaims('Call me at 415 555 0199 anytime.', F, [])
+  same(r.unsourced.length, 1, `电话应合成一条，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.includes('415 555 0199'), `那一条应是整串电话，实际 ${show(r.unsourced)}`)
+}))
+ok('钟点这类一行里连着的一串数字合成一条列出（9:00-17:00）', await passesP2c(() => {
+  const r = draftClaims('I am around 9:00-17:00 CET most days.', F, [])
+  same(r.unsourced.length, 1, `钟点区间应合成一条，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.includes('9:00-17:00'), `那一条应是整段钟点，实际 ${show(r.unsourced)}`)
+}))
+ok('没分钟的整点带 am 或 pm（3pm）也算钟点：没标注时列在出处对不上、算一条', await passesP2c(() => {
+  const r = draftClaims('Shall we talk at 3pm then?', F, [])
+  same(r.unsourced.length, 1, `3pm 应列一条，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.includes('3pm'), `那一条应带着 pm，实际 ${show(r.unsourced)}`)
+}))
+// ═════════════════════════ 三、占位符与花括号 ═════════════════════════
+
+ok('同一行、40 字以内的 {…} 占位符里的字除外', await passesP2c(() => {
+  const r = draftClaims('It holds {400ml cup} and costs {price $29}.', F, [])
+  same(r.unsourced, [], '占位符里的数字不列')
+  same(r.unmatchedBraces, false, '花括号都配对')
+}))
+ok('超过 40 字的 {…} 不算占位符：里面的说法照列', await passesP2c(() => {
+  const inner = 'our really quite long reminder note that says it holds 400ml in the cup'
+  must(inner.length > 60, '造的数据应明显超过 40 字')
+  flagged(`Note {${inner}} here.`, F, '400', '超长花括号里的说法')
+}))
+ok('跨行的 {…} 不算占位符：换行后面的说法照列', await passesP2c(() => {
+  flagged('Price is {tbd\nand it holds 400ml} here.', F, '400', '跨行花括号里的说法')
+}))
+ok('没闭合的 { 不吞掉后面的字：后面的说法照列，并记下有没配对的花括号', await passesP2c(() => {
+  const r = draftClaims('Hi {name,\nIt holds 400ml of juice.', F, [])
+  must(lists(r.unsourced, '400'), `后面的 400ml 应照列，实际 ${show(r)}`)
+  same(r.unmatchedBraces, true, '没闭合的 { 应记为没配对')
+}))
+ok('单独一个 } 也算没配对的花括号', await passesP2c(() => {
+  same(draftClaims('Hi name}, it is a blender.', F, []).unmatchedBraces, true, '单独的 }')
+}))
+ok('草稿里有没配对的花括号时，在「出处对不上」那一行末尾写明，列出的条目在它前面', await passesP2c(() => {
+  const l = claimsLines('Hi {name,\nIt holds 400ml of juice.', F, [])!
+  must(l !== undefined, '有草稿应出这一行')
+  const at = l.unsourced.indexOf(UNMATCHED_BRACES)
+  must(at >= 0, `应写明「${UNMATCHED_BRACES}」，实际 ${l.unsourced}`)
+  must(l.unsourced.indexOf('400') >= 0 && l.unsourced.indexOf('400') < at, `说明应在列出的条目后面，实际 ${l.unsourced}`)
+}))
+ok('花括号都配对时不写那句说明', await passesP2c(() => {
+  const l = claimsLines('Hi {name}, it holds 400ml.', F, [])!
+  must(!l.unsourced.includes(UNMATCHED_BRACES), `不该出现没配对的说明，实际 ${l.unsourced}`)
+}))
+// ═════════════════════════ 四、去哪里找：产品事实、博主作品、品牌偏好 ═════════════════════════
+
+ok('在已证实的产品事实原文里找得到的不列', await passesP2c(() => {
+  clean('It has a 400ml cup.', ['Portable blender with a 400ml cup.'], '事实里有 400ml')
+}))
+ok('只在该账号作品文字里找得到的不算找到：不列在出处对不上，另列在只在博主作品里有', await passesP2c(() => {
+  const r = draftClaims('Your 3-ingredient smoothie series is great.', F, ['my 3 ingredient smoothie series'])
+  must(lists(r.postsOnly, '3-ingredient'), `3-ingredient 应列在只在博主作品里有，实际 ${show(r)}`)
+  must(!lists(r.unsourced, '3'), `3-ingredient 不应列在出处对不上，实际 ${show(r)}`)
+}))
+ok('作品文字不能让说法过关：作品里有、产品事实里没有的，两行里总有一行列着它', await passesP2c(() => {
+  const r = draftClaims('It is vegan and lasts 30 days.', F, ['day 5 of my 30 days vegan challenge'])
+  must(lists(r.postsOnly, 'vegan') || lists(r.unsourced, 'vegan'), `vegan 不能凭作品过关，实际 ${show(r)}`)
+  must(lists(r.postsOnly, '30') || lists(r.unsourced, '30'), `30 days 不能凭作品过关，实际 ${show(r)}`)
+}))
+ok('产品事实与作品文字里都有的，两行都不列', await passesP2c(() => {
+  const r = draftClaims('It has a 400ml cup.', ['Portable blender with a 400ml cup.'], ['love my 400ml cup'])
+  same(r.unsourced, [], '出处对不上')
+  same(r.postsOnly, [], '只在博主作品里有')
+}))
+ok('产品事实与作品文字里都没有的，列在出处对不上、不列在只在博主作品里有', await passesP2c(() => {
+  const r = draftClaims('It runs at only 40 dB.', F, ['my 3 ingredient smoothie series'])
+  must(lists(r.unsourced, '40'), `40 dB 应列在出处对不上，实际 ${show(r)}`)
+  same(r.postsOnly, [], '只在博主作品里有')
+}))
+ok('没有只在博主作品里有的说法时不出那一行；有时出', await passesP2c(() => {
+  const none = claimsLines('It runs at only 40 dB.', F, ['my 3 ingredient smoothie series'])!
+  same(none.postsOnly, undefined, '没有这类时那一行缺席')
+  const some = claimsLines('Your 3-ingredient smoothie series is great.', F, ['my 3 ingredient smoothie series'])!
+  must(typeof some.postsOnly === 'string' && some.postsOnly.includes('3-ingredient'), `有这类时那一行列出它，实际 ${show(some)}`)
+  same(some.unsourced, '无', '这封里没有对不上产品事实又不在作品里的，出处对不上写「无」')
+}))
+ok('kind=brand_preference 不算出处：verifiedFacts 只取 kind=verified_product_fact 的条目原文', await passesP2c(() => {
+  const facts = verifiedFacts({
+    sources: [
+      { source: 'brief', kind: 'brand_preference', detail: 'Comes with a 2-year warranty.' },
+      { source: 'page', kind: 'verified_product_fact', detail: 'Portable blender with a 400ml cup.' },
+    ],
+  })
+  same(facts, ['Portable blender with a 400ml cup.'], '只留已证实的产品事实')
+  flagged('It comes with a warranty.', facts, 'warranty', '品牌偏好里的保修不能当出处')
+}))
+ok('校准缺席或一条已证实的产品事实都没有时，verifiedFacts 是空数组', await passesP2c(() => {
+  same(verifiedFacts(undefined), [], '校准缺席')
+  same(verifiedFacts({}), [], '没有 sources')
+  same(verifiedFacts({ sources: [{ source: 'brief', kind: 'brand_preference', detail: '2-year warranty' }] }), [], '只有品牌偏好')
+}))
+// ═════════════════════════ 五、每条怎么列 ═════════════════════════
+
+ok('每条照抄草稿原写法（大小写不动），带上它在同一行里的前后几个词', await passesP2c(() => {
+  const draft = 'Honestly our blender Holds 400ML of juice every single morning.'
+  const r = draftClaims(draft, F, [])
+  const hit = find(r.unsourced, '400ML')
+  same(hit.length, 1, `应列出一条 400ML，实际 ${show(r.unsourced)}`)
+  must(hit[0].text.includes('400ML'), `写法照抄草稿（大写 ML），实际 ${hit[0].text}`)
+  must(draft.includes(hit[0].text), `列出的写法应是草稿里的原字，实际 ${hit[0].text}`)
+  must(hit[0].context.includes('Holds'), `应带上前面的词，实际 ${hit[0].context}`)
+  must(hit[0].context.includes('of'), `应带上后面的词，实际 ${hit[0].context}`)
+}))
+ok('前后几个词只取同一行里的，不带上一行、下一行的字', await passesP2c(() => {
+  const r = draftClaims('First line ZEBRA\nholds 400ml\nYAK third line', F, [])
+  const hit = find(r.unsourced, '400')
+  same(hit.length, 1, `应列出一条，实际 ${show(r.unsourced)}`)
+  must(!hit[0].context.includes('ZEBRA'), `不应带上一行的字，实际 ${hit[0].context}`)
+  must(!hit[0].context.includes('YAK'), `不应带下一行的字，实际 ${hit[0].context}`)
+}))
+for (const [name, sep] of [['回车', '\r'], ['U+2028', '\u2028'], ['U+2029', '\u2029']] as const) {
+  ok(`〔假设〕「同一行」的换行也认${name}（照 P2.f 的换行口径）：前后几个词不越过它`, await passesP2c(() => {
+    const r = draftClaims(`First line ZEBRA${sep}holds 400ml${sep}YAK third line`, F, [])
+    const hit = find(r.unsourced, '400')
+    same(hit.length, 1, `应列出一条，实际 ${show(r.unsourced)}`)
+    must(!hit[0].context.includes('ZEBRA'), `不应带上一行的字，实际 ${hit[0].context}`)
+    must(!hit[0].context.includes('YAK'), `不应带下一行的字，实际 ${hit[0].context}`)
+  }))
+}
+ok('报告那一行里每条带着草稿原写法和它的前后词，条与条之间用「；」隔开', await passesP2c(() => {
+  const l = claimsLines('Honestly our blender Holds 400ML of juice.\nIt runs at only 40 dB today.', F, [])!
+  must(l.unsourced.includes('400ML'), `应有原写法 400ML，实际 ${l.unsourced}`)
+  must(l.unsourced.includes('Holds'), `应带前后词，实际 ${l.unsourced}`)
+  must(l.unsourced.includes('40 dB'), `应有第二条，实际 ${l.unsourced}`)
+  must(l.unsourced.includes('；'), `两条之间用「；」隔开，实际 ${l.unsourced}`)
+  must(l.unsourced.indexOf('400ML') < l.unsourced.indexOf('40 dB'), `按出现先后，实际 ${l.unsourced}`)
+}))
+ok('按出现先后列，同一写法（不分大小写）只列一次', await passesP2c(() => {
+  const r = draftClaims('It holds 400ml.\nIt runs 30 minutes.\nYes, really 400ML.', F, [])
+  same(r.unsourced.length, 2, `400ml 与 400ML 只列一次，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.toLowerCase().includes('400ml'), `先出现的在前，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[1].text.includes('30'), `后出现的在后，实际 ${show(r.unsourced)}`)
+}))
+ok('认证类那一条是它所在的整句，不带前后词、不带别的句子', await passesP2c(() => {
+  const r = draftClaims('Hello Sarah. Our blender is FDA approved. Talk soon.', F, [])
+  const hit = find(r.unsourced, 'FDA approved')
+  same(hit.length, 1, `认证那句应列为一条，实际 ${show(r.unsourced)}`)
+  must(hit[0].text.includes('Our blender is FDA approved'), `那一条应是整句，实际 ${hit[0].text}`)
+  must(!hit[0].text.includes('Talk soon') && !hit[0].text.includes('Hello Sarah'), `不带别的句子，实际 ${hit[0].text}`)
+  must(!hit[0].context.includes('Talk') && !hit[0].context.includes('Hello'), `不带前后词，实际 ${hit[0].context}`)
+}))
+ok('认证类那一条在报告那一行里只印一遍（不再另带前后词）', await passesP2c(() => {
+  const l = claimsLines('Hello Sarah. Our blender is FDA approved. Talk soon.', F, [])!
+  same(count(l.unsourced, 'FDA approved'), 1, `整句只印一遍，实际 ${l.unsourced}`)
+  must(!l.unsourced.includes('Talk soon'), `不带后一句，实际 ${l.unsourced}`)
+}))
+ok('认证类那一句超过 500 字时只显示头尾', await passesP2c(() => {
+  const sentence = 'Our blender ' + 'really '.repeat(150) + 'MIDMARK ' + 'truly '.repeat(150) + 'is FDA approved by ZZTAIL.'
+  must(sentence.length > 1500, '造的句子应远超 500 字')
+  const l = claimsLines(`Hello Sarah.\n${sentence}\nBest.`, F, [])!
+  must(l.unsourced.includes('Our blender'), `应显示句头，实际长 ${l.unsourced.length}`)
+  must(l.unsourced.includes('ZZTAIL'), `应显示句尾，实际长 ${l.unsourced.length}`)
+  must(!l.unsourced.includes('MIDMARK'), '中间的字不显示')
+  must(l.unsourced.length < sentence.length, `那一行应比整句短，实际长 ${l.unsourced.length}`)
+}))
+ok('认证类那一句不超过 500 字时整句显示', await passesP2c(() => {
+  const sentence = 'Our blender ' + 'really '.repeat(20) + 'MIDMARK ' + 'truly '.repeat(20) + 'is FDA approved by ZZTAIL.'
+  must(sentence.length < 500, '造的句子应不到 500 字')
+  const l = claimsLines(`Hello Sarah.\n${sentence}\nBest.`, F, [])!
+  must(l.unsourced.includes(sentence.replace(/\.$/, '')), `整句应原样显示，实际 ${l.unsourced}`)
+}))
+// ═════════════════════════ 六、数字怎么比 ═════════════════════════
+
+ok('草稿带单位时出处要有同数同单位：40 dB 对不上资料里的 40 hours', await passesP2c(() => {
+  flagged('It runs at only 40 dB.', ['Runs for 40 hours.'], '40', '同数不同单位')
+}))
+ok('同数同单位对得上，贴写分写、大小写不计（400ml 与 400 mL）', await passesP2c(() => {
+  clean('It has a 400ml cup.', ['Cup size: 400 mL.'], '400ml 对 400 mL')
+}))
+ok('拼写的数与阿拉伯数字按值比：ten seconds 与 10 seconds 算同一个', await passesP2c(() => {
+  clean('It rinses clean in ten seconds.', ['Rinses clean in 10 seconds.'], 'ten seconds 对 10 seconds')
+  clean('It rinses clean in 10 seconds.', ['Rinses clean in about ten seconds.'], '10 seconds 对 ten seconds')
+}))
+ok('数字按值比：千分位写法 1,000 与 1000 是同一个数', await passesP2c(() => {
+  clean('It lasts 1,000 cycles.', ['Lasts 1000 cycles.'], '1,000 对 1000')
+}))
+ok('数字按值比：-20 与 20 不是同一个数', await passesP2c(() => {
+  flagged('It works at -20°C.', ['Works at 20°C.'], '20', '负数对正数')
+}))
+ok('不做换算：1.5L 对不上资料里的 1500ml', await passesP2c(() => {
+  flagged('It holds 1.5L of water.', ['Holds 1500ml of water.'], '1.5', '升与毫升不换算')
+}))
+ok('单位表以外的词也算单位：400 RPM 对不上资料里的 400ml', await passesP2c(() => {
+  flagged('It spins at 400 RPM.', ['Portable blender with a 400ml cup.'], '400', '表外单位')
+}))
+ok('单位的单复数算同一个：3 colors 与 3 color 对得上', await passesP2c(() => {
+  clean('It comes in 3 colors.', ['Available in 3 color options.'], '3 colors 对 3 color')
+  clean('It runs 2 hours.', ['Runs up to 2 hour per charge.'], '2 hours 对 2 hour')
+}))
+ok('草稿只写裸数时出处有同数即可：Holds 400 对得上资料里的 400 g', await passesP2c(() => {
+  clean('It holds 400.', ['Weighs 400 g.'], '裸数对带单位的同数')
+}))
+ok('草稿只写裸数、出处里没有同数时照列', await passesP2c(() => {
+  flagged('It holds 400.', ['Weighs 350 g.'], '400', '裸数没有同数')
+}))
+ok('价格只对出处里标明是价格的同数：$40 对不上资料里不是价格的 40', await passesP2c(() => {
+  flagged('It costs $40 in stores.', ['Lasts 40 hours.'], '40', '价格对非价格的同数')
+}))
+ok('价格对得上出处里标明是价格的同数', await passesP2c(() => {
+  clean('It costs $40 in stores.', ['Price: $40.'], '价格对价格')
+}))
+ok('价格对不上出处里标明是价格的别的数', await passesP2c(() => {
+  flagged('It costs $40 in stores.', ['Price: $45.'], '40', '价格数不同')
+}))
+// ═════════════════════════ 七、承诺词怎么比 ═════════════════════════
+
+ok('承诺词在出处某一句里整词出现、那一句不带否定时对得上', await passesP2c(() => {
+  clean('It comes with a warranty.', ['Warranty included.'], 'warranty 整词出现')
+  clean('It is organic.', ['Made from organic cotton.'], 'organic 整词出现')
+}))
+ok('承诺词要整词出现：资料里的 inorganic 不算 organic', await passesP2c(() => {
+  flagged('It is organic.', ['Made with inorganic pigments.'], 'organic', '整词')
+}))
+ok('承诺词按草稿里写的那个词找：资料写 Non-GMO 对不上信里的 non-toxic', await passesP2c(() => {
+  flagged('It is non-toxic.', ['Non-GMO ingredients.'], 'non-toxic', '按原词找')
+}))
+for (const [neg, fact, draft, word] of [
+  ['no', 'No warranty included.', 'It comes with a warranty.', 'warranty'],
+  ['not', 'Not waterproof.', 'It is waterproof.', 'waterproof'],
+  ['non-', 'This is a non-waterproof model.', 'It is waterproof.', 'waterproof'],
+  ['never', 'Never dishwasher safe.', 'It is dishwasher safe.', 'dishwasher safe'],
+  ['without', 'Ships without warranty.', 'It comes with a warranty.', 'warranty'],
+  ['pending', 'Refund pending review.', 'You can get a refund.', 'refund'],
+  ['awaiting', 'Awaiting discount confirmation.', 'Here is a discount for you.', 'discount'],
+  ['applied', 'Warranty applied for.', 'It comes with a warranty.', 'warranty'],
+  ['void', 'Warranty void if opened.', 'It comes with a warranty.', 'warranty'],
+  ['except', 'Free shipping except Hawaii.', 'We offer free shipping.', 'free'],
+  ['excluding', 'Free shipping excluding Alaska.', 'We offer free shipping.', 'free'],
+] as const) {
+  ok(`出处那一句带否定词 ${neg} 时不算出处：信里的 ${word} 照列`, await passesP2c(() => {
+    flagged(draft, [fact], word, `资料「${fact}」`)
+  }))
+}
+ok('否定只看承诺词所在的那一句：别的句子里的否定不连累它', await passesP2c(() => {
+  clean('It is waterproof.', ['Waterproof to 50 meters. Not suitable for diving.'], '否定在下一句')
+}))
+ok('出处有几条时，只要有一条的某一句不带否定地写着这个词就对得上', await passesP2c(() => {
+  clean('It comes with a warranty.', ['Warranty void if opened.', 'Two-year warranty included.'], '另一条事实里有不带否定的一句')
+}))
+// ═════════════════════════ 八、认证类那一整句怎么比 ═════════════════════════
+
+ok('认证类那一整句在出处某一句里原样出现时对得上', await passesP2c(() => {
+  clean('Hello Sarah.\nThe blender is CE certified.\nBest.', ['The blender is CE certified.'], '整句原样')
+}))
+ok('认证类整句比对时空格、连字符、大小写不计', await passesP2c(() => {
+  clean('Hello Sarah.\nThe blender is CE certified.\nBest.', ['the  Blender is CE-certified.'], '空格、连字符、大小写')
+}))
+ok('认证类整句比对时单复数不计（Awards from Wired 与 Award from Wired）', await passesP2c(() => {
+  clean('Hello Sarah.\nAwards from Wired.\nBest.', ['Award from Wired.'], '单复数')
+}))
+ok('认证类按整句比、不按单词比：资料 FDA approved 对不上信里的 approved by the FDA，整句列为一条', await passesP2c(() => {
+  const r = draftClaims('Hello Sarah.\nIt is approved by the FDA.\nBest.', ['FDA approved.'], [])
+  const hit = find(r.unsourced, 'approved by the FDA')
+  same(hit.length, 1, `那一整句应列为一条，实际 ${show(r.unsourced)}`)
+  must(hit[0].text.includes('It is approved by the FDA'), `列的是整句，实际 ${hit[0].text}`)
+}))
+ok('认证类那一整句可以只是出处某一句里的一段', await passesP2c(() => {
+  clean('Hello Sarah.\nFDA approval.\nBest.', ['We have FDA approval.'], '出处那一句里原样出现')
+}))
+for (const [kind, fact] of [
+  ['否定（no）', 'No FDA approval.'],
+  ['问句', 'Do we have FDA approval?'],
+  ['还没拿到（awaiting）', 'Awaiting FDA approval.'],
+  ['还没拿到（applied）', 'Applied for FDA approval.'],
+  ['还没拿到（filed）', 'Filed for FDA approval.'],
+  ['已失效（lapsed）', 'FDA approval lapsed.'],
+  ['说的是别家（competitor）', 'Our competitor has FDA approval.'],
+] as const) {
+  ok(`认证类：出处那一句是${kind}时不算出处，信里那一整句照列`, await passesP2c(() => {
+    flagged('Hello Sarah.\nFDA approval.\nBest.', [fact], 'FDA approval', `资料「${fact}」`)
+  }))
+}
+ok('不说明是谁认可的 we tested、once approved 不算认证说法，不列', await passesP2c(() => {
+  clean('Hello Sarah.\nWe tested it last week.\nBest.', F, 'we tested')
+  clean('Hello Sarah.\nOnce approved, we ship it to you.\nBest.', F, 'once approved')
+}))
+for (const [kind, sentence] of [
+  ['批准', 'It is approved by the FDA.'],
+  ['注册', 'It is FDA registered.'],
+  ['检测', 'It is tested by SGS.'],
+  ['推荐', 'It is vet recommended.'],
+  ['获奖', 'It won an award from Wired.'],
+  ['专利', 'The lid is patented.'],
+  ['机构名 CE', 'It meets CE standards.'],
+] as const) {
+  ok(`认证类·${kind}：产品事实里没有这一句时列出`, await passesP2c(() => {
+    const r = draftClaims(`Hello Sarah.\n${sentence}\nBest.`, F, [])
+    must(r.unsourced.length >= 1, `「${sentence}」应列出，实际 ${show(r)}`)
+    must(r.unsourced.some(x => sentence.includes(x.text.trim().replace(/[.!?]$/, '')) || x.text.includes(sentence.replace(/\.$/, ''))),
+      `列出的应出自这一句，实际 ${show(r.unsourced)}`)
+  }))
+}
+// ═════════════════════════ 九、「无」与前面的两句说明 ═════════════════════════
+
+ok('都找得到时「出处对不上」写「无」，另两行不出', await passesP2c(() => {
+  const l = claimsLines('It has a 400ml cup.', ['Portable blender with a 400ml cup.'], [])
+  same(l, { unsourced: '无' }, '都找得到')
+}))
+ok('草稿里没有任何说法时也写「无」（和没有草稿的空白分得开）', await passesP2c(() => {
+  const l = claimsLines('Hi Sarah, would love to work with you.', F, [])
+  same(l, { unsourced: '无' }, '没有说法')
+}))
+ok('任务里一条已证实的产品事实都没有时，前面写明「任务里没有已证实的产品事实可对」（空数组与缺席都算）', await passesP2c(() => {
+  for (const facts of [[], undefined] as const) {
+    const l = claimsLines('It holds 400ml of juice.', facts, [])!
+    must(l.unsourced.startsWith(NO_FACTS), `应以这句说明开头，实际 ${l.unsourced}`)
+    must(l.unsourced.includes('400ml'), `说法照列在说明后面，实际 ${l.unsourced}`)
+  }
+}))
+ok('任务里没有已证实的产品事实、草稿里也没有说法时，仍写明没有可对的', await passesP2c(() => {
+  const l = claimsLines('Hi Sarah, would love to work with you.', [], [])!
+  must(l.unsourced.includes(NO_FACTS), `应写明，实际 ${l.unsourced}`)
+}))
+ok('任务里有已证实的产品事实时不写那句说明', await passesP2c(() => {
+  const l = claimsLines('It holds 400ml of juice.', F, [])!
+  must(!l.unsourced.includes(NO_FACTS), `不该写，实际 ${l.unsourced}`)
+  must(!l.unsourced.includes(NOT_ENGLISH), `英文资料也不该写不是英文，实际 ${l.unsourced}`)
+}))
+for (const [lang, fact] of [['中文', '便携榨汁杯，容量 400 毫升'], ['日文', 'ポータブルブレンダー、カップは400ml'], ['韩文', '휴대용 블렌더, 컵 용량 400ml']] as const) {
+  ok(`产品资料含${lang}时，前面写明「产品资料不是英文，承诺词和单位可能比不上，请自己核」`, await passesP2c(() => {
+    const l = claimsLines('It comes with a warranty.', [fact], [])!
+    must(l.unsourced.startsWith(NOT_ENGLISH), `应以这句说明开头，实际 ${l.unsourced}`)
+    must(l.unsourced.includes('warranty'), `说法照列在说明后面，实际 ${l.unsourced}`)
+    must(!l.unsourced.includes(NO_FACTS), `有产品事实，不该写没有可对的，实际 ${l.unsourced}`)
+  }))
+}
+ok('产品资料里英文条目之外只要有一条含中日韩文字，就写明不是英文', await passesP2c(() => {
+  const l = claimsLines('It comes with a warranty.', ['Portable blender for smoothies.', '容量 400 毫升'], [])!
+  must(l.unsourced.includes(NOT_ENGLISH), `应写明，实际 ${l.unsourced}`)
+}))
+ok('没有草稿或草稿只有空白时不出这几行', await passesP2c(() => {
+  same(claimsLines(undefined, F, []), undefined, '没有草稿')
+  same(claimsLines('', F, []), undefined, '空串')
+  same(claimsLines('  \n\t \r\n ', F, []), undefined, '只有空白')
+  same(claimsLines('  \n ', [], ['30 day challenge']), undefined, '只有空白、没有产品事实')
+}))
+ok('落在标成约时间的登记里的日期（Nov 20）不列在出处对不上，另列在只在发件人自己的话里', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 next?'
+  const r = scan(draft, F, [], [{ draft: 'Nov 20', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  same(r.senderOnly.length, 1, `应另列一条，实际 ${show(r)}`)
+  must(r.senderOnly[0].text.includes('Nov 20'), `照抄草稿写法，实际 ${show(r.senderOnly)}`)
+}))
+ok('落在标注里的带年份日期（11/20/2026）另列在只在发件人自己的话里', await passesP2c(() => {
+  const draft = 'Can we talk on 11/20/2026 next?'
+  const r = scan(draft, F, [], [{ draft: 'on 11/20/2026', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  must(lists(r.senderOnly, '11/20/2026'), `应另列，实际 ${show(r)}`)
+}))
+ok('落在标注里的钟点（3:30pm）另列在只在发件人自己的话里', await passesP2c(() => {
+  const draft = 'Shall we talk at 3:30pm then?'
+  const r = scan(draft, F, [], [{ draft: 'at 3:30pm', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
+}))
+ok('没分钟的整点带 pm（3pm、3pm EST）算钟点：落在标注里时另列在只在发件人自己的话里', await passesP2c(() => {
+  const a = scan('Shall we talk at 3pm then?', F, [], [{ draft: 'at 3pm', from: SELF, purpose: 'schedule' }])
+  same(a.unsourced, [], '3pm：出处对不上')
+  must(lists(a.senderOnly, '3pm'), `3pm 应另列，实际 ${show(a)}`)
+  const b = scan('Shall we talk Tuesday at 3pm EST then?', F, [], [{ draft: 'Tuesday at 3pm EST', from: SELF, purpose: 'schedule' }])
+  same(b.unsourced, [], '3pm EST：出处对不上')
+  must(lists(b.senderOnly, '3pm'), `3pm EST 应另列，实际 ${show(b)}`)
+}))
+ok('落在标成联系方式的登记里的电话另列在只在发件人自己的话里', await passesP2c(() => {
+  const draft = 'Call me at 415 555 0199 anytime.'
+  const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
+  same(r.unsourced, [], '出处对不上')
+  same(r.senderOnly.length, 1, `应另列一条，实际 ${show(r)}`)
+  must(r.senderOnly[0].text.includes('415 555 0199'), `照抄草稿写法，实际 ${show(r.senderOnly)}`)
+}))
+ok('两种标注（schedule、contact）都算，挪哪一类不看标的是哪一种', await passesP2c(() => {
+  const a = scan('Call me at 415 555 0199 anytime.', F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'schedule' }])
+  must(lists(a.senderOnly, '415 555 0199') && a.unsourced.length === 0, `电话标成约时间也挪，实际 ${show(a)}`)
+  const b = scan('Can we talk on Nov 20 next?', F, [], [{ draft: 'Nov 20', from: SELF, purpose: 'contact' }])
+  must(lists(b.senderOnly, 'Nov 20') && b.unsourced.length === 0, `日期标成联系方式也挪，实际 ${show(b)}`)
+}))
+ok('电话要合起来至少九位：正好九位的一串落在标注里时挪走', await passesP2c(() => {
+  const r = scan('Call me at 415 555 019 anytime.', F, [], whole('Call me at 415 555 019 anytime.', 'contact'))
+  must(lists(r.senderOnly, '415 555 019'), `九位的一串应挪走，实际 ${show(r)}`)
+  same(r.unsourced, [], '出处对不上')
+}))
+ok('电话要合起来至少九位：不满九位的一串标了也不挪，照列在出处对不上', await passesP2c(() => {
+  const r = scan('Call me at +1 23 45 67 anytime.', F, [], whole('Call me at +1 23 45 67 anytime.', 'contact'))
+  same(r.senderOnly, [], '不满九位的不进只在发件人自己的话里')
+  must(r.unsourced.length >= 1, `应照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('登记是整句、说法只是其中一段时，也算整段落在登记里', await passesP2c(() => {
+  const draft = 'Hi Mei,\nCan we talk on Nov 20 at 3:30pm? Call 415 555 0199.\nBest,'
+  const r = scan(draft, F, [], [{ draft: 'Can we talk on Nov 20 at 3:30pm? Call 415 555 0199.', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  must(lists(r.senderOnly, 'Nov 20') && lists(r.senderOnly, '3:30pm') && lists(r.senderOnly, '415 555 0199'), `三类都应另列，实际 ${show(r)}`)
+}))
+ok('要整段落在某一条登记的某一处里：只登记了半个电话的不挪', await passesP2c(() => {
+  const r = scan('Call me at 415 555 0199 anytime.', F, [], [{ draft: 'Call me at 415 555', from: SELF, purpose: 'contact' }])
+  same(r.senderOnly, [], '只盖住一截的不挪')
+  must(lists(r.unsourced, '415 555 0199'), `电话照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('要整段落在某一条登记的某一处里：只登记了半个日期的不挪', await passesP2c(() => {
+  const r = scan('Can we talk on 11/20/2026 next?', F, [], [{ draft: 'on 11/20', from: SELF, purpose: 'schedule' }])
+  same(r.senderOnly, [], '只盖住一截的不挪')
+  must(lists(r.unsourced, '11/20/2026'), `日期照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('两条登记各盖一截、拼起来才盖住的不算：电话照列在出处对不上', await passesP2c(() => {
+  const r = scan('Call me at 415 555 0199 anytime.', F, [], [
+    { draft: 'Call me at 415 555', from: SELF, purpose: 'contact' },
+    { draft: ' 0199 anytime.', from: SELF, purpose: 'contact' },
+  ])
+  same(r.senderOnly, [], '拼起来的不算')
+  must(lists(r.unsourced, '415 555 0199'), `电话照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('两条登记有重叠、各盖一截拼起来才盖住的也不算：日期照列在出处对不上', await passesP2c(() => {
+  const r = scan('Can we talk on 11/20/2026 next?', F, [], [
+    { draft: 'on 11/20/20', from: SELF, purpose: 'schedule' },
+    { draft: '20/2026 next?', from: SELF, purpose: 'schedule' },
+  ])
+  same(r.senderOnly, [], '拼起来的不算')
+  must(lists(r.unsourced, '11/20/2026'), `日期照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('登记与草稿空白多少不计：草稿里多几个空格，登记写一个空格也算落在里面', await passesP2c(() => {
+  const r = scan('Shall we talk   Tuesday  at   3:30pm then?', F, [], [{ draft: 'Tuesday at 3:30pm', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
+}))
+ok('登记与草稿换不换行不计：草稿里换了行，登记写成一行也算落在里面', await passesP2c(() => {
+  const r = scan('Shall we talk Tuesday at\n3:30pm then?', F, [], [{ draft: 'Tuesday at 3:30pm then?', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
+}))
+ok('登记与草稿换不换行不计：登记里换了行、多了空格，草稿是一行也算落在里面', await passesP2c(() => {
+  const r = scan('Shall we talk Tuesday at 3:30pm then?', F, [], [{ draft: 'Tuesday  at\n3:30pm   then?', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '出处对不上')
+  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
+}))
+for (const [kind, draft, needle] of [
+  ['带单位的普通数字（15-minute）', 'Let us do a 15-minute call.', '15'],
+  ['带单位的普通数字（12 blades）', 'It has 12 blades inside.', '12'],
+  ['带单位的普通数字（5000mAh）', 'It packs 5000mAh of power.', '5000'],
+  ['倍数（2x）', 'It is 2x faster.', '2x'],
+  ['不带单位的普通数字', 'We sold 12 already.', '12'],
+  ['价钱', 'We pay $100 per video.', '100'],
+  ['百分比', 'You save 30% today.', '30'],
+  ['承诺词', 'It comes with a warranty.', 'warranty'],
+  ['认证那一整句', 'It is approved by the FDA.', 'approved by the FDA'],
+  ['数量写法', 'Everything is half off right now.', 'half off'],
+  ['型号串', 'It is rated IPX7 by design.', 'IPX7'],
+] as const) {
+  ok(`三类之外的·${kind}：整句标成约时间也照列在出处对不上，不进只在发件人自己的话里`, await passesP2c(() => {
+    for (const purpose of ['schedule', 'contact'] as const) {
+      const r = scan(draft, F, [], whole(draft, purpose))
+      must(lists(r.unsourced, needle), `标成 ${purpose}：「${needle}」应照列在出处对不上，实际 ${show(r)}`)
+      same(r.senderOnly, [], `标成 ${purpose}：只在发件人自己的话里应为空`)
+    }
+  }))
+}
+ok('同一句里三类的挪走、其余的照列：约的时间进发件人自己的话，价钱留在出处对不上', await passesP2c(() => {
+  const draft = 'Talk on Nov 20 about $100 per video.'
+  const r = scan(draft, F, [], whole(draft))
+  must(lists(r.senderOnly, 'Nov 20'), `日期应挪走，实际 ${show(r)}`)
+  must(!lists(r.senderOnly, '100'), `价钱不挪，实际 ${show(r)}`)
+  must(lists(r.unsourced, '100'), `价钱照列，实际 ${show(r)}`)
+  must(!lists(r.unsourced, 'Nov 20'), `日期不再列在出处对不上，实际 ${show(r)}`)
+}))
+ok('是不是约时间只认标注、不看数字后面跟的字：没标注时，写着 EST、call 的钟点与日期照列在出处对不上', await passesP2c(() => {
+  const r = scan('Call me Tuesday at 3pm EST on Nov 20.', F, [], [])
+  same(r.senderOnly, [], '没有标注就不挪')
+  must(lists(r.unsourced, '3pm') && lists(r.unsourced, 'Nov 20'), `照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('是不是约时间只认标注、不看数字后面跟的字：标了的日期后面跟着产品的词也挪走', await passesP2c(() => {
+  const draft = 'Our Nov 20 blender batch is ready.'
+  const r = scan(draft, F, [], whole(draft))
+  must(lists(r.senderOnly, 'Nov 20'), `标了就挪，实际 ${show(r)}`)
+  must(!lists(r.unsourced, 'Nov 20'), `不再列在出处对不上，实际 ${show(r)}`)
+}))
+ok('没带 purpose 的 self 登记里的一个都不挪：日期、钟点、电话照列在出处对不上', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 at 3:30pm? Call 415 555 0199.'
+  const r = scan(draft, F, [], [{ draft, from: SELF }])
+  same(r.senderOnly, [], '一个都不挪')
+  must(lists(r.unsourced, 'Nov 20') && lists(r.unsourced, '3:30pm') && lists(r.unsourced, '415 555 0199'), `三类都照列，实际 ${show(r)}`)
+}))
+ok('没有登记（缺席、空数组、不传回调）时一个都不挪', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20? Call 415 555 0199.'
+  for (const r of [scan(draft, F, [], undefined), scan(draft, F, [], []), draftClaims(draft, F, [], senderOwnSpans(draft, undefined))]) {
+    same(r.senderOnly, [], '一个都不挪')
+    must(lists(r.unsourced, 'Nov 20') && lists(r.unsourced, '415 555 0199'), `照列在出处对不上，实际 ${show(r)}`)
+  }
+}))
+ok('只认 from 为 self 的登记：别的来处挂着 purpose（手改出来的）不算标注', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 next?'
+  const bad = [{ draft, from: 'product', quote: 'Portable blender', purpose: 'schedule' }] as unknown as P2cDraftSource[]
+  const r = scan(draft, F, [], bad)
+  same(r.senderOnly, [], '不是 self 的不算')
+  must(lists(r.unsourced, 'Nov 20'), `照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('〔假设〕purpose 写了 schedule、contact 以外的值（手改出来的）不算标注', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 next?'
+  const bad = [{ draft, from: 'self', purpose: 'banana' }] as unknown as P2cDraftSource[]
+  const r = scan(draft, F, [], bad)
+  same(r.senderOnly, [], '认不得的用途不算')
+  must(lists(r.unsourced, 'Nov 20'), `照列在出处对不上，实际 ${show(r)}`)
+}))
+ok('同一写法有一处没落在标注里，那一处照列在出处对不上（标注的那处在前）', await passesP2c(() => {
+  const draft = 'Call 415 555 0199 on Friday.\nOur model 415 555 0199 ships soon.'
+  const r = scan(draft, F, [], [{ draft: 'Call 415 555 0199 on Friday.', from: SELF, purpose: 'contact' }])
+  same(find(r.senderOnly, '415 555 0199').length, 1, `标注里的那一处进发件人自己的话，实际 ${show(r)}`)
+  const left = find(r.unsourced, '415 555 0199')
+  same(left.length, 1, `没落在标注里的那一处照列，实际 ${show(r)}`)
+  must(left[0].context.includes('model'), `列的是没标注那一处的前后文，实际 ${show(left)}`)
+  must(r.senderOnly[0].context.includes('Call'), `发件人那一处带自己的前后文，实际 ${show(r.senderOnly)}`)
+}))
+ok('同一写法有一处没落在标注里，那一处照列在出处对不上（标注的那处在后）', await passesP2c(() => {
+  const draft = 'Our model 415 555 0199 ships soon.\nCall 415 555 0199 on Friday.'
+  const r = scan(draft, F, [], [{ draft: 'Call 415 555 0199 on Friday.', from: SELF, purpose: 'contact' }])
+  same(find(r.senderOnly, '415 555 0199').length, 1, `标注里的那一处进发件人自己的话，实际 ${show(r)}`)
+  const left = find(r.unsourced, '415 555 0199')
+  same(left.length, 1, `没落在标注里的那一处照列，实际 ${show(r)}`)
+  must(left[0].context.includes('model'), `列的是没标注那一处的前后文，实际 ${show(left)}`)
+}))
+ok('登记在草稿里出现的任一处都算：只登记一个钟点，别处同样的钟点也挪走', await passesP2c(() => {
+  const draft = 'Can we talk at 1:30 today?\nOr again at 1:30 tomorrow?'
+  const r = scan(draft, F, [], [{ draft: '1:30', from: SELF, purpose: 'schedule' }])
+  same(r.unsourced, [], '两处都落在登记出现的地方')
+  same(find(r.senderOnly, '1:30').length, 2, `两处都列，实际 ${show(r)}`)
+}))
+ok('只在发件人自己的话里：同一写法每一处都列、各带各的前后文', await passesP2c(() => {
+  const draft = 'Call 415 555 0199 today.\nOr text 415 555 0199 tonight.'
+  const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
+  same(r.unsourced, [], '出处对不上')
+  same(r.senderOnly.length, 2, `两处都列，实际 ${show(r.senderOnly)}`)
+  must(r.senderOnly[0].context.includes('Call') && !r.senderOnly[0].context.includes('tonight'), `第一处带第一行的前后文，实际 ${show(r.senderOnly)}`)
+  must(r.senderOnly[1].context.includes('tonight') && !r.senderOnly[1].context.includes('Call'), `第二处带第二行的前后文，实际 ${show(r.senderOnly)}`)
+}))
+ok('对照：出处对不上那一行同一写法只列一次（没标注时两处电话只列一条）', await passesP2c(() => {
+  const r = scan('Call 415 555 0199 today.\nOr text 415 555 0199 tonight.', F, [], [])
+  same(find(r.unsourced, '415 555 0199').length, 1, `只列一次，实际 ${show(r.unsourced)}`)
+}))
+ok('只在发件人自己的话里：写法同上，照抄草稿原写法、带同一行里的前后词', await passesP2c(() => {
+  const draft = 'Signature line\nPlease ring 415 555 0199 after lunch\nYAK last line'
+  const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
+  same(r.senderOnly.length, 1, `应列一条，实际 ${show(r)}`)
+  must(draft.includes(r.senderOnly[0].text), `照抄草稿原字，实际 ${show(r.senderOnly)}`)
+  must(r.senderOnly[0].context.includes('ring') && r.senderOnly[0].context.includes('after'), `带前后词，实际 ${show(r.senderOnly)}`)
+  must(!r.senderOnly[0].context.includes('Signature') && !r.senderOnly[0].context.includes('YAK'), `不带别的行，实际 ${show(r.senderOnly)}`)
+}))
+for (const [name, sep] of [['回车', '\r'], ['U+2028', '\u2028'], ['U+2029', '\u2029']] as const) {
+  ok(`〔假设〕只在发件人自己的话里的前后词也不越过${name}（照 P2.f 的换行口径）`, await passesP2c(() => {
+    const draft = `Signature line${sep}Please ring 415 555 0199 after lunch${sep}YAK last line`
+    const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
+    same(r.senderOnly.length, 1, `应列一条，实际 ${show(r)}`)
+    must(!r.senderOnly[0].context.includes('Signature') && !r.senderOnly[0].context.includes('YAK'), `不带别的行，实际 ${show(r.senderOnly)}`)
+  }))
+}
+ok('在已证实的产品事实里找得到的本来就不列，标了也不进只在发件人自己的话里', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 next?'
+  const facts = ['Launch date: Nov 20.']
+  const r = scan(draft, facts, [], whole(draft))
+  same(r.unsourced, [], '出处对不上')
+  same(r.senderOnly, [], '只在发件人自己的话里')
+  same(lines(draft, facts, [], whole(draft)), { unsourced: '无' }, '那一行写「无」，发件人那一行不出')
+}))
+ok('够格的日期、钟点、电话先判发件人自己的话：作品文字里也有，也只进这一行、不进只在博主作品里有', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 next?'
+  const r = scan(draft, F, ['see you Nov 20 at the market'], whole(draft))
+  must(lists(r.senderOnly, 'Nov 20'), `应进发件人自己的话，实际 ${show(r)}`)
+  same(r.postsOnly, [], '不再列进只在博主作品里有')
+  same(r.unsourced, [], '出处对不上')
+}))
+ok('不够格的（三类之外）标了仍照旧判：作品文字里有的进只在博主作品里有', await passesP2c(() => {
+  const draft = 'Your 3-ingredient smoothie series is great.'
+  const r = scan(draft, F, ['my 3 ingredient smoothie series'], whole(draft))
+  must(lists(r.postsOnly, '3-ingredient'), `应列在只在博主作品里有，实际 ${show(r)}`)
+  same(r.senderOnly, [], '不进发件人自己的话')
+}))
+ok('报告里「只在发件人自己的话里」那一行：有才出，列着草稿原写法与前后词，多条用「；」隔开', await passesP2c(() => {
+  const draft = 'Can we talk on Nov 20 next?\nCall 415 555 0199 anytime.\nIt runs at only 40 dB.'
+  const l = lines(draft, F, [], [
+    { draft: 'Nov 20', from: SELF, purpose: 'schedule' },
+    { draft: '415 555 0199', from: SELF, purpose: 'contact' },
+  ])!
+  must(typeof l.senderOnly === 'string', `应出这一行，实际 ${show(l)}`)
+  must(l.senderOnly!.includes('Nov 20') && l.senderOnly!.includes('415 555 0199'), `两条都列，实际 ${l.senderOnly}`)
+  must(l.senderOnly!.includes('；'), `用「；」隔开，实际 ${l.senderOnly}`)
+  must(l.senderOnly!.indexOf('Nov 20') < l.senderOnly!.indexOf('415 555 0199'), `按出现先后，实际 ${l.senderOnly}`)
+  must(l.senderOnly!.includes('talk') || l.senderOnly!.includes('next'), `带前后词，实际 ${l.senderOnly}`)
+  must(l.unsourced.includes('40 dB'), `其余的照列在出处对不上，实际 ${l.unsourced}`)
+  must(!l.unsourced.includes('Nov 20') && !l.unsourced.includes('415 555 0199'), `挪走的不再列在出处对不上，实际 ${l.unsourced}`)
+}))
+ok('没有这类时不出「只在发件人自己的话里」那一行；挪走后出处对不上没剩的写「无」', await passesP2c(() => {
+  const none = lines('It runs at only 40 dB.', F, [], whole('It runs at only 40 dB.'))!
+  same(none.senderOnly, undefined, '没有这类时缺席')
+  const moved = lines('Can we talk on Nov 20 next?', F, [], whole('Can we talk on Nov 20 next?'))!
+  same(moved.unsourced, '无', '全挪走后写「无」')
+  must(typeof moved.senderOnly === 'string' && moved.senderOnly.includes('Nov 20'), `挪走的列在这一行，实际 ${show(moved)}`)
+}))
+ok('senderOwnSpans：整段落在某条带 purpose 的 self 登记的某一处里才答是', await passesP2c(() => {
+  const draft = 'Hi. Meet Tuesday at 3pm EST ok. Later Tuesday at 3pm EST too.'
+  const own = senderOwnSpans(draft, [{ draft: 'Tuesday at 3pm EST', from: SELF, purpose: 'schedule' }])
+  const first = draft.indexOf('3pm')
+  const second = draft.lastIndexOf('3pm')
+  same(own(first, 3), true, '落在登记的第一处里')
+  same(own(second, 3), true, '登记在草稿里出现的每一处都算')
+  same(own(draft.indexOf('Tuesday'), 'Tuesday at 3pm EST'.length), true, '正好等于登记那一段')
+  same(own(0, 3), false, '登记之外')
+  same(own(first, '3pm EST ok'.length), false, '伸出登记之外的一段不算整段落在里面')
+  same(own(draft.indexOf('Meet'), 'Meet Tuesday'.length), false, '从登记前面伸进来的一段不算')
+}))
+ok('senderOwnSpans：没有登记、只有没带 purpose 的 self、或别的来处时一律答否', await passesP2c(() => {
+  const draft = 'Meet Tuesday at 3pm EST ok.'
+  const at = draft.indexOf('3pm')
+  same(senderOwnSpans(draft, undefined)(at, 3), false, '登记缺席')
+  same(senderOwnSpans(draft, [])(at, 3), false, '空数组')
+  same(senderOwnSpans(draft, [{ draft, from: SELF }])(at, 3), false, '没带 purpose 的 self')
+  same(senderOwnSpans(draft, [{ draft, from: 'post', quote: 'Tuesday' }])(at, 3), false, '别的来处')
+  same(senderOwnSpans(draft, [{ draft: 'Wednesday at 4pm', from: SELF, purpose: 'schedule' }])(at, 3), false, '登记的那段不在信里')
+}))
+ok('senderOwnSpans：两条登记各盖一截拼起来的不算；空白多少、换不换行不计', await passesP2c(() => {
+  const draft = 'Meet Tuesday at\n  3pm EST ok.'
+  const at = draft.indexOf('3pm EST')
+  const pieces = senderOwnSpans(draft, [
+    { draft: '3pm', from: SELF, purpose: 'schedule' },
+    { draft: ' EST', from: SELF, purpose: 'schedule' },
+  ])
+  same(pieces(at, '3pm EST'.length), false, '两条拼起来盖住的不算')
+  same(pieces(at, 3), true, '单独落在其中一条里的算')
+  const loose = senderOwnSpans(draft, [{ draft: 'Tuesday at 3pm EST', from: SELF, purpose: 'schedule' }])
+  same(loose(at, '3pm EST'.length), true, '草稿里换了行、多了空格，登记写成一行也算')
+}))
+// —— 数字按值与单位比 ——
+ok('〔二轮〕拼写的复合数按值比：twenty five hours、twenty-five hours 是 25 小时，资料里的 5 hours 不算出处（c14）', await passesP2c(() => {
+  flagged('It runs twenty five hours.', ['Runs 5 hours.'], 'five hours', '不带连字符')
+  flagged('It runs twenty-five hours.', ['Runs 5 hours.'], 'five hours', '带连字符')
+}))
+ok('〔二轮〕拼写的复合数按值比：twenty five hours 对得上资料里的 25 hours（c14）', await passesP2c(() => {
+  clean('It runs twenty five hours.', ['Runs 25 hours.'], 'twenty five hours 对 25 hours')
+}))
+ok('〔二轮〕拼写的数按值比：a hundred and five hours 对得上资料里的 105 hours（c134）', await passesP2c(() => {
+  clean('It runs a hundred and five hours.', ['Runs 105 hours.'], 'a hundred and five hours 对 105 hours')
+}))
+ok('〔二轮〕拼写的数按值比：between five and ten minutes 里的 ten minutes 不是 15 分钟，资料里的 15 minutes 不算出处（c51）', await passesP2c(() => {
+  flagged('Blend between five and ten minutes.', ['Blends in 15 minutes.'], 'ten minutes', 'five and ten 不连读成 15')
+}))
+ok('〔二轮〕拼写出来的数字后面跟单位时算说法：five L 是 5 升，对不上资料里的 1 L（c130）', await passesP2c(() => {
+  flagged('It holds five L of water.', ['Holds 1 L.'], 'five', '拼写数加单个字母的单位')
+}))
+ok('〔二轮〕数字按值比：千分位 12,345 ml 与 12345 ml 是同一个数；数后面跟着的逗号是标点，不改它的值（c30）', await passesP2c(() => {
+  clean('It holds 12,345 ml, which is plenty.', ['Holds 12345 ml.'], '12,345 ml 对 12345 ml')
+  clean('We sold 1,000, maybe more.', ['Sold 1000 units.'], '裸数 1,000 后面跟逗号，对 1000')
+}))
+ok('〔二轮〕单位的单复数算同一个：2 batteries 与 2 battery 对得上（c52）', await passesP2c(() => {
+  clean('It takes 2 batteries.', ['Uses 2 battery cells.'], '2 batteries 对 2 battery')
+}))
+ok('〔二轮〕单位的单复数算同一个：2 boxes 与 2 box 对得上（c53）', await passesP2c(() => {
+  clean('It ships in 2 boxes.', ['Packed as 2 box sets.'], '2 boxes 对 2 box')
+}))
+ok('〔二轮〕草稿在数后面写了单位就不是「只写裸数」：40+ hours 不能凭资料里同数的 40 dB 过关（c42）', await passesP2c(() => {
+  flagged('It lasts 40+ hours.', ['Only 40 dB.'], '40', '40+ hours 对 40 dB')
+}))
+ok('〔二轮〕草稿在数后面写了词就不是「只写裸数」：40 more hours 不能凭资料里同数的 40 dB 过关（c43）', await passesP2c(() => {
+  flagged('You get 40 more hours.', ['Only 40 dB.'], '40', '40 more hours 对 40 dB')
+}))
+ok('〔二轮〕草稿带单位时出处要有同数同单位：(400) ml 对不上资料里的 (400) oz（c75）', await passesP2c(() => {
+  const r = draftClaims('Cup size (400) ml here.', ['Cup size (400) oz.'], [])
+  must(r.unsourced.length >= 1, `单位不同应列出，实际 ${show(r)}`)
+}))
+ok('〔二轮〕草稿带单位时出处要有同数同单位：400°F 对不上 400°C，1000+ oz 对不上 1000+ ml（c81）', await passesP2c(() => {
+  flagged('It heats to 400°F fast.', ['Heats to 400°C.'], '400', '400°F 对 400°C')
+  flagged('It holds 1000+ oz easily.', ['Holds 1000+ ml.'], '1000', '1000+ oz 对 1000+ ml')
+}))
+ok("〔二轮〕单位后面带所有格撇号仍是带单位：2 years' warranty 不能凭资料里的 2 hours 过关（c82）", await passesP2c(() => {
+  flagged("It has a 2 years' warranty.", ['Runs 2 hours.'], '2 years', "2 years' 对 2 hours")
+}))
+ok('〔二轮〕数字按值比：一串数 15 25 35 L 与资料里的 1.5 2.5 3.5 L 不是同样的数，照列（c74）', await passesP2c(() => {
+  const r = draftClaims('Jars of 15 25 35 L.', ['Jars of 1.5 2.5 3.5 L.'], [])
+  must(r.unsourced.length >= 1, `挪了小数点的应列出，实际 ${show(r)}`)
+}))
+ok('〔二轮〕句号加空格隔开的不是「连着的一串数字」：2024. 10000 hours 里的 10000 hours 照样要同数同单位（c76）', await passesP2c(() => {
+  flagged('Made in 2024. 10000 hours of life.', ['Founded 2024. Motor spins 10000 rpm.'], '10000', '10000 hours 对 10000 rpm')
+}))
+// —— 哪些算说法、哪些藏 ——
+ok('〔二轮〕一行里连着的一串数字才合成一条：电话下一行的 12 blades 不并进电话，各比各的（c41）', await passesP2c(() => {
+  const r = draftClaims('Call 415 555 0199\n12 blades inside.', ['It has 12 blades.'], [])
+  same(r.unsourced.length, 1, `只该列电话一条（12 blades 资料里有），实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.includes('415 555 0199'), `那一条是电话，实际 ${show(r.unsourced)}`)
+  must(!r.unsourced[0].text.includes('12 blades') && !r.unsourced[0].text.includes('\n'), `电话那一条不带下一行的字，实际 ${show(r.unsourced)}`)
+}))
+ok('〔二轮〕只有两组的长号码也是一行里连着的一串数字：07700 900123 合成一条（c64）', await passesP2c(() => {
+  const r = draftClaims('Ring 07700 900123 anytime.', F, [])
+  same(r.unsourced.length, 1, `应合成一条，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.includes('07700 900123'), `那一条是整串号码，实际 ${show(r.unsourced)}`)
+}))
+ok('〔二轮〕钟点连着后面的时区合成一条：10:30 PST（c59）', await passesP2c(() => {
+  const r = draftClaims('Let us talk at 10:30 PST tomorrow.', F, [])
+  same(r.unsourced.length, 1, `应合成一条，实际 ${show(r.unsourced)}`)
+  must(r.unsourced[0].text.includes('10:30 PST'), `那一条带着时区，实际 ${show(r.unsourced)}`)
+}))
+ok('〔二轮〕哪条规则都没认走的带数字的一串整串照列：6.1x2.8、1.000.000（c56）', await passesP2c(() => {
+  flagged('It measures 6.1x2.8 overall.', F, '6.1x2.8', '带小数的规格串')
+  flagged('We sold 1.000.000 units.', F, '1.000.000', '点分的大数')
+}))
+ok('〔二轮〕网址不算说法：链接里的日期不列（c66）', await passesP2c(() => {
+  clean('See https://brightly.com/news/11/20/2026/launch for more.', F, '链接里的日期')
+}))
+ok('〔二轮〕只有网址、邮箱不算说法：4K@59.94fps 不是邮箱，里面带数字的规格照列（c49）', await passesP2c(() => {
+  const r = draftClaims('It shoots 4K@59.94fps video.', F, [])
+  must(lists(r.unsourced, '59.94') || lists(r.unsourced, '4K'), `规格应列出，实际 ${show(r)}`)
+}))
+ok('〔二轮〕只有网址、邮箱不算说法：句号后漏了空格的 $29.99.Shop 不是网址，价钱照列（c50）', await passesP2c(() => {
+  flagged('It is only $29.99.Shop now!', F, '29.99', '价钱后面漏空格')
+}))
+ok('〔二轮〕带数字的说法一个不漏：序数在前的日期（15th March、the 20th of March）里的数照列（c69，只核「列出」，不核是否整串算一条日期）', await passesP2c(() => {
+  flagged('See you on 15th March.', F, '15', '15th March')
+  flagged('How about the 20th of March?', F, '20', 'the 20th of March')
+}))
+ok('〔二轮〕以 -free、-proof 结尾的词也认中间带空格的写法：BPA free、leak proof（c39）', await passesP2c(() => {
+  flagged('The jar is BPA free.', F, 'BPA free', 'BPA free')
+  flagged('The lid is leak proof.', F, 'leak proof', 'leak proof')
+}))
+// —— 照抄草稿原写法 ——
+ok('〔二轮〕每条照抄草稿原写法：草稿里有弯引号、弯撇号、长短破折号时，列出的写法仍是草稿里的原字（c46）', await passesP2c(() => {
+  for (const draft of [
+    sarah('Our blender isn\u2019t \u201Cjust\u201D FDA approved \u2014 it\u2019s loved.'),
+    'It has a 10\u2013second rinse.',
+    'The jar is BPA\u2011free and holds 400\u00A0ml.',
+  ]) {
+    const r = draftClaims(draft, F, [])
+    must(r.unsourced.length >= 1, `这封里有说法，应列出，实际 ${show(r)}`)
+    for (const x of r.unsourced) must(draft.includes(x.text), `列出的写法应是草稿里的原字，实际 ${show(x.text)}`)
+  }
+}))
+// —— 承诺词 ——
+ok('〔二轮〕「说的是别家」只挡认证类那一整句，不在承诺词的否定词里：资料 Unlike competitors, we offer a lifetime warranty 是 warranty 的出处（c103）', await passesP2c(() => {
+  clean('It has a lifetime warranty.', ['Unlike competitors, we offer a lifetime warranty.'], '带 competitors 的一句里的 warranty')
+}))
+// —— 认证类那一整句 ——
+ok('〔二轮〕不说明是谁认可的不算：Our recommended picks、We tested Whirl Go 不列（c92、c102 的 we 那一半）', await passesP2c(() => {
+  clean(sarah('Our recommended picks are below.'), F, 'our recommended')
+  clean(sarah('We tested Whirl Go last week.'), F, 'we tested 加产品名')
+}))
+for (const [id, sentence] of [
+  ['c93', 'It is WHO approved.'],
+  ['c96', 'It is recommended by dermatologists.'],
+  ['c115', 'Health Canada approved it.'],
+  ['c123', 'It is approved by US regulators.'],
+  ['c124', 'Approved by their national health agency.'],
+  ['c124', 'Approved by our doctors.'],
+  ['c125', 'Tested by SGS according to our team.'],
+] as const) {
+  ok(`〔二轮〕说明了是谁认可的批准、检测、推荐，那一整句列出：${sentence}（${id}）`, await passesP2c(() => {
+    certListed(sentence, F, '说明了是谁')
+  }))
+}
+ok("〔二轮〕认证词所在的那一整句照抄草稿列为一条，不缺字、不拆成几条：Hi Sarah, it's FDA approved and BPA-free（c109）", await passesP2c(() => {
+  const sentence = "Hi Sarah, it's FDA approved and BPA-free"
+  const r = draftClaims(`${sentence}.\nBest.`, F, [])
+  const hit = find(r.unsourced, 'FDA approved')
+  same(hit.length, 1, `带 FDA approved 的只该有一条，实际 ${show(r.unsourced)}`)
+  must(hit[0].text.includes(sentence), `那一条是不缺字的整句，实际 ${show(hit[0].text)}`)
+}))
+ok('〔二轮〕认证类按整句比：资料里别处各有一个 certified、FDA，不能给信里的 It is FDA certified 作保（c110）', await passesP2c(() => {
+  certListed('It is FDA certified.', ['Certified organic cotton. Registered with the FDA.'], '资料里只有零散的词')
+}))
+ok('〔二轮〕认证类整句要原样出现：资料 Untested by SGS 不是信里 Tested by SGS 的出处（c117）', await passesP2c(() => {
+  certListed('Tested by SGS.', ['Untested by SGS.'], '资料里是 Untested')
+}))
+ok('〔二轮〕资料里 Self-certified 的后半截不算：Self-certified to CE standards 不是信里 Certified to CE standards 的出处（c119）', await passesP2c(() => {
+  certListed('Certified to CE standards.', ['Self-certified to CE standards.'], '资料里是 Self-certified')
+}))
+ok('〔二轮〕资料那一句前面有 Self-certified，后面原样写着 certified to CE standards 时对得上（c126）', await passesP2c(() => {
+  clean(sarah('Certified to CE standards.'), ['Self-certified design, certified to CE standards.'], '同一句后面原样出现')
+}))
+ok('〔二轮〕认证类整句比对时贴写分写不计：资料 400ml、信里 400 mL，照抄的那一句对得上（c120）', await passesP2c(() => {
+  clean(sarah('Our 400 mL blender is CE certified.'), ['Our 400ml blender is CE certified.'], '400 mL 对 400ml')
+}))
+ok('〔二轮〕认证类整句比对时连字符不计：资料 IPX7、信里 IPX-7，认证那一整句不因此列出（c120）', await passesP2c(() => {
+  const r = draftClaims(sarah('Our IPX-7 blender is CE certified.'), ['Our IPX7 blender is CE certified.'], [])
+  must(!lists(r.unsourced, 'CE certified'), `认证那一整句不应列出，实际 ${show(r)}`)
+}))
+for (const [head, tail] of [
+  ['Our blender ', ' is FDA approved by ZZTAIL.'],
+  ['Our blenders ', ' is FDA approved by ZZTAIL.'],
+  ['Our blender ', ' is FDA approved by ZZTAILS.'],
+  ['Our blenders ', ' is FDA approved by ZZTAILS.'],
+] as const) {
+  ok(`〔二轮〕超过 500 字只显示头尾时不把一个字切成两半：整句塞满表情，那一行里没有落单的半个表情（c128；句头 ${head.length} 字、句尾 ${tail.length} 字）`, await passesP2c(() => {
+    const sentence = head + '\u{1F600}'.repeat(600) + tail
+    const l = claimsLines(sarah(sentence), F, [])!
+    must(l.unsourced.includes('ZZTAIL'), `应显示句尾，实际长 ${l.unsourced.length}`)
+    must(l.unsourced.length < sentence.length, '应截短')
+    must(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(l.unsourced), '那一行里有落单的半个表情')
+  }))
+}
+// —— 发件人自己的话 ——
+ok('〔二轮〕标了也只挪日期、钟点、电话三类：哪条规则都没认走的带数字的一串（6.1x2.8）照列在出处对不上（c-own25）', await passesP2c(() => {
+  const draft = 'Meet me at booth 6.1x2.8 then.'
+  const r = scan(draft, F, [], whole(draft))
+  must(lists(r.unsourced, '6.1x2.8'), `应照列在出处对不上，实际 ${show(r)}`)
+  same(r.senderOnly, [], '不进只在发件人自己的话里')
+}))
+
+criterion('P2.c')
+} finally { for (const d of tmpDirs) rmSync(d, { recursive: true, force: true }) }
+})
 await group('p2-endorsement-claims', () => {
 suite('P2', '开发信草稿里带认证说法的那一句要在产品资料里原样找得到')
 {
@@ -3957,6 +5206,235 @@ ok('P2.g 草稿一个字节不改（renderHtml）：调完 renderHtml 之后传�
 }))
 criterion('P2.f', 'P2.g')
 } finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
+})
+// 开发信数字核对（P2.c）隔离重写的入口层（ADR-286），接线与函数层那组共用 p2cIsolatedKit，见 p2c-isolated 那组上面的说明。
+await group('p2c-isolated-entry', async () => {
+suite('P2', '开发信数字核对那几行真起 render 看报告（P2.c）：没读过实现的会话照准入读物包写的那一份')
+const { fs, os, path, tmpDirs, tmp, must, same, runRender, claimsMod, sourcesMod, draftClaims, claimsLines, verifiedFacts, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED, senderOwnSpans, once, F, SELF, show, lists, find, count, scan, lines, flagged, clean, whole, TASK_TASKS, calibration, creator, makeTask, render, readJson, plain, elementsWith, claimRows, body, L_UNSOURCED, L_POSTS, L_SENDER, DRAFT_A, FACT_A, BRAND_A, POSTS_A, sceneA, needA, modesA, sceneB, sceneC, DRAFT_D, sceneD, sceneE, DRAFT_P, PLAIN_SELF, WITH_PURPOSE, sceneP, sarah, certListed, reviewHtmlWith, DRAFT_X, htmlX } = await p2cIsolatedKit()
+try {
+
+ok('入口：草稿里有对不上出处的说法时 render 照常以 0 结束、写出 report.html（只标不拦）', await passesP2c(() => {
+  const a = sceneA()
+  same(a.run.status, 0, `render 退出码，stderr：${a.run.stderr.slice(0, 800)}`)
+  must(fs.existsSync(a.file('report.html')), '应写出 report.html')
+  must(fs.existsSync(a.file('kol.csv')), '应写出 kol.csv')
+}))
+ok('入口：新评审 HTML 里有草稿的卡片出「出处对不上：」一行，没有草稿的卡片不出（两人里只出一行）', await passesP2c(() => {
+  const a = needA()
+  const rows = claimRows(a.html, 'unsourced')
+  same(rows.length, 1, '带 data-draft-claims="unsourced" 的行数')
+  must(a.html.includes(L_UNSOURCED), '页面里应有「出处对不上：」这几个字')
+}))
+ok('入口：「出处对不上」列出产品事实里找不到的数字与承诺词，找得到的不列；品牌偏好不算出处', await passesP2c(() => {
+  const a = needA()
+  const row = body(claimRows(a.html, 'unsourced')[0], L_UNSOURCED)
+  must(row.includes('40 dB'), `40 dB 应列出，实际 ${row}`)
+  must(row.includes('warranty'), `品牌偏好里的 warranty 不算出处，应列出，实际 ${row}`)
+  must(row.includes('Nov 20'), `没有标注的日期应列出，实际 ${row}`)
+  must(!row.includes('400ml'), `产品事实里有的 400ml 不应列出，实际 ${row}`)
+  must(!row.includes(NO_FACTS), `任务里有产品事实，不应写没有可对的，实际 ${row}`)
+  must(!row.includes(NOT_ENGLISH), `英文资料，不应写不是英文，实际 ${row}`)
+  must(!row.includes(UNMATCHED_BRACES), `花括号都配对，不应写没配对，实际 ${row}`)
+}))
+ok('入口：占位符里的字不列（{shipping time}、{name} 不出现在列出的条目里）', await passesP2c(() => {
+  const a = needA()
+  const row = body(claimRows(a.html, 'unsourced')[0], L_UNSOURCED)
+  must(!row.includes('shipping time'), `占位符里的字不应列出，实际 ${row}`)
+}))
+ok('入口：只在该账号作品文字（recent_posts[].desc）里找得到的另列一行「只在博主作品里有：」，不列在出处对不上', await passesP2c(() => {
+  const a = needA()
+  const posts = claimRows(a.html, 'posts-only')
+  same(posts.length, 1, '带 data-draft-claims="posts-only" 的行数')
+  must(posts[0].includes('3-ingredient'), `应列出 3-ingredient，实际 ${posts[0]}`)
+  must(a.html.includes(L_POSTS), '页面里应有「只在博主作品里有：」这几个字')
+  const row = body(claimRows(a.html, 'unsourced')[0], L_UNSOURCED)
+  must(!row.includes('3-ingredient'), `3-ingredient 不应列在出处对不上，实际 ${row}`)
+}))
+ok('入口：没有标成约时间、联系方式的登记时不出「只在发件人自己的话里：」那一行', await passesP2c(() => {
+  const a = needA()
+  same(claimRows(a.html, 'sender-only').length, 0, '带 data-draft-claims="sender-only" 的行数')
+  must(!a.html.includes(L_SENDER), '页面里不应有「只在发件人自己的话里：」')
+}))
+ok('入口：只标不拦，草稿一个字节不改（creators.json、agent-review.json、kol.csv 里逐字仍在，占位符原样）', await passesP2c(() => {
+  const a = needA()
+  const list: any[] = readJson(a.file('creators.json'))
+  const alice = list.find(c => c.handle === 'alice')
+  must(alice, 'creators.json 里应有 alice')
+  same(alice.outreach_draft, DRAFT_A, 'creators.json 里的草稿')
+  const doc = readJson(a.file('agent-review.json'))
+  const drafts = Object.values(doc.reviews as Record<string, any>).map(r => r.outreach_draft).filter(d => d !== undefined)
+  same(drafts, [DRAFT_A], 'agent-review.json 里的草稿')
+  const csv = fs.readFileSync(a.file('kol.csv'), 'utf8')
+  must(csv.includes(DRAFT_A), 'kol.csv 里草稿逐字仍在（这封草稿没有引号、不以公式字符开头）')
+  for (const line of DRAFT_A.split('\n').filter(l => l.trim() !== '')) {
+    must(a.html.includes(line), `report.html 里草稿这一行应原样在：${line}`)
+  }
+}))
+ok('入口：评审 CSV 没有这几列（表头里没有出处对不上这几行的字）', await passesP2c(() => {
+  const a = needA()
+  const header = fs.readFileSync(a.file('kol.csv'), 'utf8').split('\n')[0]
+  must(!header.includes('draft_claims') && !header.includes('出处对不上') && !header.includes('unsourced'), `表头不应有这一列，实际 ${header}`)
+}))
+ok('入口：默认模式的旧 HTML 不出这几行（不传选项、传空选项都一样）', await passesP2c(async () => {
+  const m = await modesA()
+  for (const [name, html] of [['不传选项', m.legacy], ['空选项', m.legacyEmpty]] as const) {
+    must(html.includes('Hi Alice,'), `${name}：这份 HTML 里应有那封草稿，不然这条断言什么都没核到`)
+    must(!html.includes('data-draft-claims'), `${name}：不应有 data-draft-claims`)
+    must(!html.includes(L_UNSOURCED), `${name}：不应有「出处对不上：」`)
+    must(!html.includes(L_POSTS), `${name}：不应有「只在博主作品里有：」`)
+    must(!html.includes(L_SENDER), `${name}：不应有「只在发件人自己的话里：」`)
+  }
+}))
+ok('入口：只开评审模式（不带双筛选）也出这几行，内容与带双筛选时相同', await passesP2c(async () => {
+  const m = await modesA()
+  const only = claimRows(m.reviewOnly, 'unsourced')
+  same(only.length, 1, '只开评审模式：出处对不上的行数')
+  same(claimRows(m.reviewOnly, 'posts-only').length, 1, '只开评审模式：只在博主作品里有的行数')
+  same(only, claimRows(m.dual, 'unsourced'), '两种评审视图的「出处对不上」')
+  same(claimRows(m.reviewOnly, 'posts-only'), claimRows(m.dual, 'posts-only'), '两种评审视图的「只在博主作品里有」')
+}))
+ok('入口：生产 render 写的 report.html 那几行与公开 renderHtml（评审＋双筛选、带产品事实）出的相同：render 把已证实的产品事实交给了报告', await passesP2c(async () => {
+  const m = await modesA()
+  same(claimRows(m.a.html, 'unsourced'), claimRows(m.dual, 'unsourced'), '出处对不上')
+  same(claimRows(m.a.html, 'posts-only'), claimRows(m.dual, 'posts-only'), '只在博主作品里有')
+}))
+ok('入口：评审模式没给产品事实（facts 缺席）时，说法全列出来，前面写明没有可对的', await passesP2c(async () => {
+  const m = await modesA()
+  const rows = claimRows(m.reviewNoFacts, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  const row = body(rows[0], L_UNSOURCED)
+  must(row.startsWith(NO_FACTS), `应以「${NO_FACTS}」开头，实际 ${row}`)
+  must(row.includes('400ml'), `没有可对的时 400ml 也列出，实际 ${row}`)
+}))
+ok('入口：没有草稿或草稿只有空白的卡片不出这几行，render 照常以 0 结束', await passesP2c(() => {
+  const b = sceneB()
+  same(b.run.status, 0, `render 退出码，stderr：${b.run.stderr.slice(0, 800)}`)
+  must(b.html.length > 0, '应写出 report.html')
+  for (const which of ['unsourced', 'posts-only', 'sender-only'] as const) {
+    same(claimRows(b.html, which).length, 0, `带 data-draft-claims="${which}" 的行数`)
+  }
+  must(!b.html.includes(L_UNSOURCED), '页面里不应有「出处对不上：」')
+}))
+ok('入口：任务里一条已证实的产品事实都没有时，「出处对不上」前面写明「任务里没有已证实的产品事实可对」', await passesP2c(() => {
+  const c = sceneC()
+  same(c.run.status, 0, `render 退出码，stderr：${c.run.stderr.slice(0, 800)}`)
+  const rows = claimRows(c.html, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  const row = body(rows[0], L_UNSOURCED)
+  must(row.startsWith(NO_FACTS), `应以「${NO_FACTS}」开头，实际 ${row}`)
+  must(row.includes('400ml') && row.includes('40 dB'), `说法全列出来，实际 ${row}`)
+  const posts = claimRows(c.html, 'posts-only')
+  must(posts.length === 1 && posts[0].includes('3-ingredient'), `只在作品里有的仍另列，实际 ${show(posts)}`)
+}))
+ok('入口：产品资料含中日韩文字时前面写明不是英文；草稿里有没配对的花括号时末尾写明；草稿不改、render 不失败', await passesP2c(() => {
+  const d = sceneD()
+  same(d.run.status, 0, `render 退出码，stderr：${d.run.stderr.slice(0, 800)}`)
+  const rows = claimRows(d.html, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  const row = body(rows[0], L_UNSOURCED)
+  must(row.startsWith(NOT_ENGLISH), `应以「${NOT_ENGLISH}」开头，实际 ${row}`)
+  const at = row.indexOf(UNMATCHED_BRACES)
+  must(at >= 0, `应写明「${UNMATCHED_BRACES}」，实际 ${row}`)
+  must(row.indexOf('warranty') >= 0 && row.indexOf('warranty') < at, `没配对的说明在列出的条目后面，实际 ${row}`)
+  const alice = (readJson(path.join(d.dir, 'creators.json')) as any[]).find(c => c.handle === 'alice')
+  same(alice?.outreach_draft, DRAFT_D, '草稿一个字节不改')
+}))
+ok('入口：都找得到时「出处对不上」写「无」，另两行不出', await passesP2c(() => {
+  const e = sceneE()
+  same(e.run.status, 0, `render 退出码，stderr：${e.run.stderr.slice(0, 800)}`)
+  const rows = claimRows(e.html, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  const row = body(rows[0], L_UNSOURCED)
+  must(row.startsWith('无'), `应写「无」，实际 ${row}`)
+  must(!row.includes('400ml'), `找得到的不列，实际 ${row}`)
+  same(claimRows(e.html, 'posts-only').length, 0, '只在博主作品里有的行数')
+  same(claimRows(e.html, 'sender-only').length, 0, '只在发件人自己的话里的行数')
+}))
+ok('入口：正本里只有没带 purpose 的 self 登记时一个都不挪：日期、钟点、电话照列在「出处对不上」，不出发件人那一行', await passesP2c(() => {
+  const p = sceneP()
+  same(p.first.status, 0, `第一次 render 退出码，stderr：${p.first.stderr.slice(0, 800)}`)
+  same(p.plainRun?.status, 0, `登记后 render 退出码，stderr：${p.plainRun?.stderr.slice(0, 800)}`)
+  const rows = claimRows(p.plainHtml!, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  const row = body(rows[0], L_UNSOURCED)
+  must(row.includes('Nov 20') && row.includes('3:30pm') && row.includes('415 555 0199'), `三类都照列，实际 ${row}`)
+  same(claimRows(p.plainHtml!, 'sender-only').length, 0, '只在发件人自己的话里的行数')
+}))
+ok('入口：正本 draft_sources 带 purpose 时，登记里的日期、钟点、电话另列一行「只在发件人自己的话里：」，不再列在出处对不上', await passesP2c(() => {
+  const p = sceneP()
+  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
+  const sender = claimRows(p.purposeHtml!, 'sender-only')
+  same(sender.length, 1, '带 data-draft-claims="sender-only" 的行数')
+  must(p.purposeHtml!.includes(L_SENDER), '页面里应有「只在发件人自己的话里：」这几个字')
+  const s = body(sender[0], L_SENDER)
+  must(s.includes('Nov 20') && s.includes('3:30pm') && s.includes('415 555 0199'), `三类都列在这一行，实际 ${s}`)
+  const row = body(claimRows(p.purposeHtml!, 'unsourced')[0], L_UNSOURCED)
+  must(!row.includes('Nov 20') && !row.includes('3:30pm') && !row.includes('415 555 0199'), `挪走的不再列在出处对不上，实际 ${row}`)
+}))
+ok('入口：三类之外的（40 dB）标了 purpose 也照列在「出处对不上」，不进发件人那一行', await passesP2c(() => {
+  const p = sceneP()
+  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
+  const row = body(claimRows(p.purposeHtml!, 'unsourced')[0], L_UNSOURCED)
+  must(row.includes('40 dB'), `40 dB 照列，实际 ${row}`)
+  const s = body(claimRows(p.purposeHtml!, 'sender-only')[0], L_SENDER)
+  must(!s.includes('40 dB'), `40 dB 不进发件人那一行，实际 ${s}`)
+}))
+ok('入口：登记前后草稿一个字节不改，带 purpose 的登记原样投影到名单', await passesP2c(() => {
+  const p = sceneP()
+  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
+  const alice = (readJson(p.file('creators.json')) as any[]).find(c => c.handle === 'alice')
+  same(alice?.outreach_draft, DRAFT_P, 'creators.json 里的草稿')
+  same(alice?.draft_sources, WITH_PURPOSE, 'creators.json 里投影的 draft_sources')
+  const doc = readJson(p.file('agent-review.json'))
+  const drafts = Object.values(doc.reviews as Record<string, any>).map(r => r.outreach_draft).filter(d => d !== undefined)
+  same(drafts, [DRAFT_P], 'agent-review.json 里的草稿')
+}))
+ok('入口：只开评审模式（不带双筛选）时，带 purpose 的登记同样出「只在发件人自己的话里：」；默认模式不出', await passesP2c(async () => {
+  const p = sceneP()
+  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
+  const report: any = await import('./lib/report.js')
+  const creators = () => readJson(p.file('creators.json'))
+  const meta = () => readJson(p.file('meta.json'))
+  const only: string = report.renderHtml(creators(), meta(), { mode: 'review', facts: [FACT_A] })
+  same(claimRows(only, 'sender-only'), claimRows(p.purposeHtml!, 'sender-only'), '只开评审模式与生产报告的发件人那一行')
+  same(claimRows(only, 'sender-only').length, 1, '只开评审模式：发件人那一行的行数')
+  const legacy: string = report.renderHtml(creators(), meta())
+  must(!legacy.includes('data-draft-claims') && !legacy.includes(L_SENDER), '默认模式不出这几行')
+}))
+ok('〔二轮〕报告取值在输出处转义：「出处对不上」那一行带的草稿原字里的 < 与 & 不原样进页面（c37）', await passesP2c(async () => {
+  const html = await htmlX()
+  const rows = claimRows(html, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  must(rows[0].includes('FDA approved'), `认证那一句应列出，实际 ${rows[0]}`)
+  must(rows[0].includes('<zq9>') || rows[0].includes('& great'), `还原转义后，那一行里应看得到草稿里的 < 或 &，实际 ${rows[0]}`)
+  must(!html.includes('<zq9>'), '页面里不应有没转义的 <zq9>')
+  must(!html.includes('& great'), '页面里不应有没转义的 &')
+}))
+ok('〔二轮〕报告取值在输出处转义：「只在博主作品里有」那一行带的前后文里的 < 不原样进页面（c38）', await passesP2c(async () => {
+  const html = await htmlX()
+  const rows = claimRows(html, 'posts-only')
+  same(rows.length, 1, '只在博主作品里有的行数')
+  must(rows[0].includes('3-ingredient'), `应列出 3-ingredient，实际 ${rows[0]}`)
+  must(!html.includes('<zq9>'), '页面里不应有没转义的 <zq9>')
+}))
+ok('〔二轮〕报告取值在输出处转义：「只在发件人自己的话里」那一行带的前后文里的 < 不原样进页面（c-own15）', await passesP2c(async () => {
+  const html = await htmlX()
+  const rows = claimRows(html, 'sender-only')
+  same(rows.length, 1, '只在发件人自己的话里的行数')
+  must(rows[0].includes('Nov 20'), `应列出 Nov 20，实际 ${rows[0]}`)
+  must(!html.includes('<zq9>'), '页面里不应有没转义的 <zq9>')
+}))
+ok('〔二轮〕只标不拦：作品记录缺文案字段时评审页照常生成，「出处对不上」照出（c131）', await passesP2c(async () => {
+  const html = await reviewHtmlWith({ recent_posts: [{ id: 'tiktok:1' }, { desc: 'my 3 ingredient smoothie series' }] })
+  const rows = claimRows(html, 'unsourced')
+  same(rows.length, 1, '出处对不上的行数')
+  must(body(rows[0], L_UNSOURCED).includes('40 dB'), `40 dB 照列，实际 ${rows[0]}`)
+  const posts = claimRows(html, 'posts-only')
+  must(posts.length === 1 && posts[0].includes('3-ingredient'), `有文案的那条作品照用，实际 ${show(posts)}`)
+}))
+
+criterion('P2.b', 'P2.c', 'P2.e', 'U12')
+} finally { for (const d of tmpDirs) rmSync(d, { recursive: true, force: true }) }
 })
 await group('d4-memory', () => {
 suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过')
