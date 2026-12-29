@@ -47,7 +47,7 @@ const NOT_UNITS = new Set(('a an the and or nor but of to on at for with by from
  */
 function foldUnit(word: string): string {
   const w = word.toLowerCase()
-  const alias = UNIT_ALIASES[w]
+  const alias = Object.hasOwn(UNIT_ALIASES, w) ? UNIT_ALIASES[w] : undefined
   if (alias !== undefined) return alias
   let f = w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w
   if (f.length > 3 && f.endsWith('ie')) f = `${f.slice(0, -2)}y`
@@ -266,7 +266,9 @@ const DIGIT_GROUPS = new RegExp(`(?<![\\w.${CURRENCY_SIGNS}])\\+?\\(?\\d{1,5}\\)
 const groupKey = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ')
 /** 一个数后面的单位，按 NUMBER 的口径：%、度数、贴写、空格或连字符隔开（越过 +、plus、more 这几个词），虚词不算。 */
 function numberUnit(m: RegExpExecArray): string {
-  const [, , percent, degree, glued, spaced] = m
+  const [, , percent, degree, glued, word] = m
+  // 括号里单独一个数后面只认单位表里的词：(400) ml 带单位，(1) Unbox、(2) above 是编号，照旧算裸数。
+  const spaced = word !== undefined && m[0].startsWith(`${m[1]})`) && !Object.hasOwn(UNIT_ALIASES, word.toLowerCase()) ? undefined : word
   return percent !== undefined ? '%'
     : degree !== undefined ? `°${degree.replace(/[°\s]/g, '').toLowerCase()}`
       : glued !== undefined ? foldUnit(glued)
@@ -303,8 +305,9 @@ const PERCENT_WORDS = '%|percent\\b|per cent\\b|pct\\b'
 /**
  * 一个阿拉伯数后面可以跟单位：贴着写（400ml、1080p、4K）、空格或连字符隔开（400 ml、10-second）、度数（40°C）。
  * 负号只在前面不是字母、数字、点时才算数的一部分：「-20」是负数，「3-5 years」「COVID-19」里的不是。
+ * 括号里单独一个数、后面隔一个空格或连字符跟单位表里的词的（(400) ml、(400)-oz）照样算带单位，列出来连括号一起；表外的词（(1) Unbox）是编号，照旧算裸数（ADR-286 第五节）。
  */
-const NUMBER = new RegExp(`(?<![\\w.${CURRENCY_SIGNS}])(-?${DIGITS})(?:\\s?\\+|[\\s-]plus)?(?:(\\s?(?:${PERCENT_WORDS}))|(°\\s?[cf]\\b)|([a-z]+(?![\\w]))|(?:[\\s-](?:(?:more|extra|additional|full|whole|total|or more|plus)\\s+)?([a-z]+(?!\\w|'(?!s\\b)[a-z])))?)(?!\\w|\\.\\d)`, 'gi')
+const NUMBER = new RegExp(`(?<![\\w.${CURRENCY_SIGNS}])(-?${DIGITS})(?:\\s?\\+|[\\s-]plus)?(?:(\\s?(?:${PERCENT_WORDS}))|(°\\s?[cf]\\b)|([a-z]+(?![\\w]))|(?:(?:(?<=\\(-?${DIGITS})\\))?[\\s-](?:(?:more|extra|additional|full|whole|total|or more|plus)\\s+)?([a-z]+(?!\\w|'(?!s\\b)[a-z])))?)(?!\\w|\\.\\d)`, 'gi')
 /** 兜底：前面各条都没认走、仍带数字的一串整串列（1920x1080、5V2A、6.1x2.8、20.11.2026），不带末尾标点；
  * 紧跟的字母后缀（px、-inch）列出来但不进比对。 */
 const LEFTOVER = /[\w.,/+-]*\d([a-z]*(?:[-/][a-z]+)*)/gi
@@ -384,10 +387,12 @@ export function claimsIn(text: string): Claim[] {
   mask(PRICE_AFTER, m => ({ text: m[0].trim(), key: `price:${numberValue(m[1])}` }))
   mask(PRICE_BEFORE, m => ({ text: m[0].trim(), key: `price:${scaled(m[1], m[2])}` }))
   mask(ALNUM, m => ({ text: m[0], key: `alnum:${m[0].toLowerCase().replace(/-/g, '')}` }))
-  mask(NUMBER, m => {
+  mask(NUMBER, (m, _after, before) => {
     const unit = numberUnit(m)
     const text = unit === '' && m[5] !== undefined ? m[1] : m[0].trim()
-    return { text, key: `num:${numberValue(m[1])}:${unit}` }
+    // (400) ml：右括号吃进了这一条，左括号也带上，列出来的才是草稿原样的一截。
+    const bracketed = text !== m[1] && m[0].startsWith(`${m[1]})`)
+    return { text: bracketed ? `(${text}` : text, key: `num:${numberValue(m[1])}:${unit}`, ...(bracketed ? { at: before.length - 1 } : {}) }
   })
   // 兜底：上面哪条规则都没认走的数字（6.1x2.8、1.000.000、v1.2.3 里的 2.3）整串照列，不让它静默消失。
   // 比的是到最后一个数字为止的那一截：6.1x2.8-inch 与 6.1x2.8 inches、1920x1080px 与 1920x1080 算同一个（同型号串，不比单位）。
