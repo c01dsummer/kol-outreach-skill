@@ -12478,6 +12478,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "  const known: readonly string[] = TASK_FIELDS\n",
       "replace": "  const known: readonly string[] = TASK_FIELDS\n  if (known.length) return []\n",
+      "by": "test",
       "kills": ["认不得的字段：拼错的 ig_rout 恰好一句，点名第 2 个任务（从 1 数），前面合规的任务不被点名"]
     },
     {
@@ -12487,6 +12488,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "      if (known.includes(key)) continue",
       "replace": "      if (known.includes(key.toLowerCase())) continue",
+      "by": "test",
       "kills": ["认不得的字段：大小写不同的字段名（Platform、Keyword、DIMENSION、IG_ROUTE、As_Hashtag）各被指出，不当成同名的合法字段"]
     },
     {
@@ -12496,15 +12498,17 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "      if (known.includes(key)) continue",
       "replace": "      if (known.includes(key.trim())) continue",
+      "by": "test",
       "kills": ["认不得的字段：带首尾空白的字段名（\" platform\"、\"platform \"）各被指出，不修剪成合法字段"]
     },
     {
       "id": "M-D16-aw",
       "req": "D16.r",
-      "why": "拿对象当查找表判认不认得 —— __proto__、toString 这类原型链上的名字写成字段时被当成认得的放过",
+      "why": "原型链上的名字（__proto__、constructor）写成字段时被当成认得的放过",
       "file": "scripts/lib/search-tasks.ts",
       "find": "      if (known.includes(key)) continue",
       "replace": "      if (key in { keyword: 1, dimension: 1, platform: 1, ig_route: 1, as_hashtag: 1 }) continue",
+      "by": "test",
       "kills": ["认不得的字段：__proto__、constructor、toString、hasOwnProperty 这些原型链上的名字写成字段时照样各指出一处"]
     },
     {
@@ -12514,6 +12518,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "        + `任务只认 ${TASK_FIELDS.join('、')}（区分大小写）`)\n",
       "replace": "        + `任务只认 ${TASK_FIELDS.join('、')}（区分大小写）`)\n      break\n",
+      "by": "test",
       "kills": ["认不得的字段：同一个任务有五个认不得的字段就恰好五句、句句不同，都点名这个任务"]
     },
     {
@@ -12523,6 +12528,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue\n",
       "replace": "    if (out.length) break\n    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue\n",
+      "by": "test",
       "kills": ["认不得的字段：十三个任务好坏相间时，第 2、5、11、12 个各被点名一句，合规的九个一个都不点名"]
     },
     {
@@ -12532,6 +12538,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "有认不得的字段 ${JSON.stringify(key)}，",
       "replace": "有认不得的字段 ${key}，",
+      "by": "test",
       "kills": ["认不得的字段：空串字段名写成带引号的 \"\"，不是空着不写"]
     },
     {
@@ -12541,6 +12548,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "读到的值是 ${JSON.stringify(value)}",
       "replace": "读到的值是 ${String(value)}",
+      "by": "test",
       "kills": ["认不得的字段：读到的字符串带引号，与长得一样的数字、null、布尔写出来不是同一句"]
     },
     {
@@ -12550,6 +12558,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "taskOrdinal(index)",
       "replace": "String(index)",
+      "by": "test",
       "kills": ["认不得的字段：每个任务都带多余字段时逐个点名，第 1 个任务写成「任务 1」"]
     },
     {
@@ -12559,6 +12568,7 @@
       "file": "scripts/lib/search-tasks.ts",
       "find": "      const value = (item as Record<string, unknown>)[key]\n",
       "replace": "      const value = (item as Record<string, unknown>)[key]\n      delete (item as Record<string, unknown>)[key]\n",
+      "by": "test",
       "kills": ["认不得的字段：本组每一次调用前后，传入的值连键带值都没变"]
     },
     {
@@ -12589,7 +12599,7 @@
       "find": "badTasks.push(...unknownTaskFieldProblems(state.tasks))",
       "replace": "if (!badTasks.length) badTasks.push(...unknownTaskFieldProblems(state.tasks))",
       "by": "selfcheck",
-      "kills": ["任务字段：collect 新建报配置文件及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报", "任务字段：collect 续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报", "任务字段：collect 改额续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报"]
+      "kills": ["任务字段：collect 新建把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 改额续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
     },
     {
       "id": "M-D16-bg",
@@ -12609,7 +12619,27 @@
       "find": "badTasks.push(...unknownTaskFieldProblems(cfg.tasks))",
       "replace": "if (!badTasks.length) badTasks.push(...unknownTaskFieldProblems(cfg.tasks))",
       "by": "selfcheck",
-      "kills": ["任务字段：probe 报配置文件及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报"]
+      "kills": ["任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
+      "id": "M-D16-bi",
+      "req": "D16.t",
+      "why": "collect 有认不得的字段时不再报 IG 路线与 as_hashtag 的问题 —— 人改完拼错的键再跑一次，才撞上路线写错",
+      "file": "scripts/collect.ts",
+      "find": "const badRoutes = [...igRouteProblems(state.tasks), ...asHashtagProblems(state.tasks)]",
+      "replace": "const badRoutes = unknownTaskFieldProblems(state.tasks).length ? [] : [...igRouteProblems(state.tasks), ...asHashtagProblems(state.tasks)]",
+      "by": "selfcheck",
+      "kills": ["任务字段：collect 新建把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 改额续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
+      "id": "M-D16-bj",
+      "req": "D16.v",
+      "why": "probe 有认不得的字段时不再报 IG 路线与 as_hashtag 的问题 —— 人改完拼错的键再跑一次，才撞上路线写错",
+      "file": "scripts/probe.ts",
+      "find": "const badRoutes = [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]",
+      "replace": "const badRoutes = unknownTaskFieldProblems(cfg.tasks).length ? [] : [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]",
+      "by": "selfcheck",
+      "kills": ["任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
     },
     {
       "id": "M-D17-a",

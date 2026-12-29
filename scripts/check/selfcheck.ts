@@ -6073,47 +6073,61 @@ const unknownFieldScenarios = () => {
       { task: 4, field: '"Platform"', value: 'instagram' },
       { task: 4, field: '" platform"', value: 4711 },
     ] },
+    // 认不得的字段与别的几类问题同在：必填字段（D16.a–e）、IG 路线（D15.j）、as_hashtag（D15.n）都要一并报（D16.t、D16.v）。
+    // 这一份的拒绝本来就由别的几类撑着，所以这里只断言报了什么；拒绝只在上一份断言（复核第一轮）
     { id: 'extra-keys-mixed', tasks: [good,
       // platform 拼成了 platfrom：多出一个认不得的字段（D16.r），platform 自己缺席（D16.e）
       { keyword: 'task-fields-misspelt', dimension: 'scene', platfrom: 'instagram' }, good,
-      { keyword: '', dimension: 'category', platform: 'tiktok', note: null },
-    ], good: [1, 3], problems: [
+      { keyword: '', dimension: 'category', platform: 'tiktok', note: null, ig_route: 'Hashtag', as_hashtag: 'yes' },
+    ], good: [1, 3], routes: [4], problems: [
       { task: 2, field: '"platfrom"', value: 'instagram' },
       { task: 2, field: 'platform' },
       { task: 4, field: 'keyword', value: '' },
       { task: 4, field: '"note"', value: null },
+      { task: 4, field: 'as_hashtag', value: 'yes' },
     ] },
   ]
 }
 const unknownFieldsCompleted = { new: 0, resume: 0, 'resume-budget': 0, probe: 0 }
 
+// 每个点名的标签每一跑只出一次结果（process/4-VERIFY.md「核对标签的运行身份」）：两份坏输入各用各的字面量标签
 group('task-list-unknown-fields-collect', ['task-list-good'], () => {
   const { modes, observe, taskDirs } = taskListFixture()
   for (const mode of modes.filter(mode => mode !== 'probe')) for (const scenario of unknownFieldScenarios()) {
     const observation = observe(mode, scenario)
     if (observation === undefined) continue
     const { f, r, reserveCalls, rejected, same, noPending, detail, diagnosis } = observation
+    const mixed = scenario.id === 'extra-keys-mixed'
     if (mode === 'new') {
-      named('任务字段：collect 新建拒绝认不得的字段前从未调用预算预留',
-        r.status === 2 && reserveCalls.length === 0, detail)
-      named('任务字段：collect 新建遇到认不得的字段整份拒绝，退出2、零请求、不建任务目录',
-        rejected && taskDirs(f.cwd).length === 0 && same, detail)
-      named('任务字段：collect 新建报配置文件及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
-        diagnosis, detail)
+      if (mixed) {
+        named('任务字段：collect 新建把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报', diagnosis, detail)
+      } else {
+        named('任务字段：collect 新建拒绝认不得的字段前从未调用预算预留',
+          r.status === 2 && reserveCalls.length === 0, detail)
+        named('任务字段：collect 新建遇到认不得的字段整份拒绝，退出2、零请求、不建任务目录',
+          rejected && taskDirs(f.cwd).length === 0 && same, detail)
+        named('任务字段：collect 新建报配置文件及每个认不得的字段（第几个任务、字段名、读到的值）', diagnosis, detail)
+      }
     } else if (mode === 'resume') {
-      named('任务字段：collect 续跑拒绝认不得的字段前从未调用预算预留',
-        r.status === 2 && reserveCalls.length === 0, detail)
-      named('任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留', rejected && noPending, detail)
-      named('任务字段：collect 续跑拒绝时 task.json 逐字不变', rejected && same, detail)
-      named('任务字段：collect 续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
-        diagnosis, detail)
+      if (mixed) {
+        named('任务字段：collect 续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报', diagnosis, detail)
+      } else {
+        named('任务字段：collect 续跑拒绝认不得的字段前从未调用预算预留',
+          r.status === 2 && reserveCalls.length === 0, detail)
+        named('任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留', rejected && noPending, detail)
+        named('任务字段：collect 续跑拒绝时 task.json 逐字不变', rejected && same, detail)
+        named('任务字段：collect 续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值）', diagnosis, detail)
+      }
     } else if (mode === 'resume-budget') {
-      named('任务字段：collect 改额续跑拒绝认不得的字段前从未调用预算预留',
-        r.status === 2 && reserveCalls.length === 0, detail)
-      named('任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留', rejected && noPending, detail)
-      named('任务字段：collect 改额续跑拒绝时 task.json 逐字不变，新上限不落盘', rejected && same, detail)
-      named('任务字段：collect 改额续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
-        diagnosis, detail)
+      if (mixed) {
+        named('任务字段：collect 改额续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报', diagnosis, detail)
+      } else {
+        named('任务字段：collect 改额续跑拒绝认不得的字段前从未调用预算预留',
+          r.status === 2 && reserveCalls.length === 0, detail)
+        named('任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留', rejected && noPending, detail)
+        named('任务字段：collect 改额续跑拒绝时 task.json 逐字不变，新上限不落盘', rejected && same, detail)
+        named('任务字段：collect 改额续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值）', diagnosis, detail)
+      }
     }
     unknownFieldsCompleted[mode]++
   }
@@ -6125,11 +6139,14 @@ group('task-list-unknown-fields-probe', ['task-list-good'], () => {
     const observation = observe(mode, scenario)
     if (observation === undefined) continue
     const { r, reserveCalls, rejected, same, detail, diagnosis } = observation
-    named('任务字段：probe 拒绝认不得的字段前从未调用预算预留',
-      r.status === 2 && reserveCalls.length === 0, detail)
-    named('任务字段：probe 遇到认不得的字段整份拒绝，退出2、零请求', rejected && same, detail)
-    named('任务字段：probe 报配置文件及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
-      diagnosis, detail)
+    if (scenario.id === 'extra-keys-mixed') {
+      named('任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报', diagnosis, detail)
+    } else {
+      named('任务字段：probe 拒绝认不得的字段前从未调用预算预留',
+        r.status === 2 && reserveCalls.length === 0, detail)
+      named('任务字段：probe 遇到认不得的字段整份拒绝，退出2、零请求', rejected && same, detail)
+      named('任务字段：probe 报配置文件及每个认不得的字段（第几个任务、字段名、读到的值）', diagnosis, detail)
+    }
     unknownFieldsCompleted[mode]++
   }
 })

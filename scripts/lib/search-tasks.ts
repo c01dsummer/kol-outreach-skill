@@ -82,8 +82,10 @@ export function unknownTaskFieldProblems(tasks: unknown): string[] {
     for (const key of Object.keys(item)) {
       if (known.includes(key)) continue
       const value = (item as Record<string, unknown>)[key]
-      out.push(`任务 ${taskOrdinal(index)} 有认不得的字段 ${JSON.stringify(key)}，读到的值是 ${JSON.stringify(value)}；`
-        + `任务只认 ${TASK_FIELDS.join('、')}（区分大小写）`)
+      // 一句只说这一处，不带合法字段的名单：名单里的 ig_route 会让「这一句提到了路线问题」凭空成立，
+      // probe 把各句连成一行时也不该一个字段重复五遍名单（合法的五个写在 README 与 SKILL.md）
+      out.push(`任务 ${taskOrdinal(index)} 有认不得的字段 ${JSON.stringify(key)}（读到的值是 ${JSON.stringify(value)}）`
+        + '，拼错了就改成认得的字段名，本不该有的就删掉')
     }
   }
   return out

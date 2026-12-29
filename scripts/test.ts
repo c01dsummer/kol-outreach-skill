@@ -9616,9 +9616,10 @@ suite('D16', '任务对象上只认五个字段')
       && occurrences(emptyKey[0], '""') > occurrences(emptyBase[0], '""'))
 
   // ── 需要转义的字段名与原型链上的名字 ──
-  const escaped = problems([tt('plainword'), tt('selfcare', { 'say "hi"': 1, 'line\nbreak': 2 })])
+  // 读到的值取 71、83 这类序号里不会出现的数：取 1、2 时「任务 2」那几个字就把值那一格凑上了（复核第一轮）
+  const escaped = problems([tt('plainword'), tt('selfcare', { 'say "hi"': 71, 'line\nbreak': 83 })])
   eq('认不得的字段：带引号或换行的字段名按 JSON 写法转义后写出，各一句',
-    [count(escaped), pointsAt(escaped, 2, 'say "hi"', '1'), pointsAt(escaped, 2, 'line\nbreak', '2')], [2, true, true])
+    [count(escaped), pointsAt(escaped, 2, 'say "hi"', '71'), pointsAt(escaped, 2, 'line\nbreak', '83')], [2, true, true])
   // JSON.parse 会把 "__proto__" 读成一个自有键；拿对象当查找表判「认不认得」的写法会把这几个名字当成认得的
   const protoTask = JSON.parse('{"keyword":"selfcare","dimension":"scene","platform":"instagram",'
     + '"__proto__":"hashtag","constructor":"reels","toString":4711,"hasOwnProperty":false}') as unknown
@@ -9672,10 +9673,10 @@ suite('D16', '任务对象上只认五个字段')
       pointsAt(mixed, 11, 'region', '"US"'), pointsAt(mixed, 12, 'ig_rout', '"hashtag"')],
     [true, true, true, true])
   // 每一项都坏、且第 1 个就坏：不因为前面没有合规任务而少数一位
-  const allBad = problems([tt('alpha', { one: 1 }), ig('beta', { two: 2, three: 3 }), tt('gamma', { four: 4 })])
+  const allBad = problems([tt('alpha', { one: 61 }), ig('beta', { two: 62, three: 63 }), tt('gamma', { four: 64 })])
   eq('认不得的字段：每个任务都带多余字段时逐个点名，第 1 个任务写成「任务 1」',
-    [count(allBad), tally(allBad, 3), pointsAt(allBad, 1, 'one', '1'), pointsAt(allBad, 2, 'two', '2'),
-      pointsAt(allBad, 2, 'three', '3'), pointsAt(allBad, 3, 'four', '4')],
+    [count(allBad), tally(allBad, 3), pointsAt(allBad, 1, 'one', '61'), pointsAt(allBad, 2, 'two', '62'),
+      pointsAt(allBad, 2, 'three', '63'), pointsAt(allBad, 3, 'four', '64')],
     [4, [1, 2, 1], true, true, true, true])
 
   // ── 读到的值按 JSON 写法 ──
@@ -33184,12 +33185,14 @@ harness('读变异目录不许绕开读取函数：文件名只许写在读取�
 
 await group('d19-config-known-gap', () => {
 // 用 harness 不用 suite：它钉的是 D19 不要求的行为（一个接受了的缺口），不该把 D19 记成被这一组覆盖
-harness('已知缺口：collect --config 新建任务时，未列出键上读不出精确值的数字照今天写成 null、0')
+harness('已知缺口：collect --config 新建任务时，brand_calibration 未列出键上读不出精确值的数字照今天写成 null、0')
 {
   // ADR-190 末尾那张（原 ADR-138 第 76 行）：需求所有者 2026-10-11 定为不修，接受为已知缺口 —— collect --config 新建任务时重建了根，只与配置共用
   // tasks 与 brand_calibration 两个 holder，那里未列出键上读不出精确值的数字（1e400、1e-400）写成 null、0，写出时不报错也不提示。
   // 这两条断言**正面钉住**这个缺口，期望照那张欠条的原文写，不照运行结果抄，也不认领任何判据。
   // 哪天它们红了，就是新建任务怎么拼根变了：回去读那张欠条，定这个缺口是不是已经还了，不要把期望改回去了事
+  // 任务条目那一半已经走不到了：任务上带未列出的键，新建时整份拒绝（D16.r–v，ADR-288），写不进 task.json。
+  // 那一组因此在 ADR-288 那条改动上红过一次；这里只留 brand_calibration 那一半照旧钉着，任务条目只写五个认得的字段
   const root = mkdtempSync(join(tmpdir(), 'kol-d19-gap-'))
   try {
     const cwd = join(root, 'cwd')
@@ -33197,7 +33200,7 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
     writeFileSync(join(cwd, 'memory', 'creators.json'), JSON.stringify({ version: 1, updated_at: '2026-01-01T00:00:00.000Z', creators: {} }, null, 2) + '\n')
     const unlisted = '"zq_huge":1e400,"zq_tiny":1e-400'
     writeFileSync(join(cwd, 'config.json'), '{"product":"d19gap","market":"US","target_count":1,"budget_usd":1,'
-      + `"tasks":[{"keyword":"local","dimension":"category","platform":"tiktok",${unlisted}}],`
+      + '"tasks":[{"keyword":"local","dimension":"category","platform":"tiktok"}],'
       + '"brand_calibration":{"version":"hand-v1","target_creator_types":[],"tone_aesthetic":[],"natural_scenarios":[],'
       + `"negative_signals":[],"sources":[],${unlisted}}}\n`)
     const fakeFetch = pathToFileURL(join(process.cwd(), 'scripts', 'check', 'fake-fetch.ts')).href
@@ -33211,17 +33214,17 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
     const file = made.length === 1 ? join(cwd, 'output', made[0], 'task.json') : ''
     const text = file && existsSync(file) ? rf(file, 'utf8') : ''
     // 目标 1 人、假供应商一页就够，所以照常以「达标」那个退出码 4 收尾（ADR-193）—— 写出时不报错、不拒绝
-    eq('已知缺口：collect --config 带着未列出键上的 1e400、1e-400 照常以达标（4）结束、建了一个任务目录，stderr 不提这两个键',
+    eq('已知缺口：collect --config 带着 brand_calibration 未列出键上的 1e400、1e-400 照常以达标（4）结束、建了一个任务目录，stderr 不提这两个键',
       [r.status, made.length, /zq_huge|zq_tiny/.test(r.stderr ?? '')], [4, 1, false])
-    // 两个 holder 各自解析出来逐个比（键整个丢掉时是 undefined，严格比 null 会红）；
+    // 解析出来逐个比（键整个丢掉时是 undefined，严格比 null 会红）；
     // 再按盘上原文数：1e-400 原样留着时解析出来也是 0，只有看原文才分得出
     let saved: { tasks?: Record<string, unknown>[], brand_calibration?: Record<string, unknown> } = {}
     try { saved = JSON.parse(text) } catch { /* 读不出来就让下面那条红 */ }
-    const holders = [saved.tasks?.[0], saved.brand_calibration]
-    eq('已知缺口：新建的 task.json 里，任务条目与 brand_calibration 未列出键上的 1e400 写成 null、1e-400 写成 0，原文不在',
+    const holders = [saved.brand_calibration]
+    eq('已知缺口：新建的 task.json 里，brand_calibration 未列出键上的 1e400 写成 null、1e-400 写成 0，原文不在',
       [holders.map(h => [h !== undefined && Object.hasOwn(h, 'zq_huge') ? h.zq_huge : 'missing', h !== undefined && Object.hasOwn(h, 'zq_tiny') ? h.zq_tiny : 'missing']),
         (text.match(/1e-?400/g) ?? []).length],
-      [[[null, 0], [null, 0]], 0])
+      [[[null, 0]], 0])
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 })
