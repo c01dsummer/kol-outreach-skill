@@ -400,6 +400,9 @@
                   "additionalProperties": false
                 }
               },
+              "product_check": {
+                "$ref": "#/definitions/ProductCheck"
+              },
               "eligibility": {
                 "$ref": "#/definitions/Eligibility"
               },
@@ -632,6 +635,37 @@
               "B",
               "C"
             ]
+          },
+          "ProductCheck": {
+            "type": "object",
+            "properties": {
+              "unsupported": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/UnsupportedClaim"
+                }
+              }
+            },
+            "required": [
+              "unsupported"
+            ],
+            "additionalProperties": false
+          },
+          "UnsupportedClaim": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "draft",
+              "why"
+            ],
+            "additionalProperties": false
           },
           "Eligibility": {
             "type": "string",
@@ -1800,6 +1834,9 @@
                   "$ref": "#/definitions/DraftSource"
                 }
               },
+              "product_check": {
+                "$ref": "#/definitions/ProductCheck"
+              },
               "brand_calibration_version": {
                 "type": "string"
               },
@@ -1875,6 +1912,37 @@
               "schedule",
               "contact"
             ]
+          },
+          "ProductCheck": {
+            "type": "object",
+            "properties": {
+              "unsupported": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/UnsupportedClaim"
+                }
+              }
+            },
+            "required": [
+              "unsupported"
+            ],
+            "additionalProperties": false
+          },
+          "UnsupportedClaim": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "draft",
+              "why"
+            ],
+            "additionalProperties": false
           },
           "ReviewRound": {
             "type": "object",

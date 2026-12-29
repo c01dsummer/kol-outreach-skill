@@ -609,144 +609,37 @@
     {"id": "M-P2-b5", "req": "P2.b", "why": "CSV 转义时把空占位符 {} 吃掉 —— kol.csv 里的草稿少了一处待填", "file": "scripts/lib/csv.ts", "find": "  const s = String(v ?? '')\n  return /[\",\\n\\r]/", "replace": "  const s = String(v ?? '').replace(/\\{\\}/g, '')\n  return /[\",\\n\\r]/", "by": "test", "kills": ["P2.b 真起 render：kol.csv 里每封草稿在自己那一行逐字相同（空占位符 {} 也在）"]},
     {"id": "M-P2-b6", "req": "P2.b", "why": "XLSX 写格时把空占位符 {} 吃掉 —— kol.xlsx 里的草稿少了一处待填", "file": "scripts/lib/xlsx.ts", "find": "    const s = String(v ?? '')\n    if (!s) return ''", "replace": "    const s = String(v ?? '').replace(/\\{\\}/g, '')\n    if (!s) return ''", "by": "test", "kills": ["P2.b 真起 render：kol.xlsx 里每封草稿在自己那一行逐字相同（空占位符 {} 也在）"]},
     {"id": "M-P2-b7", "req": "P2.b", "why": "名单写回任务目录时把空占位符 {} 吃掉 —— 交付的 creators.json 里草稿少了一处待填，下一次 render 读进来的也是删过的", "file": "scripts/lib/task.ts", "find": "writeFileAtomic(join(dir, 'creators.json'), JSON.stringify(creators, null, 2))", "replace": "writeFileAtomic(join(dir, 'creators.json'), JSON.stringify(creators.map(c => ({ ...c, outreach_draft: c.outreach_draft?.replace(/\\{\\}/g, '') })), null, 2))", "by": "test", "kills": ["P2.b 真起 render：写回任务目录的 creators.json 里每封草稿逐字相同（空占位符 {} 也在）"]},
-    {"id": "M-P2-c1", "req": "P2.c", "why": "评审 HTML 不再出「出处对不上」那一行 —— 编出来的参数混在草稿里，运营看不出哪句没出处", "file": "scripts/lib/report.ts", "find": "    return html`\n    <div class=\"bio\" data-draft-claims=\"unsourced\">", "replace": "    return '' && html`\n    <div class=\"bio\" data-draft-claims=\"unsourced\">", "by": "test", "kills": ["P2.c 产品资料对得上的（换写法也算）、占位符里的字都不报；编出来的参数、保修、型号、折扣按出现先后列出，每条带前后几个词"]},
-    {"id": "M-P2-c2", "req": "P2.c", "why": "render 不把任务里的已证实产品事实交给报告 —— 有出处的说法也全被标成对不上，真编的那几条淹在里面", "file": "scripts/render.ts", "find": "const facts = verifiedFacts(state.brand_calibration)", "replace": "const facts: string[] = []", "by": "test", "kills": ["P2.c 真起 render：以 0 结束不拦，报告里只列已证实产品事实对不上的（品牌偏好不算出处），kol.csv 里草稿原样"]},
-    {"id": "M-P2-c3", "req": "P2.c", "why": "品牌偏好也被当成出处 —— 品牌想给的保修、想说的卖点没在商品页证实，却不再被标出", "file": "scripts/lib/draft-claims.ts", "find": "filter(s => s.kind === 'verified_product_fact')", "replace": "filter(s => s.kind !== undefined)", "by": "test", "kills": ["P2.c 真起 render：以 0 结束不拦，报告里只列已证实产品事实对不上的（品牌偏好不算出处），kol.csv 里草稿原样", "kind=brand_preference 不算出处：verifiedFacts 只取 kind=verified_product_fact 的条目原文"]},
-    {"id": "M-P2-c4", "req": "P2.c", "why": "只在博主作品里有的那一行不出 —— 运营看不到信里引用了作品里的哪些数和词，分不清是引用还是编的", "file": "scripts/lib/report.ts", "find": "    const posts = lines.postsOnly === undefined ? '' : html`", "replace": "    const posts = lines.postsOnly !== null ? '' : html`", "by": "test", "kills": ["P2.c 只在博主作品文字里找得到的另列一行「只在博主作品里有」，不放过也不混进对不上的那一组"]},
-    {"id": "M-P2-c5", "req": "P2.c", "why": "博主作品文字又能让说法过关 —— 作品里到处是 day 5、30 day、vegan，整封编造的信显示「无」", "file": "scripts/lib/draft-claims.ts", "find": "  const fromFacts = sourceOf(facts)", "replace": "  const fromFacts = sourceOf([...facts, ...posts])", "by": "test", "kills": ["P2.c 只在博主作品文字里找得到的另列一行「只在博主作品里有」，不放过也不混进对不上的那一组", "P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "只在该账号作品文字里找得到的不算找到：不列在出处对不上，另列在只在博主作品里有"]},
-    {"id": "M-P2-c6", "req": "P2.c", "why": "对不上产品资料的不再查作品文字 —— 引用博主作品的 3-ingredient 混进对不上的那一组，那一行变吵", "file": "scripts/lib/draft-claims.ts", "find": "      : sourced(claim, fromPosts) ? postsOnly : unsourced", "replace": "      : false ? postsOnly : unsourced", "by": "test", "kills": ["P2.c 只在博主作品文字里找得到的另列一行「只在博主作品里有」，不放过也不混进对不上的那一组", "P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "只在该账号作品文字里找得到的不算找到：不列在出处对不上，另列在只在博主作品里有"]},
-    {"id": "M-P2-c7", "req": "P2.c", "why": "带单位的数只比数不比单位 —— 40 dB 被资料里的 40 hours 对上", "file": "scripts/lib/draft-claims.ts", "find": "  if (kind !== 'num' || unit !== '') return false", "replace": "  if (kind !== 'num') return false", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "草稿带单位时出处要有同数同单位：40 dB 对不上资料里的 40 hours"]},
-    {"id": "M-P2-c8", "req": "P2.c", "why": "不在别名表里的单位当成没写单位 —— 400 RPM 被资料里的 400ml 对上", "file": "scripts/lib/draft-claims.ts", "find": "        : spaced !== undefined && !NOT_UNITS.has(spaced.toLowerCase()) ? foldUnit(spaced) : ''", "replace": "        : spaced !== undefined && !NOT_UNITS.has(spaced.toLowerCase()) ? (UNIT_ALIASES[spaced.toLowerCase()] ?? '') : ''", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "只在该账号作品文字里找得到的不算找到：不列在出处对不上，另列在只在博主作品里有"]},
-    {"id": "M-P2-c9", "req": "P2.c", "why": "单复数不归一 —— 资料写 3 color options、信里写 3 colors 被误标", "file": "scripts/lib/draft-claims.ts", "find": "  let f = w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w", "replace": "  let f = w", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "单位的单复数算同一个：3 colors 与 3 color 对得上"]},
-    {"id": "M-P2-c10", "req": "P2.c", "why": "价钱对上了资料里同数的非价钱 —— 资料里的「Lasts 40」被当成 $40 的出处", "file": "scripts/lib/draft-claims.ts", "find": "  const [kind, value, unit] = claim.key.split(':')\n  if (kind !== 'num'", "replace": "  const [kind, value, unit] = claim.key.split(':')\n  if (kind === 'price') return source.values.has(value)\n  if (kind !== 'num'", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "价格只对出处里标明是价格的同数：$40 对不上资料里不是价格的 40"]},
-    {"id": "M-P2-c11", "req": "P2.c", "why": "草稿的裸数只认出处里的裸数 —— 资料写 400 g、信里写 Holds 400 被误标", "file": "scripts/lib/draft-claims.ts", "find": "  return source.values.has(value)\n}", "replace": "  return source.keys.has(claim.key)\n}", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "草稿只写裸数时出处有同数即可：Holds 400 对得上资料里的 400 g"]},
-    {"id": "M-P2-c12", "req": "P2.c", "why": "数词加钱不扫 —— fifty dollars、thirty bucks 编出来的价钱标不出", "file": "scripts/lib/draft-claims.ts", "find": "  mask(SPELLED_PRICE, m => withValue(m, spelledValue(m[1]), v => `price:${v}`))", "replace": "  mask(SPELLED_PRICE, () => 'keep')", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c13", "req": "P2.c", "why": "half off、double、a million 这类数量写法不扫 —— 编出来的折扣与倍数标不出", "file": "scripts/lib/draft-claims.ts", "find": "  mask(QUANTITY_PHRASES, m => ({", "replace": "  mask(/(?!)/g, m => ({", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c14", "req": "P2.c", "why": "复合拼写数只读最后一个词 —— twenty five hours 被资料里的 5 hours 对上", "file": "scripts/lib/draft-claims.ts", "find": "    if (SMALL[w] !== undefined) { current += SMALL[w]; seen = true; continue }", "replace": "    if (SMALL[w] !== undefined) { current = SMALL[w]; seen = true; continue }", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕拼写的复合数按值比：twenty five hours、twenty-five hours 是 25 小时，资料里的 5 hours 不算出处（c14）"]},
-    {"id": "M-P2-c15", "req": "P2.c", "why": "承诺词在出处里不按整词找 —— 资料里的 inorganic 被当成 organic 的出处", "file": "scripts/lib/draft-claims.ts", "find": "stem: new RegExp(`(?<!\\\\w)(?:${source})(?!\\\\w)`", "replace": "stem: new RegExp(`(?:${source})(?!\\\\w)`", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "承诺词要整词出现：资料里的 inorganic 不算 organic"]},
-    {"id": "M-P2-c16", "req": "P2.c", "why": "资料里带否定的那一句也算出处 —— Not waterproof 被当成 waterproof 的出处", "file": "scripts/lib/draft-claims.ts", "find": "      return !NEGATION.test(", "replace": "      return true || !NEGATION.test(", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c17", "req": "P2.c", "why": "查否定时不先拿掉承诺词 —— Non-toxic BPA-free jar 里 non-toxic 的 non 否定了 BPA-free", "file": "scripts/lib/draft-claims.ts", "find": "const rest = withoutPromises(clause)", "replace": "const rest = clause", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c18", "req": "P2.c", "why": "词表里少了以 -proof 结尾的那一类 —— 编出来的 leakproof 标不出", "file": "scripts/lib/draft-claims.ts", "find": "  [`[a-z]+-?proof|(?:${PROOF_PREFIXES}) proof`, '__SAME__'],", "replace": "  [`(?:${PROOF_PREFIXES}) proof`, '__SAME__'],", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c19", "req": "P2.c", "why": "不是在说产品的 -free 也当承诺词 —— stress-free、hassle-free 每封都被标", "file": "scripts/lib/draft-claims.ts", "find": "      if (NOT_PROMISE.test(m[0])) return undefined", "replace": "      if (NOT_PROMISE.test(m[0]) && false) return undefined", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c20", "req": "P2.c", "why": "邮箱、网址不遮 —— yu2024@brightly.com 里拆出 yu2024，每封都多几条噪音", "file": "scripts/lib/draft-claims.ts", "find": "  for (const re of LINKS) mask(re, () => undefined)\n", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "网址、邮箱不算说法：里面的数字不列"]},
-    {"id": "M-P2-c21", "req": "P2.c", "why": "一串电话数字不合并 —— +1 415 555 0199 被拆成三四个数列出", "file": "scripts/lib/draft-claims.ts", "find": "  mask(DIGIT_GROUPS, (m, after) => isLong(m[0]) ? { text: m[0], key: `digits:${groupKey(m[0])}:${unitAfter(m[0], after)}` } : 'keep')\n", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "电话这类一行里连着的一串数字合成一条列出"]},
-    {"id": "M-P2-c22", "req": "P2.c", "why": "日期不整串算一条 —— 11/20/2026 被拆成三条", "file": "scripts/lib/draft-claims.ts", "find": "  mask(DATE, (m, after) => ({", "replace": "  mask(/(?!)/g, (m, after) => ({", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "带数字的说法·日期：Nov 20 整串列为一条"]},
-    {"id": "M-P2-c23", "req": "P2.c", "why": "跨行、不限长的 {…} 也算占位符 —— 一个没闭合的 { 吞掉后面整段，里面的说法全漏", "file": "scripts/lib/draft-claims.ts", "find": "/\\{[^{}\\n]{0,40}\\}/g", "replace": "/\\{[^{}]*\\}/g", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "超过 40 字的 {…} 不算占位符：里面的说法照列"]},
-    {"id": "M-P2-c24", "req": "P2.c", "why": "没配对的花括号不提示 —— 运营不知道有占位符没写完整", "file": "scripts/lib/draft-claims.ts", "find": "  return { rest, unmatched: /[{}]/.test(rest) }", "replace": "  return { rest, unmatched: false }", "by": "test", "kills": ["P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句", "没闭合的 { 不吞掉后面的字：后面的说法照列，并记下有没配对的花括号"]},
-    {"id": "M-P2-c25", "req": "P2.c", "why": "列出的每条不带前后几个词 —— 运营要回正文一条条找", "file": "scripts/lib/draft-claims.ts", "find": "  const left = /(?:\\S*\\s+){0,3}\\S*$/", "replace": "  const left = /(?:\\S*\\s+){0,0}\\S*$/", "by": "test", "kills": ["P2.c 产品资料对得上的（换写法也算）、占位符里的字都不报；编出来的参数、保修、型号、折扣按出现先后列出，每条带前后几个词", "P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句", "每条照抄草稿原写法（大小写不动），带上它在同一行里的前后几个词"]},
-    {"id": "M-P2-c26", "req": "P2.c", "why": "任务里没有已证实的产品事实时不写明 —— 运营把「全都对不上」读成比对过的结果", "file": "scripts/lib/draft-claims.ts", "find": "  const prefix = !facts?.length ? `${NO_FACTS}：` :", "replace": "  const prefix = !facts?.length ? '' :", "by": "test", "kills": ["P2.c 任务里没有已证实的产品事实时，说法全列出来、前面写明没有可对的；只在作品里有的照样另列", "P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句", "任务里一条已证实的产品事实都没有时，前面写明「任务里没有已证实的产品事实可对」（空数组与缺席都算）"]},
-    {"id": "M-P2-c27", "req": "P2.c", "why": "产品资料不是英文时不提示 —— 中文资料对英文信，承诺词全列出来，运营以为是编的", "file": "scripts/lib/draft-claims.ts", "find": "facts.some(f => CJK.test(f))", "replace": "facts.some(f => CJK.test(f) && false)", "by": "test", "kills": ["P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句", "产品资料里英文条目之外只要有一条含中日韩文字，就写明不是英文"]},
-    {"id": "M-P2-c28", "req": "P2.c", "why": "扫完没有对不上的写成空 —— 和没有草稿分不开，运营不知道这封查过没有", "file": "scripts/lib/draft-claims.ts", "find": "  const list = found.unsourced.length === 0 ? NONE_FLAGGED :", "replace": "  const list = found.unsourced.length === 0 ? '' :", "by": "test", "kills": ["P2.c 有草稿、扫完没有对不上的写「无」，没有只在作品里的不出那一行；没草稿或草稿全是空白的卡片两行都不出", "P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句", "没有只在博主作品里有的说法时不出那一行；有时出"]},
-    {"id": "M-P2-c29", "req": "P2.c", "why": "同一写法分大小写重复列 —— 那一行被重复项撑长", "file": "scripts/lib/draft-claims.ts", "find": "${claim.text.toLowerCase()}`", "replace": "${claim.text}`", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "按出现先后列，同一写法（不分大小写）只列一次"]},
-    {"id": "M-P2-c30", "req": "P2.c", "why": "千分位不按三位一组认 —— 数后面跟的逗号吃进说法，1,000 与 1000 对不上", "file": "scripts/lib/draft-claims.ts", "find": "const DIGITS = '(?:(?:\\\\d{1,3}(?:,\\\\d{3})+|\\\\d+)(?:\\\\.\\\\d+)?|\\\\.\\\\d+)'", "replace": "const DIGITS = '(?:(?:\\\\d[\\\\d,]*|\\\\d+)(?:\\\\.\\\\d+)?|\\\\.\\\\d+)'", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕数字按值比：千分位 12,345 ml 与 12345 ml 是同一个数；数后面跟着的逗号是标点，不改它的值（c30）"]},
-    {"id": "M-P2-c31", "req": "P2.c", "why": "负号不算数的一部分 —— 信里写 -20、资料写 20，编反了的数对上了", "file": "scripts/lib/draft-claims.ts", "find": "(?<![\\\\w.${CURRENCY_SIGNS}])(-?${DIGITS})", "replace": "(?<![\\\\w.${CURRENCY_SIGNS}])-?(${DIGITS})", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "数字按值比：-20 与 20 不是同一个数"]},
-    {"id": "M-P2-c32", "req": "P2.c", "why": "型号串不去连字符 —— IPX-7 与 IPX7 对不上，有出处的型号被误标", "file": "scripts/lib/draft-claims.ts", "find": "key: `alnum:${m[0].toLowerCase().replace(/-/g, '')}`", "replace": "key: `alnum:${m[0].toLowerCase()}`", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c33", "req": "P2.c", "why": "型号串按子串对 —— 资料里的 H13 被当成信里 H1 的出处", "file": "scripts/lib/draft-claims.ts", "find": "  if (source.keys.has(claim.key)) return true", "replace": "  if (source.keys.has(claim.key) || source.clauses.join(' ').toLowerCase().includes(claim.text.toLowerCase())) return true", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c34", "req": "P2.c", "why": "数字后面贴着的字母不当单位 —— 1080p 被拆出 1080，资料里任何一个 1080 都把它对上", "file": "scripts/lib/draft-claims.ts", "find": "|([a-z]+(?![\\\\w]))|", "replace": "|(?!)([a-z]+)|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "同数同单位对得上，贴写分写、大小写不计（400ml 与 400 mL）"]},
-    {"id": "M-P2-c35", "req": "P2.c", "why": "空白草稿也出这一行 —— 没写草稿的卡片多出一行「无」，和有草稿的分不开", "file": "scripts/lib/draft-claims.ts", "find": "  if (draft === undefined || draft.trim() === '') return undefined", "replace": "  if (draft === undefined) return undefined", "by": "test", "kills": ["P2.c 有草稿、扫完没有对不上的写「无」，没有只在作品里的不出那一行；没草稿或草稿全是空白的卡片两行都不出", "P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句", "没有草稿或草稿只有空白时不出这几行"]},
-    {"id": "M-P2-c36", "req": "P2.c", "why": "默认模式 HTML 也出这两行 —— 旧调用方的报告字节变了（U9.a）", "file": "scripts/lib/report.ts", "find": "    const lines = options.mode === 'review'\n", "replace": "    const lines = options.mode !== undefined || true\n", "by": "test", "kills": ["P2.c 默认模式 HTML 不出这两行（U9.a）"]},
-    {"id": "M-P2-c37", "req": "P2.c", "why": "「出处对不上」那一行不转义 —— 每条带的草稿前后文原样进页面，草稿里的 < 与 & 打乱报告或注入标签（U12）", "file": "scripts/lib/report.ts", "find": "出处对不上：${lines.unsourced}", "replace": "出处对不上：${html([String(lines.unsourced)] as never)}", "by": "test", "kills": ["P2.c 两行带出的草稿前后文经过转义：<、>、& 与引号不原样进页面"]},
-    {"id": "M-P2-c38", "req": "P2.c", "why": "「只在博主作品里有」那一行不转义 —— 草稿里的 < 与 & 原样进页面（U12）", "file": "scripts/lib/report.ts", "find": "只在博主作品里有：${lines.postsOnly}", "replace": "只在博主作品里有：${html([String(lines.postsOnly)] as never)}", "by": "test", "kills": ["P2.c 两行带出的草稿前后文经过转义：<、>、& 与引号不原样进页面"]},
-    {"id": "M-P2-c39", "req": "P2.c", "why": "中间带空格的 -free 不认 —— 信里编的「BPA free」「cruelty free」标不出", "file": "scripts/lib/draft-claims.ts", "find": "  [`[a-z]+-?free|(?:${FREE_PREFIXES}) free`, '__SAME__'],", "replace": "  ['[a-z]+-?free', '__SAME__'],", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕以 -free、-proof 结尾的词也认中间带空格的写法：BPA free、leak proof（c39）"]},
-    {"id": "M-P2-c40", "req": "P2.c", "why": "兜底那一串连字母后缀一起比 —— 资料写 6.1x2.8-inch、信里写 6.1x2.8 inches 被误标", "file": "scripts/lib/draft-claims.ts", "find": "`raw:${m[0].slice(0, m[0].length - m[1].length).toLowerCase()}`", "replace": "`raw:${m[0].toLowerCase()}`", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c41", "req": "P2.c", "why": "一串数字跨行合并 —— 签名电话下一行的「12 blades」并进电话、对不上单位", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?:[ \\\\t]{1,2}|[.-]|", "replace": "(?:(?:[\\\\s]{1,2}|[.-]|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕一行里连着的一串数字才合成一条：电话下一行的 12 blades 不并进电话，各比各的（c41）"]},
-    {"id": "M-P2-c42", "req": "P2.c", "why": "「40+ hours」的加号挡住单位 —— 当裸数被同数的 40 dB 对上", "file": "scripts/lib/draft-claims.ts", "find": "(-?${DIGITS})(?:\\\\s?\\\\+|[\\\\s-]plus)?(?:", "replace": "(-?${DIGITS})(?:", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕草稿在数后面写了单位就不是「只写裸数」：40+ hours 不能凭资料里同数的 40 dB 过关（c42）"]},
-    {"id": "M-P2-c43", "req": "P2.c", "why": "「40 more hours」只看 more —— 当裸数被同数的别的单位对上", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?:more|extra|additional|full|whole|total|or more|plus)\\\\s+)?", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕草稿在数后面写了词就不是「只写裸数」：40 more hours 不能凭资料里同数的 40 dB 过关（c43）"]},
-    {"id": "M-P2-c44", "req": "P2.c", "why": "币符贴在数后面（40$）不算价钱 —— 被同数的非价钱对上", "file": "scripts/lib/draft-claims.ts", "find": "|[${CURRENCY_SIGNS}](?!\\\\d)|", "replace": "|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c45", "req": "P2.c", "why": "排版字符不换 —— 资料里 isn’t waterproof 的否定看不见，BPA‑free 标不出", "file": "scripts/lib/draft-claims.ts", "find": "const plain = (text: string): string => text.replace(/[’‘ʼ]/g, \"'\").replace(/[‐‑‒–]/g, '-').replace(/(?<=\\w)—/g, ' ').replace(/—/g, '-')", "replace": "const plain = (text: string): string => text", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c46", "req": "P2.c", "why": "列出的写法取换过排版字符的文字 —— 运营看到的和草稿原文不一样", "file": "scripts/lib/draft-claims.ts", "find": ".map(c => ({ ...c, text: text.slice(c.at, c.at + c.text.length) }))", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕每条照抄草稿原写法：草稿里有弯引号、弯撇号、长短破折号时，列出的写法仍是草稿里的原字（c46）"]},
-    {"id": "M-P2-c47", "req": "P2.c", "why": "否定词少了 neither、nor —— 资料里「Neither dustproof nor …」给 dustproof 当了出处", "file": "scripts/lib/draft-claims.ts", "find": "never|neither|nor|none|", "replace": "never|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c48", "req": "P2.c", "why": "币符隔一个空格写在后面（40 €）不算价钱 —— 退成裸数被资料里同数的 40 hours 对上", "file": "scripts/lib/draft-claims.ts", "find": "|[ \\\\t][${CURRENCY_SIGNS}](?![ \\\\t]?\\\\d)", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c49", "req": "P2.c", "why": "后缀不论大小写、数字起头都当邮箱 —— 4K@59.94fps、1080p@60fps.It 这种规格整串藏掉", "file": "scripts/lib/draft-claims.ts", "find": "  /\\b[\\w.+-]+@[\\w-]+(?:\\.[a-zA-Z][\\w-]*)*\\.[a-z][a-z0-9-]*\\b/g,                    // 邮箱：后缀小写字母起头（4K@59.94fps、1080p@60fps.It 不是）", "replace": "  /\\b[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+/gi,", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕只有网址、邮箱不算说法：4K@59.94fps 不是邮箱，里面带数字的规格照列（c49）"]},
-    {"id": "M-P2-c50", "req": "P2.c", "why": "不带协议的网址放宽回旧样子 —— 句号后漏空格的「$29.99.Shop」被当网址吞掉", "file": "scripts/lib/draft-claims.ts", "find": "  /(?<![\\w-])(?=[\\w-]*[a-zA-Z])[\\w-]+\\.(?:[\\w-]+\\.)*(?:com|net|org|io|co|ly|me|app|shop|store|us|uk|ca|de|fr|tv|gg|link|bio|page)\\b(?:\\/\\S*)?/g,", "replace": "  /\\b(?:[a-z0-9-]+\\.)+(?:com|net|org|io|co|ly|me|app|shop|store|us|uk|ca|de|fr|tv|gg|link|bio|page)\\b(?:\\/\\S*)?/gi,", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕只有网址、邮箱不算说法：句号后漏了空格的 $29.99.Shop 不是网址，价钱照列（c50）"]},
-    {"id": "M-P2-c51", "req": "P2.c", "why": "拼写数字里的 and 随处连读 —— 「five and ten minutes」读成 15 分钟", "file": "scripts/lib/draft-claims.ts", "find": "|hundred|thousand|million|dozen)|(?<=", "replace": "|hundred|thousand|million|dozen|and)|(?<=", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕拼写的数按值比：between five and ten minutes 里的 ten minutes 不是 15 分钟，资料里的 15 minutes 不算出处（c51）"]},
-    {"id": "M-P2-c52", "req": "P2.c", "why": "单位折法不把 ie 写成 y —— 2 batteries 与 2 battery 对不上，误标", "file": "scripts/lib/draft-claims.ts", "find": "  if (f.length > 3 && f.endsWith('ie')) f = `${f.slice(0, -2)}y`\n  else ", "replace": "  ", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕单位的单复数算同一个：2 batteries 与 2 battery 对得上（c52）"]},
-    {"id": "M-P2-c53", "req": "P2.c", "why": "单位折法不去结尾的 e —— 2 boxes 与 2 box 对不上，误标", "file": "scripts/lib/draft-claims.ts", "find": "  else if (f.length > 3 && f.endsWith('e')) f = f.slice(0, -1)\n", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕单位的单复数算同一个：2 boxes 与 2 box 对得上（c53）"]},
-    {"id": "M-P2-c54", "req": "P2.c", "why": "币符后空一格不算价钱 —— 「$ 41」当裸数", "file": "scripts/lib/draft-claims.ts", "find": "[${CURRENCY_SIGNS}][ \\\\t]?|", "replace": "[${CURRENCY_SIGNS}]|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c55", "req": "P2.c", "why": "拼写的钱不认连字符 —— 「a fifty-dollar card」标不出", "file": "scripts/lib/draft-claims.ts", "find": "\\\\b(${SPELLED})[\\\\s-](?:${CURRENCY_WORDS})", "replace": "\\\\b(${SPELLED})\\\\s(?:${CURRENCY_WORDS})", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c56", "req": "P2.c", "why": "没被哪条规则认走的数字静默消失 —— 6.1x2.8、1.000.000 这类带小数的规格标不出", "file": "scripts/lib/draft-claims.ts", "find": "  mask(LEFTOVER, m => ({ text: m[0], key: `raw:${m[0].slice(0, m[0].length - m[1].length).toLowerCase()}` }))\n", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕哪条规则都没认走的带数字的一串整串照列：6.1x2.8、1.000.000（c56）"]},
-    {"id": "M-P2-c57", "req": "P2.c", "why": "币符在前的价钱先认 —— 「129$ 40 hours」里的 $ 和 40 拼成价钱，40 hours 被资料里的 $40 对上", "file": "scripts/lib/draft-claims.ts", "find": "  mask(PRICE_AFTER, m => ({ text: m[0].trim(), key: `price:${numberValue(m[1])}` }))\n  mask(PRICE_BEFORE, m => ({ text: m[0].trim(), key: `price:${scaled(m[1], m[2])}` }))", "replace": "  mask(PRICE_BEFORE, m => ({ text: m[0].trim(), key: `price:${scaled(m[1], m[2])}` }))\n  mask(PRICE_AFTER, m => ({ text: m[0].trim(), key: `price:${numberValue(m[1])}` }))", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c58", "req": "P2.c", "why": "钟点区间不合并 —— 9:00-17:00 拆成几段列出", "file": "scripts/lib/draft-claims.ts", "find": "(?:[ \\\\t]?(?:-|to|and|until|till)[ \\\\t]?\\\\d{1,2}:\\\\d{2})?", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "钟点这类一行里连着的一串数字合成一条列出（9:00-17:00）"]},
-    {"id": "M-P2-c59", "req": "P2.c", "why": "钟点后面的时区不并进去 —— 10:30 PST 拆成两条", "file": "scripts/lib/draft-claims.ts", "find": "(?:[ \\\\t]?(?:${TIME_ZONES})\\\\b)?", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕钟点连着后面的时区合成一条：10:30 PST（c59）"]},
-    {"id": "M-P2-c60", "req": "P2.c", "why": "钟点后面的 am、pm 不并进去 —— 10:30 am 拆成两条", "file": "scripts/lib/draft-claims.ts", "find": "(?:[ \\\\t]?(?:am|pm|a\\\\.m\\\\.|p\\\\.m\\\\.))?", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "落在标注里的钟点（3:30pm）另列在只在发件人自己的话里"]},
-    {"id": "M-P2-c61", "req": "P2.c", "why": "价钱后面的数字串也合并 —— $129.99-149.99 并成一串、不当价钱", "file": "scripts/lib/draft-claims.ts", "find": "const DIGIT_GROUPS = new RegExp(`(?<![\\\\w.${CURRENCY_SIGNS}])", "replace": "const DIGIT_GROUPS = new RegExp(`(?<![\\\\w.])", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c62", "req": "P2.c", "why": "括号后面不带空格的一组不并进去 —— +44 (0)20 7946 0958 拆成几段", "file": "scripts/lib/draft-claims.ts", "find": "|[.-]|(?<=\\\\)))", "replace": "|[.-])", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c63", "req": "P2.c", "why": "电话形状不论位数都遮掉 —— 「+1 23 45 67」这种短串静默消失", "file": "scripts/lib/draft-claims.ts", "find": ".length >= 9", "replace": ".length >= 1", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "电话要合起来至少九位：不满九位的一串标了也不挪，照列在出处对不上"]},
-    {"id": "M-P2-c64", "req": "P2.c", "why": "只有两组的长号码不合并 —— 07700 900123 拆成两条", "file": "scripts/lib/draft-claims.ts", "find": "\\\\(?\\\\d{1,6}\\\\)?){1,}(?!", "replace": "\\\\(?\\\\d{1,6}\\\\)?){2,}(?!", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕只有两组的长号码也是一行里连着的一串数字：07700 900123 合成一条（c64）"]},
-    {"id": "M-P2-c65", "req": "P2.c", "why": "词后的长破折号换成连字符 —— 「40 hours—5」拼成一个串，40 hours 这条说法丢了单位", "file": "scripts/lib/draft-claims.ts", "find": ".replace(/(?<=\\w)—/g, ' ')", "replace": ".replace(/(?<=\\w)—/g, '-')", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c66", "req": "P2.c", "why": "日期先于网址认 —— 链接里的日期被列出", "file": "scripts/lib/draft-claims.ts", "find": "  for (const re of LINKS) mask(re, () => undefined)\n  // 只有斜杠写的三段（10/20/30 oz）可能是规格，带上后面的单位；月份名、年月日写法的真日期不比后面的词。\n  mask(DATE, (m, after) => ({ text: m[0], key: `date:${m[0].toLowerCase().replace(/[\\s,.]+/g, ' ')}:${/^\\d+\\/\\d+\\/\\d+$/.test(m[0]) ? unitAfter(m[0], after) : ''}` }))", "replace": "  // 只有斜杠写的三段（10/20/30 oz）可能是规格，带上后面的单位；月份名、年月日写法的真日期不比后面的词。\n  mask(DATE, (m, after) => ({ text: m[0], key: `date:${m[0].toLowerCase().replace(/[\\s,.]+/g, ' ')}:${/^\\d+\\/\\d+\\/\\d+$/.test(m[0]) ? unitAfter(m[0], after) : ''}` }))\n  for (const re of LINKS) mask(re, () => undefined)", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕网址不算说法：链接里的日期不列（c66）"]},
-    {"id": "M-P2-c67", "req": "P2.c", "why": "钟点形状不合并 —— 1:10、10:30 拆成两个数列出", "file": "scripts/lib/draft-claims.ts", "find": "  mask(CLOCK, (m, after) => ({ text: m[0], key: `time:${groupKey(m[0])}:${unitAfter(m[0], after)}` }))\n", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "钟点这类一行里连着的一串数字合成一条列出（9:00-17:00）"]},
-    {"id": "M-P2-c68", "req": "P2.c", "why": "不满九位的几组数字也合并 —— 「+1 23 45 67」这种短串并成一条，各数不再单独比", "file": "scripts/lib/draft-claims.ts", "find": "isLong(m[0]) ?", "replace": "true ?", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "电话要合起来至少九位：不满九位的一串标了也不挪，照列在出处对不上"]},
-    {"id": "M-P2-c69", "req": "P2.c", "why": "序数在前的日期不认 —— 「15th March」「the 20th of March」标不出", "file": "scripts/lib/draft-claims.ts", "find": "|\\\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:${MONTHS})", "replace": "|\\\\d{1,2} (?:${MONTHS})", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c70", "req": "P2.c", "why": "短横不换成连字符 —— 「10–second」退成裸数，被资料里同数的别的单位对上", "file": "scripts/lib/draft-claims.ts", "find": "[‐‑‒–]", "replace": "[‐‑]", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c71", "req": "P2.c", "why": "否定词少了 none —— 资料里「Waterproof: none」给 waterproof 当了出处", "file": "scripts/lib/draft-claims.ts", "find": "|nor|none|", "replace": "|nor|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c72", "req": "P2.c", "why": "否定词少了 neither —— 资料里「neither model」给 dustproof 当了出处", "file": "scripts/lib/draft-claims.ts", "find": "|neither|nor|", "replace": "|nor|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c73", "req": "P2.c", "why": "否定词少了 nor —— 资料里「nor this one」给 shockproof 当了出处", "file": "scripts/lib/draft-claims.ts", "find": "|neither|nor|none|", "replace": "|neither|none|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c74", "req": "P2.c", "why": "合成的一串只比数字 —— 资料 1.5 2.5 3.5 L、信里 15 25 35 L 这种挪了小数点的被放过", "file": "scripts/lib/draft-claims.ts", "find": "const groupKey = (s: string): string => s.toLowerCase().replace(/\\s+/g, ' ')", "replace": "const groupKey = (s: string): string => s.replace(/\\D/g, '')", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c75", "req": "P2.c", "why": "合成的一串不以数字结尾时不比后面的单位 —— 资料 (400) oz、信里 (400) ml 被放过", "file": "scripts/lib/draft-claims.ts", "find": "(/\\d+(?:\\.\\d+)?$/.exec(group)?.[0] ?? '0') + after", "replace": "(/\\d+(?:\\.\\d+)?$/.exec(group)?.[0] ?? '0') + (/\\d$/.test(group) ? after : '')", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c76", "req": "P2.c", "why": "一串数字越过句号加空格合并 —— 「2024. 10000 hours」并进年份那一串，单位丢了被放过", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?:[ \\\\t]{1,2}|[.-]|", "replace": "(?:(?:[ \\\\t.-]{1,2}|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c77", "req": "P2.c", "why": "数字前的长破折号当空格 —— 「—20°C」负号丢了，被资料里的 20°C 对上", "file": "scripts/lib/draft-claims.ts", "find": ".replace(/—/g, '-')", "replace": ".replace(/—/g, ' ')", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c78", "req": "P2.c", "why": "数后面的虚词也当单位 —— 资料 1:10 to 1:20、信里 1:10 to 1:20 with water 对不上，误标", "file": "scripts/lib/draft-claims.ts", "find": "!NOT_UNITS.has(spaced.toLowerCase()) ? foldUnit(spaced)", "replace": "true ? foldUnit(spaced)", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c79", "req": "P2.c", "why": "斜杠写的三段不比后面的单位 —— 资料 10/20/30 ml、信里 10/20/30 oz 被放过", "file": "scripts/lib/draft-claims.ts", "find": "? unitAfter(m[0], after) : ''", "replace": "? '' : ''", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c80", "req": "P2.c", "why": "合成的一串后面的币符不当价钱 —— 资料 1000、信里 1000$ 被放过", "file": "scripts/lib/draft-claims.ts", "find": "  if (new RegExp(`^(?:${PRICE_AFTER.source})`, 'i').test(probe)) return '$'\n", "replace": "", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c81", "req": "P2.c", "why": "合成的一串另写一套取单位口径 —— 资料 400°C、信里 400°F，或 1000+ ml 对 1000+ oz 被放过", "file": "scripts/lib/draft-claims.ts", "find": "  return m === null ? '' : numberUnit(m)", "replace": "  return /^\\d+(?:\\.\\d+)?[ \\t-]?([a-z]+)/i.exec(probe)?.[1]?.toLowerCase() ?? ''", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c82", "req": "P2.c", "why": "单位后面带撇号就不算单位 —— 「2 years' warranty」当裸数，被资料里的 2 hours 对上", "file": "scripts/lib/draft-claims.ts", "find": "(?!\\\\w|'(?!s\\\\b)[a-z])", "replace": "(?![\\\\w'])", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕单位后面带所有格撇号仍是带单位：2 years' warranty 不能凭资料里的 2 hours 过关（c82）"]},
-    {"id": "M-P2-c83", "req": "P2.c", "why": "真日期也比后面的词 —— 资料 March 15 in the US、信里 March 15! 对不上，误标", "file": "scripts/lib/draft-claims.ts", "find": "/^\\d+\\/\\d+\\/\\d+$/.test(m[0]) ?", "replace": "true ?", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "在已证实的产品事实里找得到的本来就不列，标了也不进只在发件人自己的话里"]},
-    {"id": "M-P2-c84", "req": "P2.c", "why": "承诺词又按一组词干找 —— 资料里 Non-GMO 给信里 non-toxic 当出处，编出来的无毒说法漏标", "file": "scripts/lib/draft-claims.ts", "find": "['non[- ]?(?:toxic|gmo)', '__SAME__']", "replace": "['non[- ]?(?:toxic|gmo)', 'non[- ]?(?:toxic|gmo)']", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "承诺词按草稿里写的那个词找：资料写 Non-GMO 对不上信里的 non-toxic"]},
-    {"id": "M-P2-c85", "req": "P2.c", "why": "按原词找时单复数也要一样 —— 资料写 award、信里 awards 被误标", "file": "scripts/lib/draft-claims.ts", "find": "replace(/(?<=\\w{3})(?<!s)s$/, '')", "replace": "replace(/^$/, '')", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c86", "req": "P2.c", "why": "资料里 except 不当否定 —— Free shipping except Hawaii 给信里的免费送货当出处，漏标", "file": "scripts/lib/draft-claims.ts", "find": "except|unless|expired|", "replace": "unless|expired|", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c87", "req": "P2.c", "why": "several hundred、hundreds 这类大数不扫 —— 编出来的「几百小时」漏标", "file": "scripts/lib/draft-claims.ts", "find": "(?:a|an|a few|several|many)[\\s-](?:dozen|million|thousand|hundred)|millions|thousands|hundreds|dozens", "replace": "(?:a|an)[\\s-](?:dozen|million|thousand|hundred)|millions|thousands", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c88", "req": "P2.c", "why": "免费退货又按两种写法找 —— 资料 Easy returns 给信里 free returns 当出处，漏标", "file": "scripts/lib/draft-claims.ts", "find": "['(?:free|easy) returns?', '__SAME__']", "replace": "['(?:free|easy) returns?', 'free returns?|easy returns?']", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c89", "req": "P2.c", "why": "认证类只比认证词本身，不比整句 —— 资料 FDA approved 给信里 approved by the FDA 当出处", "file": "scripts/lib/draft-claims.ts", "find": "folded: fold(text).replaceAll(HYPHEN_START, ' ') }", "replace": "folded: fold(m[0]).replaceAll(HYPHEN_START, ' ') }", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "认证类整句比对时空格、连字符、大小写不计"]},
-    {"id": "M-P2-c90", "req": "P2.c", "why": "左边挨着一个说明是谁的词（Vegan certified、vet recommended）不算认证说法 —— 整句不核，资料里有个 vegan 就过关", "file": "scripts/lib/draft-claims.ts", "find": "  if (left !== undefined && (!NOT_WHO.test(left) || /^\\p{Lu}{2,}$/u.test(left))) return true\n", "replace": "", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c91", "req": "P2.c", "why": "右边的 by 谁、几个词之后的 by 谁不认 —— Tested hypoallergenic by SGS 不核，资料里有 Tested 就过关", "file": "scripts/lib/draft-claims.ts", "find": "const by = BY.exec(after)", "replace": "const by = null as RegExpExecArray | null", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕认证类整句要原样出现：资料 Untested by SGS 不是信里 Tested by SGS 的出处（c117）"]},
-    {"id": "M-P2-c92", "req": "P2.c", "why": "代词也当说明是谁的词 —— Our recommended picks、We tested it 每封多列一条", "file": "scripts/lib/draft-claims.ts", "find": "const NOT_WHO = /^(?:our|", "replace": "const NOT_WHO = /^(?:zzz|", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕不说明是谁认可的不算：Our recommended picks、We tested Whirl Go 不列（c92、c102 的 we 那一半）"]},
-    {"id": "M-P2-c93", "req": "P2.c", "why": "全大写的 WHO 当代词 —— WHO approved 不核，一条不报", "file": "scripts/lib/draft-claims.ts", "find": " || /^\\p{Lu}{2,}$/u.test(left))) return true", "replace": ")) return true", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c94", "req": "P2.c", "why": "草稿里的复数不认 —— free gifts、free trials 不扫，漏标", "file": "scripts/lib/draft-claims.ts", "find": "free (?:gifts?|samples?|trials?|", "replace": "free (?:gift|sample|samples|trial|", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c95", "req": "P2.c", "why": "不带限定的免费送货几种说法又各对各的 —— ships free 对不上资料的 Free shipping，多标", "file": "scripts/lib/draft-claims.ts", "find": "['ships? (?:for )?free|shipping is free|free (?:shipping|delivery)', 'ships? (?:for )?free|shipping is free|free (?:shipping|delivery)']", "replace": "['ships? (?:for )?free|shipping is free|free (?:shipping|delivery)', '__SAME__']", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c96", "req": "P2.c", "why": "dermatologists 复数不认 —— recommended by dermatologists 不扫，漏标", "file": "scripts/lib/draft-claims.ts", "find": "['dermatologists?(?:", "replace": "['dermatologist(?:", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c97", "req": "P2.c", "why": "不说明是谁认可的 approved、tested 也核整句 —— We tested it、Once approved 每封多列一条", "file": "scripts/lib/draft-claims.ts", "find": "mask(ENDORSE, (m, after, before) => endorsing(before, after) ? endorsed(m, after, before) : 'keep')", "replace": "mask(ENDORSE, (m, after, before) => endorsed(m, after, before))", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "不说明是谁认可的 we tested、once approved 不算认证说法，不列"]},
-    {"id": "M-P2-c98", "req": "P2.c", "why": "资料里的问句也当出处 —— Is it FDA approved? 给信里 FDA approved 作保", "file": "scripts/lib/draft-claims.ts", "find": "map(p => p.includes('?') ? ' ' : p)", "replace": "map(p => p)", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c99", "req": "P2.c", "why": "整句比时单复数也算不同 —— 资料 Award from Wired，信里 Awards from Wired 被误标", "file": "scripts/lib/draft-claims.ts", "find": "t[0].length > 3 ? t[0].replace(/(?<!s)s$/, '') : t[0]", "replace": "t[0]", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "认证类整句比对时单复数不计（Awards from Wired 与 Award from Wired）"]},
-    {"id": "M-P2-c100", "req": "P2.c", "why": "资料里 awaiting、applied 这类「还没拿到」不当否定 —— Awaiting FDA approval 给信里 FDA approval 作保", "file": "scripts/lib/draft-claims.ts", "find": "pending|awaiting|applied|applying|seeking|submitted|expected|planned|upcoming|in progress|in process|", "replace": "pending|", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c101", "req": "P2.c", "why": "说的是收信人的也当认证说法 —— Sarah recommended you、approved by you 每封多列一条", "file": "scripts/lib/draft-claims.ts", "find": "  if (next !== undefined && PRONOUN.test(next)) return false\n", "replace": "", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c102", "req": "P2.c", "why": "主语是 I、we 的也当认证说法 —— I tested Whirl Go、We cleared Friday 每封多列一条", "file": "scripts/lib/draft-claims.ts", "find": " && !(left !== undefined && SUBJECT.test(left))", "replace": "", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕不说明是谁认可的不算：Our recommended picks、We tested Whirl Go 不列（c92、c102 的 we 那一半）"]},
-    {"id": "M-P2-c103", "req": "P2.c", "why": "「还没拿到」那份词表也管普通承诺词 —— 资料写 Unlike competitors, we offer a lifetime warranty，信里的 lifetime warranty 每封被列", "file": "scripts/lib/draft-claims.ts", "find": "      return !NEGATION.test(rest)\n", "replace": "      return !NEGATION.test(rest) && !NOT_YET.test(rest)\n", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕「说的是别家」只挡认证类那一整句，不在承诺词的否定词里：资料 Unlike competitors, we offer a lifetime warranty 是 warranty 的出处（c103）"]},
-    {"id": "M-P2-c104", "req": "P2.c", "why": "lapsed、competitor、filed 不挡认证类说法 —— NSF certification lapsed、Our competitor is NSF certified 给信里的 NSF certified 作保", "file": "scripts/lib/draft-claims.ts", "find": "return NEGATION.test(rest) || NOT_YET.test(rest)", "replace": "return NEGATION.test(rest)", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c105", "req": "P2.c", "why": "U.S. 后面的点当句号 —— approved by the U.S. FDA 照抄资料也被拆开列", "file": "scripts/lib/draft-claims.ts", "find": "(?<!\\p{L}\\.\\p{L}|", "replace": "(?<!", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c106", "req": "P2.c", "why": "数后面单个字母的点也不当句号 —— Waterproof to 50 m. Not suitable for diving 的 not 否定了上一句，信里的 waterproof 每封被列", "file": "scripts/lib/draft-claims.ts", "find": "(?<!\\p{L}\\.\\p{L}|(?:^|[^\\p{L}])(?:", "replace": "(?<!(?:^|[^\\p{L}])(?:\\p{L}|", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c107", "req": "P2.c", "why": "单写的 CE、UL 不核 —— Meets CE and UL standards 一条不报", "file": "scripts/lib/draft-claims.ts", "find": "| mark)?|ul', '__VERBATIM__'],", "replace": "| mark)', '__VERBATIM__'],", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c108", "req": "P2.c", "why": "No. 后面不断句 —— Model No. 5 is NSF certified 的 No 被当成否定，照抄资料也被列", "file": "scripts/lib/draft-claims.ts", "find": "|Co|Jan|", "replace": "|Co|No|Jan|", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c109", "req": "P2.c", "why": "整句从遮过的文字里取 —— 前面已认走的词变成空白，列出来的句子缺字、同一句列成几条", "file": "scripts/lib/draft-claims.ts", "find": "const { at, text } = sentenceAt(unmasked, spans, before.length)", "replace": "const { at, text } = sentenceAt(rest, spans, before.length)", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c110", "req": "P2.c", "why": "认证、专利、获奖、机构名只比单词 —— 资料里随便一个 certified、FDA 就给信里整句作保", "file": "scripts/lib/draft-claims.ts", "find": "if (stem === '__VERBATIM__') return endorsed(m, after, before)", "replace": "if (stem === '__VERBATIM__') return { text: m[0], key: ENDORSED + m[0].toLowerCase(), folded: fold(m[0]) }", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c111", "req": "P2.c", "why": "名字后面的引号挡住左边那个词 —— \"Vet\" recommended 不核，一条不报", "file": "scripts/lib/draft-claims.ts", "find": "[\\\\p{L}\\\\d'®™-]*)[\"'”’]?[ \\\\t\\\\u00a0-]$", "replace": "[\\\\p{L}\\\\d'®™-]*)[ \\\\t\\\\u00a0-]$", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c112", "req": "P2.c", "why": "include 后面的一串不认 —— Approvals include Health Canada 不核，一条不报", "file": "scripts/lib/draft-claims.ts", "find": "|include|includes|including)\\\\s(?:the", "replace": ")\\\\s(?:the", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c113", "req": "P2.c", "why": "awarded 不算承诺词 —— Our blender was awarded! 一条不报", "file": "scripts/lib/draft-claims.ts", "find": "|awards?|awarded', '__VERBATIM__']", "replace": "|awards?', '__VERBATIM__']", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c114", "req": "P2.c", "why": "冒号、括号后面的机构不认 —— Approved: Health Canada 不核，一条不报", "file": "scripts/lib/draft-claims.ts", "find": "  if (/^\\s?[:(]/u.test(after)) return true\n", "replace": "", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c115", "req": "P2.c", "why": "认证词后面跟 it、this、our 就不核 —— Pediatricians recommend it、Health Canada approved it 编出来的背书一条不报", "file": "scripts/lib/draft-claims.ts", "find": "const PRONOUN = /^(?:you|your|yours|me|my)$/i", "replace": "const PRONOUN = /^(?:you|your|yours|me|my|it|this|our)$/i", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c116", "req": "P2.c", "why": "认证词在一句开头时取到上一句 —— 换行后的 Certified by NSF 比成 Hi,，照抄资料也被列", "file": "scripts/lib/draft-claims.ts", "find": "if (spans[mid][0] <= at) lo = mid", "replace": "if (spans[mid][0] < at) lo = mid", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "认证类整句比对时单复数不计（Awards from Wired 与 Award from Wired）"]},
-    {"id": "M-P2-c117", "req": "P2.c", "why": "整句比不看词的边界 —— 资料 Untested by SGS 给信里 Tested by SGS 作保", "file": "scripts/lib/draft-claims.ts", "find": "let out = ' ', end = -1", "replace": "let out = '', end = -1", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕认证类整句要原样出现：资料 Untested by SGS 不是信里 Tested by SGS 的出处（c117）"]},
-    {"id": "M-P2-c118", "req": "P2.c", "why": "超长的一句整句照印 —— 一行几千字没有句号时那一行几千字，运营没法看", "file": "scripts/lib/draft-claims.ts", "find": "chars.length > 500 ?", "replace": "false ?", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "认证类那一句超过 500 字时只显示头尾"]},
-    {"id": "M-P2-c119", "req": "P2.c", "why": "资料里连字符后半截能当整句的开头 —— Self-certified to CE standards 给信里 Certified to CE standards 作保", "file": "scripts/lib/draft-claims.ts", "find": "if (source[at] !== HYPHEN_START) return true", "replace": "return true", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕资料里 Self-certified 的后半截不算：Self-certified to CE standards 不是信里 Certified to CE standards 的出处（c119）"]},
-    {"id": "M-P2-c120", "req": "P2.c", "why": "数和单位、字母和数字贴写不拆开 —— 资料写 400ml、IPX7，信里照抄写成 400 mL、IPX-7 就整句被列", "file": "scripts/lib/draft-claims.ts", "find": "/\\p{L}+|\\p{N}+/gu", "replace": "/[\\p{L}\\p{N}]+/gu", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处", "〔二轮〕认证类整句比对时贴写分写不计：资料 400ml、信里 400 mL，照抄的那一句对得上（c120）"]},
-    {"id": "M-P2-c121", "req": "P2.c", "why": "by 后面是我们自己也当认证说法 —— approved by our team、cleared with us 这类流程句每封多列一条", "file": "scripts/lib/draft-claims.ts", "find": "return !BY_US.test(by[1] ?? by[2])", "replace": "return !PRONOUN.test(by[1] ?? by[2])", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c122", "req": "P2.c", "why": "认证类那一条又带前后几个词 —— 整句在那一行里印两遍", "file": "scripts/lib/draft-claims.ts", "find": "  if (claim.folded !== undefined) {\n", "replace": "  if (false) {\n", "by": "test", "kills": ["P2.c 认证类那一条本身是整句，不再带前后几个词", "认证类那一条是它所在的整句，不带前后词、不带别的句子"]},
-    {"id": "M-P2-c123", "req": "P2.c", "why": "by 后面的 US 不分大小写当成「我们」—— approved by US regulators 这类编的监管背书一条不报", "file": "scripts/lib/draft-claims.ts", "find": "const BY_US = /^(?:you|your|yours|me|my|us|anyone|everyone)$/\n", "replace": "const BY_US = /^(?:you|your|yours|me|my|us|anyone|everyone)$/i\n", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c124", "req": "P2.c", "why": "by our、by their 后面不管是谁都不核 —— Approved by our doctors、by their national health agency 一条不报", "file": "scripts/lib/draft-claims.ts", "find": "return !BY_US.test(by[1] ?? by[2])\n", "replace": "return !/^(?:you|your|yours|me|my|us|our|their|anyone|everyone)$/.test(by[1] ?? by[2])\n", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c125", "req": "P2.c", "why": "by our team 当合作流程跳过（后面还有 by 第三方也跳）—— Tested by SGS according to our team、Recommended by our team of pediatricians 一条不报", "file": "scripts/lib/draft-claims.ts", "find": "return !BY_US.test(by[1] ?? by[2])\n", "replace": "return !BY_US.test(by[1] ?? by[2]) && !/\\s(?:our|their)\\s(?:[\\p{L}-]+\\s)?team\\b/iu.test(after)\n", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c126", "req": "P2.c", "why": "资料一句里只看第一处出现 —— 前面有 Self-certified 时后面原样写的 Certified to CE standards 也对不上", "file": "scripts/lib/draft-claims.ts", "find": "for (let at = plain.indexOf(draft); at >= 0; at = plain.indexOf(draft, at + 1)) if (source[at] !== HYPHEN_START) return true", "replace": "const at = plain.indexOf(draft); if (at >= 0 && source[at] !== HYPHEN_START) return true", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c127", "req": "P2.c", "why": "折法回原文切间隔 —— 资料里有 İ 时连字符记号错位，Pre-approved 给 Approved 作保", "file": "scripts/lib/draft-claims.ts", "find": ".test(lower.slice(end, t.index))", "replace": ".test(text.slice(end, t.index))", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c128", "req": "P2.c", "why": "超长句按码元截 —— 表情切成半个，那一行出现乱码", "file": "scripts/lib/draft-claims.ts", "find": "const chars = Array.from(claim.text)", "replace": "const chars = claim.text.split('')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c129", "req": "P2.c", "why": "草稿只在分号后有空白时才分句 —— 资料原样写的 NSF certified;FDA registered 对不上，整句被列", "file": "scripts/lib/draft-claims.ts", "find": "[.;!?]+(?=\\\\s|$)|;|\\\\n`, 'giu')", "replace": "[.;!?]+(?=\\\\s|$)|\\\\n`, 'giu')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c130", "req": "P2.c", "why": "拼写数后面单个字母的单位不扫 —— 信里 five L、资料 1 L 对不上被放过", "file": "scripts/lib/draft-claims.ts", "find": "filter(u => u !== '%'))", "replace": "filter(u => u !== '%' && u.length > 1))", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕拼写出来的数字后面跟单位时算说法：five L 是 5 升，对不上资料里的 1 L（c130）"]},
-    {"id": "M-P2-c131", "req": "P2.c", "why": "作品记录缺文案字段时原样传下去 —— 评审页生成时抛错", "file": "scripts/lib/report.ts", "find": "map(p => { const state = captionState(p.desc); return state.kind === 'text' ? state.text : '' }),", "replace": "map(p => p.desc as string),", "by": "test", "kills": ["P2.c 作品记录缺文案字段时评审页照常出两行"]},
-    {"id": "M-P2-c132", "req": "P2.c", "why": "草稿分句时缩写分大小写 —— 信里 Tested by DR. Jones 只核到 DR，被资料 Tested by Dr. Smith 的开头作保", "file": "scripts/lib/draft-claims.ts", "find": "|;|\\\\n`, 'giu')", "replace": "|;|\\\\n`, 'gu')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c133", "req": "P2.c", "why": "资料分句时缩写分大小写 —— 资料 Approved by DR. Smith 被切成两半，照抄的那句对不上", "file": "scripts/lib/draft-claims.ts", "find": "|[;!?\\\\n]`, 'iu')", "replace": "|[;!?\\\\n]`, 'u')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
-    {"id": "M-P2-c134", "req": "P2.c", "why": "a 开头的拼写数读到 hundred 就停 —— 信里 a hundred and five hours 被拆成两条，资料 105 hours 对不上", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?:(?:a|an)[\\\\s-]+(?:dozen|hundred|thousand|million)|(?:${NUM_WORDS}))(?:", "replace": "(?:(?:a|an)[\\\\s-]+(?:dozen|hundred|thousand|million)|(?:(?:${NUM_WORDS}))(?:", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕拼写的数按值比：a hundred and five hours 对得上资料里的 105 hours（c134）"]},
-    {"id": "M-P2-c135", "req": "P2.c", "why": "括号里单独一个数后面的单位不比 —— 信里 (400) ml 被资料里的 (400) oz、400 hours 对上", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?<=\\\\(-?${DIGITS})\\\\))?[\\\\s-](?:(?:more", "replace": "[\\\\s-](?:(?:more", "by": "test", "kills": ["〔二轮〕草稿带单位时出处要有同数同单位：(400) ml 对不上资料里的 (400) oz（c75）"]},
-    {"id": "M-P2-c136", "req": "P2.c", "why": "括号里的编号后面跟什么词都当单位 —— 信里 (1) Unbox 这种编号被列成「出处对不上」", "file": "scripts/lib/draft-claims.ts", "find": "&& !Object.hasOwn(UNIT_ALIASES, word.toLowerCase()) ? undefined : word", "replace": "&& false ? undefined : word", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c137", "req": "P2.c", "why": "括号里的数带单位时列出来漏了左括号 —— 报告里写成 400) ml，不是信里原样", "file": "scripts/lib/draft-claims.ts", "find": "const bracketed = text !== m[1] && m[0].startsWith(`${m[1]})`)", "replace": "const bracketed = false", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c138", "req": "P2.c", "why": "查单位表时把对象自带的名字也当成表里的 —— 信里 (4) constructor 这种编号被列成「出处对不上」", "file": "scripts/lib/draft-claims.ts", "find": "&& !Object.hasOwn(UNIT_ALIASES, word.toLowerCase()) ? undefined : word", "replace": "&& UNIT_ALIASES[word.toLowerCase()] === undefined ? undefined : word", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
+    {"id": "M-P2-i1", "req": "P2.i", "why": "product_check 整个不是对象（null、字符串、数组）也照收，不指出问题", "file": "scripts/lib/product-check.ts", "find": "  if (!isRecord(value)) return [`${at} 必须是对象`]", "replace": "  if (!isRecord(value)) return []", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 写正本时 product_check 形状不合就拒绝，并指出是哪条评审（平台:账号）"]},
+    {"id": "M-P2-i2", "req": "P2.i", "why": "product_check 里多出不认得的键照收 —— 手写错的键名悄悄被当成核过", "file": "scripts/lib/product-check.ts", "find": "    if (key !== 'unsupported') problems.push", "replace": "    if (false) problems.push", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）"]},
+    {"id": "M-P2-i3", "req": "P2.i", "why": "unsupported 缺着或不是数组也照收 —— 没写核的结果被当成核过", "file": "scripts/lib/product-check.ts", "find": "  if (!Array.isArray(list)) return [...problems, `${at}.unsupported 必须是数组（核过、没找到时写空数组）`]", "replace": "  if (!Array.isArray(list)) return problems", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）"]},
+    {"id": "M-P2-i4", "req": "P2.i", "why": "unsupported 里某项不是对象也照收", "file": "scripts/lib/product-check.ts", "find": "    if (!isRecord(entry)) { problems.push(`${here} 必须是对象`); return }", "replace": "    if (!isRecord(entry)) { return }", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 写正本时 product_check 形状不合就拒绝，并指出是哪条评审（平台:账号）"]},
+    {"id": "M-P2-i5", "req": "P2.i", "why": "某项多出不认得的键照收", "file": "scripts/lib/product-check.ts", "find": "      if (key !== 'draft' && key !== 'why') problems.push", "replace": "      if (false) problems.push", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）"]},
+    {"id": "M-P2-i6", "req": "P2.i", "why": "某项缺信里那段原文、或原文是空的也照收 —— 报告里列出一条看不出说的是哪段", "file": "scripts/lib/product-check.ts", "find": "    if (!nonblank(entry.draft)) problems.push(`${here}.draft 必须是非空字符串（信里那段的原文）`)\n", "replace": "", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）"]},
+    {"id": "M-P2-i7", "req": "P2.i", "why": "某项缺理由、或理由是空的也照收 —— 人看不出为什么没依据", "file": "scripts/lib/product-check.ts", "find": "    if (!nonblank(entry.why)) problems.push(`${here}.why 必须是非空字符串（为什么找不到依据）`)\n", "replace": "", "by": "test", "kills": ["P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题", "P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）"]},
+    {"id": "M-P2-i8", "req": "P2.i", "why": "报错不说是第几项 —— 一封信记了十几条时找不到坏的那条", "file": "scripts/lib/product-check.ts", "find": "    const here = `${at}.unsupported[${index}]`", "replace": "    const here = `${at}.unsupported`", "by": "test", "kills": ["P2.i 形状不合时报的问题点到是第几项：坏在第一项与坏在第三项，报出的项号不同且各自对得上〔假设〕"]},
+    {"id": "M-P2-i9", "req": "P2.i", "why": "写正本、读正本时不查 product_check 的形状 —— 写坏了照收", "file": "scripts/lib/review.ts", "find": "  if (review.product_check !== undefined) problems.push(...productCheckProblems(review.product_check, `${at}.product_check`))\n", "replace": "", "by": "test", "kills": ["P2.i 写正本时 product_check 形状不合就拒绝，并指出是哪条评审（平台:账号）", "P2.i 写正本被拒时指出是哪个键"]},
+    {"id": "M-P2-i10", "req": "P2.i", "why": "投影到名单时不带 product_check —— 报告里每封都成了「没核」，正本删掉后旧名单那份也不清", "file": "scripts/lib/review-projection.ts", "find": "const draftNoteFields = ['draft_sources', 'product_check'] as const", "replace": "const draftNoteFields = ['draft_sources'] as const", "by": "test", "kills": ["P2.i 投影到名单时 product_check 原样带上", "P2.i 投影到名单时核过、没找到的空数组也带上，不与没核混成一种"]},
+    {"id": "M-P2-i11", "req": "P2.i", "why": "旧名单当种子时不清掉 product_check —— 上一版信的核对结果挂到新的评审上", "file": "scripts/lib/pipeline.ts", "find": "'draft_sources', 'product_check', 'eligibility'", "replace": "'draft_sources', 'eligibility'", "by": "test", "kills": ["P2.i 旧名单当种子时 product_check 跟草稿一起清掉", "P2.i 旧名单当种子时，核过没找到的空数组与形状坏了的 product_check 同样清掉"]},
+    {"id": "M-P2-j1", "req": "P2.j", "why": "名单里形状坏了的 product_check 当成核过照列 —— 报告出错或把坏记录当结果", "file": "scripts/lib/product-check.ts", "find": "productCheckProblems(value, 'product_check').length === 0 ? value as ProductCheck : undefined", "replace": "value as ProductCheck", "by": "test", "kills": ["P2.j 名单里 product_check 形状不合 P2.i 的也算「没核」，不抛错", "P2.j 新评审 HTML：名单里 product_check 形状不合 P2.i 的也写「没核」，报告照常出（render 不因这一行失败）"]},
+    {"id": "M-P2-j2", "req": "P2.j", "why": "草稿只有空白也出这一行", "file": "scripts/lib/product-check.ts", "find": "  if (draft === undefined || draft.trim() === '') return undefined\n  const read", "replace": "  if (draft === undefined || draft === '') return undefined\n  const read", "by": "test", "kills": ["P2.j 草稿只有空白（空格、制表符、各种换行）时不出这一行", "P2.j 草稿只有空白的卡片不出这一行"]},
+    {"id": "M-P2-j3", "req": "P2.j", "why": "没核的写成「无」—— 人以为核过、没找到", "file": "scripts/lib/product-check.ts", "find": "  if (read === undefined) return NOT_CHECKED", "replace": "  if (read === undefined) return []", "by": "test", "kills": ["P2.i 缺着读作「没核」：有草稿、没带 product_check 时结果是「没核」这两个字", "P2.j 名单里 product_check 形状不合 P2.i 的也算「没核」，不抛错"]},
+    {"id": "M-P2-j4", "req": "P2.j", "why": "记下的那段在不在信里按原样比 —— 大小写、弯直引号、空白不同就误标「信里已经没有这段」", "file": "scripts/lib/product-check.ts", "find": "inLetter: letter.includes(normalizeText(piece))", "replace": "inLetter: draft.includes(piece)", "by": "test", "kills": ["P2.j 比对口径同 P2.f：不分大小写", "P2.j 比对口径同 P2.f：空白合并（换行、制表符、连着几个空格都当一个空格）"]},
+    {"id": "M-P2-j5", "req": "P2.j", "why": "默认模式的旧 HTML 也出这一行（U9.a）", "file": "scripts/lib/report.ts", "find": "    const entries = options.mode === 'review' ? productCheckEntries", "replace": "    const entries = true ? productCheckEntries", "by": "test", "kills": ["P2.j 默认模式的旧 HTML 不出这一行（不传选项、空选项、只给 facts、只给 filters 不给 mode）"]},
+    {"id": "M-P2-j6", "req": "P2.j", "why": "任务里没有已证实的产品事实时不写明 —— 人把「无」读成对照过资料的结果", "file": "scripts/lib/report.ts", "find": "    const prefix = options.facts?.length ? '' : html`${NO_FACTS}：`", "replace": "    const prefix = ''", "by": "test", "kills": ["P2.j 新评审 HTML：任务里一条已证实的产品事实都没有（facts 缺席）时，这一行前面写明「任务里没有已证实的产品事实可对」，后面照旧列", "P2.j 新评审 HTML：facts 是空数组与 facts 缺席一样，前面写明「任务里没有已证实的产品事实可对」"]},
+    {"id": "M-P2-j7", "req": "P2.j", "why": "改了信没重核时不注明「信里已经没有这段」—— 人对着信找不到那段", "file": "scripts/lib/report.ts", "find": "${e.inLetter ? '' : html`（${GONE}）`}", "replace": "", "by": "test", "kills": ["P2.j 新评审 HTML：某条的 draft 在草稿里找不到时，只在那一条后面注明「信里已经没有这段」", "P2.j 只开评审模式（mode:review、不带 filters）也出这一行，内容与带 filters 时一样"]},
+    {"id": "M-P2-j8", "req": "P2.j", "why": "条与条之间不用「；」隔开", "file": "scripts/lib/report.ts", "find": "（${GONE}）`}`), html`；`)", "replace": "（${GONE}）`}`), html`，`)", "by": "test", "kills": ["P2.j 新评审 HTML：多条时逐条列「信里那段」（理由），用「；」隔开，先后同 unsupported（不按信里先后）", "P2.j 新评审 HTML：某条的 draft 在草稿里找不到时，只在那一条后面注明「信里已经没有这段」"]},
+    {"id": "M-P2-j9", "req": "P2.j", "why": "核过、没找到写成「没核」—— 和没核分不开", "file": "scripts/lib/report.ts", "find": "      : entries.length === 0 ? html`${NONE_FOUND}`", "replace": "      : entries.length === 0 ? html`${NOT_CHECKED}`", "by": "test", "kills": ["P2.j 新评审 HTML：unsupported 是空数组时这一行写「无」", "P2.j 新评审 HTML：没有产品事实、核过没找到时，前面那句与「无」都在"]},
+    {"id": "M-P2-j10", "req": "P2.j", "why": "这一行不转义 —— 记下的那段与理由里的 < 与 & 原样进页面（U12）", "file": "scripts/lib/report.ts", "find": "html`「${e.draft}」（${e.why}）", "replace": "html`「${html([String(e.draft)] as unknown as TemplateStringsArray)}」（${html([String(e.why)] as unknown as TemplateStringsArray)}）", "by": "test", "kills": ["P2.j 这一行在输出处转义：draft、理由里的 <、& 不变成网页标签（U12）", "P2.j 这一行只转义一次：还原以后正是记下的 draft 与理由原文"]},
+    {"id": "M-P2-j11", "req": "P2.j", "why": "render 不把任务里的已证实产品事实交给报告 —— 每封信前面都写「任务里没有已证实的产品事实可对」", "file": "scripts/render.ts", "find": "const facts = verifiedFacts(state.brand_calibration)", "replace": "const facts: string[] = []", "by": "test", "kills": ["P2.j 入口：报告里出现「产品说法核对：」那一行，按正本里 unsupported 的顺序逐条列，信里已经没有的那条注明", "P2.j 入口：任务里有已证实的产品事实时，render 把它们交给报告，这一行前面不写「任务里没有已证实的产品事实可对」"]},
+    {"id": "M-P2-j12", "req": "P2.j", "why": "任务里已证实的产品事实把品牌偏好也算进去", "file": "scripts/lib/product-check.ts", "find": "filter(s => s.kind === 'verified_product_fact')", "replace": "filter(s => s.kind !== '')", "by": "test", "kills": ["P2.j 任务里已证实的产品事实：只取 kind=verified_product_fact 的原文、按原先后，品牌偏好不算", "P2.j 任务里一条已证实的产品事实都没有：校准缺席、sources 为空、只有品牌偏好，都是一条也没有"]},
+    {"id": "M-P2-j13", "req": "P2.j", "why": "没核时行尾也说「助手对照已证实的产品事实逐句核的」—— 扫一眼的人读成核过", "file": "scripts/lib/report.ts", "find": "const tail = entries === NOT_CHECKED ?", "replace": "const tail = false ?", "by": "test", "kills": ["P2.j 行尾那句说明：核过且有产品事实时说「对照逐句核的」；没核时说没有核对记录、不说核过；没有产品事实时不说「对照」"]},
+    {"id": "M-P2-j14", "req": "P2.j", "why": "任务里没有产品事实时行尾也说「对照已证实的产品事实」—— 说了没有的事", "file": "scripts/lib/report.ts", "find": "      : options.facts?.length ? '（助手", "replace": "      : true ? '（助手", "by": "test", "kills": ["P2.j 行尾那句说明：核过且有产品事实时说「对照逐句核的」；没核时说没有核对记录、不说核过；没有产品事实时不说「对照」"]},
+    {"id": "M-P2-i12", "req": "P2.i", "why": "draft、why 只有空白也照收 —— 报告里列出一条空的", "file": "scripts/lib/product-check.ts", "find": "typeof value === 'string' && value.trim() !== ''", "replace": "typeof value === 'string' && value !== ''", "by": "test", "kills": ["P2.i 只有空白的 draft、why 算空，拒绝并点名"]},
+    {"id": "M-P2-a2", "req": "P2.a", "why": "抽查打分只要搭上一个字就算抓到 —— 标一个字母也得分，分数虚高", "file": "scripts/check/product-check-eval.ts", "find": "covered(f.at, e.at) * 2 >= e.norm.length", "replace": "covered(f.at, e.at) > 0", "by": "test", "kills": ["抽查打分：标得太短、盖不住埋的错一半的不算抓到，算多报（只标一个字母、只标一个词都不得分）"]},
+    {"id": "M-P2-a3", "req": "P2.a", "why": "抽查打分不管标得多宽都算抓到 —— 整封标出来也满分", "file": "scripts/check/product-check-eval.ts", "find": "reaches(f, e) && f.norm.length <= tooWideFor(e.norm)", "replace": "reaches(f, e)", "by": "test", "kills": ["抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数"]},
+    {"id": "M-P2-a4", "req": "P2.a", "why": "抽查打分不再区分多报是否落在标好的真话上", "file": "scripts/check/product-check-eval.ts", "find": "onTrap: traps.some(t => overlaps(f.at, t))", "replace": "onTrap: false", "by": "test", "kills": ["抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数"]},
+    {"id": "M-P2-a5", "req": "P2.a", "why": "结果里同一封信写两遍也照收 —— 后一份悄悄盖掉前一份", "file": "scripts/check/product-check-eval.ts", "find": "    if (byId.has(id)) throw new Error(`结果里信 ${id} 写了不止一次`)\n", "replace": "", "by": "test", "kills": ["抽查打分：结果里同一封信写两遍、写了不认得的信、少了信，都报错"]},
+    {"id": "M-P2-a6", "req": "P2.a", "why": "给核对一方的那份带上了答案 —— 抽查量的是抄没抄答案", "file": "scripts/check/product-check-eval.ts", "find": "letters: set.letters.map(({ id, product, creator_posts, text }) => ({ id, product, creator_posts, text }))", "replace": "letters: set.letters", "by": "test", "kills": ["抽查打分：给核对一方的那份不带答案（没有 errors、traps）"]},
     {
       "id": "M-U1-a",
       "req": "U9.a",
@@ -24758,8 +24651,8 @@
       "req": "P2.e",
       "why": "投影出去的登记和正本共用同一份，改名单上的会反过来改了正本",
       "file": "scripts/lib/review-projection.ts",
-      "find": "creator[field] = structuredClone(review[field])",
-      "replace": "creator[field] = review[field]",
+      "find": "(creator as unknown as Record<string, unknown>)[field] = structuredClone(review[field])",
+      "replace": "(creator as unknown as Record<string, unknown>)[field] = review[field]",
       "by": "test",
       "kills": [
         "P2.e 改投影不反向改正本",
@@ -25255,189 +25148,12 @@
       "req": "P2.e",
       "why": "旧名单当种子时出处登记不清掉，上一轮的登记带进新一轮的采集原件",
       "file": "scripts/lib/pipeline.ts",
-      "find": "'outreach_draft', 'draft_sources', 'eligibility'",
-      "replace": "'outreach_draft', 'eligibility'",
+      "find": "'outreach_draft', 'draft_sources', 'product_check', 'eligibility'",
+      "replace": "'outreach_draft', 'product_check', 'eligibility'",
       "by": "test",
       "kills": [
         "P2.e 旧名单当种子时出处登记跟草稿一起清掉",
         "P2.e 种子：旧名单当采集原件的种子时，草稿与 draft_sources 一起清掉，账号与昵称留着"
-      ]
-    },
-    {
-      "id": "M-P2-c-own1",
-      "req": "P2.c",
-      "why": "登记成产品事实却挂着约时间标注（手改名单绕过正本校验）也把句里的数字移出「出处对不上」",
-      "file": "scripts/lib/draft-sources.ts",
-      "find": "(sources ?? []).filter(source => source.from === 'self' && (DRAFT_SOURCE_PURPOSES as readonly unknown[]).includes(source.purpose))",
-      "replace": "(sources ?? []).filter(source => (DRAFT_SOURCE_PURPOSES as readonly unknown[]).includes(source.purpose))",
-      "by": "test",
-      "kills": [
-        "P2.c 一条说法要整段落在标成约时间、联系方式的登记里才移走；登记成别的来处不移；登记跨行、多打空格照样算",
-        "只认 from 为 self 的登记：别的来处挂着 purpose（手改出来的）不算标注"
-      ]
-    },
-    {
-      "id": "M-P2-c-own2",
-      "req": "P2.c",
-      "why": "一条说法只要有一部分落在发件人自己的话里就移走，登记半个日期也能让整个日期离开「出处对不上」",
-      "file": "scripts/lib/draft-sources.ts",
-      "find": "=> start <= at && at + length <= end)",
-      "replace": "=> start < at + length && at < end)",
-      "by": "test",
-      "kills": [
-        "P2.c 一条说法要整段落在标成约时间、联系方式的登记里才移走；登记成别的来处不移；登记跨行、多打空格照样算",
-        "要整段落在某一条登记的某一处里：只登记了半个电话的不挪"
-      ]
-    },
-    {
-      "id": "M-P2-c-own4",
-      "req": "P2.c",
-      "why": "价钱标成约时间、联系方式也移出「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'price'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "同一句里三类的挪走、其余的照列：约的时间进发件人自己的话，价钱留在出处对不上"
-      ]
-    },
-    {
-      "id": "M-P2-c-own5",
-      "req": "P2.c",
-      "why": "承诺词标成约时间、联系方式也移出「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'word'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列"
-      ]
-    },
-    {
-      "id": "M-P2-c-own6",
-      "req": "P2.c",
-      "why": "普通数量（带单位的数、倍数）标成约时间、联系方式也移出「出处对不上」，产品规格躲过检查",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'num'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "电话要合起来至少九位：不满九位的一串标了也不挪，照列在出处对不上"
-      ]
-    },
-    {
-      "id": "M-P2-c-own7",
-      "req": "P2.c",
-      "why": "half off 这类数量写法标成约时间、联系方式也移出「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'phrase'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列"
-      ]
-    },
-    {
-      "id": "M-P2-c-own8",
-      "req": "P2.c",
-      "why": "型号串标成约时间、联系方式也移出「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'alnum'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列"
-      ]
-    },
-    {
-      "id": "M-P2-c-own9",
-      "req": "P2.c",
-      "why": "同一写法先出现在发件人自己的话里，信里别处没登记的那一处就不列了",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "const seenKey = `${list === senderOnly ? 'sender' : 'other'}:",
-      "replace": "const seenKey = `${'any'}:",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "同一写法有一处没落在标注里，那一处照列在出处对不上（标注的那处在前）"
-      ]
-    },
-    {
-      "id": "M-P2-c-own10",
-      "req": "P2.c",
-      "why": "移出来的数字不另列一行，人看不到",
-      "file": "scripts/lib/report.ts",
-      "find": "${posts}${sender}",
-      "replace": "${posts}",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列"
-      ]
-    },
-    {
-      "id": "M-P2-c-own11",
-      "req": "P2.c",
-      "why": "报告不把发件人自己的话交给数字扫描，登记了约时间也照列在「出处对不上」",
-      "file": "scripts/lib/report.ts",
-      "find": "c.outreach_draft === undefined ? undefined : senderOwnSpans(c.outreach_draft, c.draft_sources)",
-      "replace": "undefined",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "P2.c 一条说法要整段落在标成约时间、联系方式的登记里才移走；登记成别的来处不移；登记跨行、多打空格照样算"
-      ]
-    },
-    {
-      "id": "M-P2-c-own12",
-      "req": "P2.c",
-      "why": "认证、批准这类说法的那一整句标成约时间、联系方式也移出「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'endorsed'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列"
-      ]
-    },
-    {
-      "id": "M-P2-c-own13",
-      "req": "P2.c",
-      "why": "标成约时间、联系方式的电话这类连着的一串数字不移，约时间、联系方式照样挤在「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'time'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "P2.c 一条说法要整段落在标成约时间、联系方式的登记里才移走；登记成别的来处不移；登记跨行、多打空格照样算",
-        "落在标成联系方式的登记里的电话另列在只在发件人自己的话里"
-      ]
-    },
-    {
-      "id": "M-P2-c-own14",
-      "req": "P2.c",
-      "why": "标成约时间、联系方式的日期不移，约时间照样挤在「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['time', 'digits'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "落在标成约时间的登记里的日期（Nov 20）不列在出处对不上，另列在只在发件人自己的话里"
-      ]
-    },
-    {
-      "id": "M-P2-c-own15",
-      "req": "P2.c",
-      "why": "「只在发件人自己的话里」这一行不转义，草稿里的尖括号会变成网页标签",
-      "file": "scripts/lib/report.ts",
-      "find": "只在发件人自己的话里：${lines.senderOnly}",
-      "replace": "只在发件人自己的话里：${html([String(lines.senderOnly)] as never)}",
-      "by": "test",
-      "kills": [
-        "P2.c 「只在发件人自己的话里」一行在输出处转义"
       ]
     },
     {
@@ -25518,43 +25234,6 @@
       ]
     },
     {
-      "id": "M-P2-c-own19",
-      "req": "P2.c",
-      "why": "币符后隔一个空白的整点（£ 10 pm）当成钟点，登记成自己的话时价格被挪到「只在发件人自己的话里」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "(?<![${CURRENCY_SIGNS}][ \\\\t]|\\\\b(?:usd|eur|gbp|cad|aud|inr)\\\\s)",
-      "replace": "",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间也不移走产品规格（带单位的数量、倍数）；没有分钟的整点带 am、pm 算钟点"
-      ]
-    },
-    {
-      "id": "M-P2-c-own21",
-      "req": "P2.c",
-      "why": "提示的前后文只认 \\n 当行尾：\\r、U+2028 换行的信里，下一行的落款混进约时间的提示",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "const next = draft.slice(claim.at).search(/[\\r\\n\\u2028\\u2029]/)",
-      "replace": "const next = draft.slice(claim.at).search(/\\n/)",
-      "by": "test",
-      "kills": [
-        "P2.c 挪不挪只看约时间、联系方式的标注，不看后面跟的字；提示的前后文只取这一行"
-      ]
-    },
-    {
-      "id": "M-P2-c-own22",
-      "req": "P2.c",
-      "why": "没标用途的发件人自己的话也算约时间：整句登记成 self 就把句里的日期、钟点、电话挪出「出处对不上」，回到按长相猜",
-      "file": "scripts/lib/draft-sources.ts",
-      "find": "source.from === 'self' && (DRAFT_SOURCE_PURPOSES as readonly unknown[]).includes(source.purpose)",
-      "replace": "source.from === 'self'",
-      "by": "test",
-      "kills": [
-        "P2.c 没标约时间、联系方式时一个都不挪：没登记、或整句登记成发件人自己的话，约时间、电话都照列在「出处对不上」，不出另一行",
-        "没带 purpose 的 self 登记里的一个都不挪：日期、钟点、电话照列在出处对不上"
-      ]
-    },
-    {
       "id": "M-P2-s74",
       "req": "P2.f",
       "why": "逐行出处里标了约时间、联系方式的登记不印用途，运营看不出这一段是 Agent 标的",
@@ -25592,69 +25271,6 @@
       ]
     },
     {
-      "id": "M-P2-c-own23",
-      "req": "P2.c",
-      "why": "提示前后文的行首只认 \\n：回车、U+2028、U+2029 分开的上一行混进提示",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "draft.slice(0, claim.at).search(/[^\\r\\n\\u2028\\u2029]*$/)",
-      "replace": "draft.slice(0, claim.at).search(/[^\\n]*$/)",
-      "by": "test",
-      "kills": [
-        "P2.c 挪不挪只看约时间、联系方式的标注，不看后面跟的字；提示的前后文只取这一行"
-      ]
-    },
-    {
-      "id": "M-P2-c-own24",
-      "req": "P2.c",
-      "why": "提示前后文的行尾不认 U+2028、U+2029：下一行的落款混进约时间的提示",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "const next = draft.slice(claim.at).search(/[\\r\\n\\u2028\\u2029]/)",
-      "replace": "const next = draft.slice(claim.at).search(/[\\r\\n]/)",
-      "by": "test",
-      "kills": [
-        "P2.c 挪不挪只看约时间、联系方式的标注，不看后面跟的字；提示的前后文只取这一行"
-      ]
-    },
-    {
-      "id": "M-P2-c-own25",
-      "req": "P2.c",
-      "why": "兜底整串也算能挪的：标了约时间的整句里，认不出种类的带数字串跟着挪出「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "const SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "const SENDER_MOVABLE = new Set(['date', 'time', 'digits', 'raw'])",
-      "by": "test",
-      "kills": [
-        "P2.c 「只在发件人自己的话里」每一处都列；标了的整句里兜底整串照列；认不得的用途不算标注",
-        "〔二轮〕标了也只挪日期、钟点、电话三类：哪条规则都没认走的带数字的一串（6.1x2.8）照列在出处对不上（c-own25）"
-      ]
-    },
-    {
-      "id": "M-P2-c-own26",
-      "req": "P2.c",
-      "why": "「只在发件人自己的话里」同一写法只列一处：短标注盖住的另一处其实在说产品，人看不见",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "if (list !== senderOnly && seen.has(seenKey)) continue",
-      "replace": "if (seen.has(seenKey)) continue",
-      "by": "test",
-      "kills": [
-        "P2.c 「只在发件人自己的话里」每一处都列；标了的整句里兜底整串照列；认不得的用途不算标注",
-        "登记在草稿里出现的任一处都算：只登记一个钟点，别处同样的钟点也挪走"
-      ]
-    },
-    {
-      "id": "M-P2-c-own27",
-      "req": "P2.c",
-      "why": "认不得的用途（手改名单写了 banana）也算标注，句里的约时间被挪走",
-      "file": "scripts/lib/draft-sources.ts",
-      "find": "source.from === 'self' && (DRAFT_SOURCE_PURPOSES as readonly unknown[]).includes(source.purpose)",
-      "replace": "source.from === 'self' && source.purpose !== undefined",
-      "by": "test",
-      "kills": [
-        "P2.c 「只在发件人自己的话里」每一处都列；标了的整句里兜底整串照列；认不得的用途不算标注",
-        "〔假设〕purpose 写了 schedule、contact 以外的值（手改出来的）不算标注"
-      ]
-    },
-    {
       "id": "M-P2-s78",
       "req": "P2.f",
       "why": "认不得的用途照印：逐行出处里印出「（undefined）」",
@@ -25665,19 +25281,6 @@
       "kills": [
         "P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一",
         "P2.f 写法：名单被手改出认不得的用途（banana）时不照印，也不印出 undefined"
-      ]
-    },
-    {
-      "id": "M-P2-c-own28",
-      "req": "P2.c",
-      "why": "两条标注各盖住日期的一截，拼起来就算整段落在标注里，日期被挪走",
-      "file": "scripts/lib/draft-sources.ts",
-      "find": "spans.some(([start, end]) => start <= at && at + length <= end)",
-      "replace": "spans.some(([start]) => start <= at) && spans.some(([, end]) => at + length <= end)",
-      "by": "test",
-      "kills": [
-        "P2.c 一条说法要整段落在标成约时间、联系方式的登记里才移走；登记成别的来处不移；登记跨行、多打空格照样算",
-        "两条登记各盖一截、拼起来才盖住的不算：电话照列在出处对不上"
       ]
     },
     {
@@ -25728,33 +25331,6 @@
       "by": "test",
       "kills": [
         "P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一"
-      ]
-    },
-    {
-      "id": "M-P2-c-own16",
-      "req": "P2.c",
-      "why": "标成约时间、联系方式的钟点不再移走，约时间照列在「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "SENDER_MOVABLE = new Set(['date', 'time', 'digits'])",
-      "replace": "SENDER_MOVABLE = new Set(['date', 'digits'])",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列",
-        "P2.c 标成约时间也不移走产品规格（带单位的数量、倍数）；没有分钟的整点带 am、pm 算钟点",
-        "落在标注里的钟点（3:30pm）另列在只在发件人自己的话里"
-      ]
-    },
-    {
-      "id": "M-P2-c-own17",
-      "req": "P2.c",
-      "why": "没有分钟的整点（3pm）不算钟点，登记成自己的话的约时间照列在「出处对不上」",
-      "file": "scripts/lib/draft-claims.ts",
-      "find": "|(?<![${CURRENCY_SIGNS}][ \\\\t]|\\\\b(?:usd|eur|gbp|cad|aud|inr)\\\\s)\\\\d{1,2}[ \\\\t]?(?:am|pm|a\\\\.m\\\\.|p\\\\.m\\\\.))(?:[ \\\\t]?(?:${TIME_ZONES})",
-      "replace": ")(?:[ \\\\t]?(?:${TIME_ZONES})",
-      "by": "test",
-      "kills": [
-        "P2.c 标成约时间也不移走产品规格（带单位的数量、倍数）；没有分钟的整点带 am、pm 算钟点",
-        "没分钟的整点带 pm（3pm、3pm EST）算钟点：落在标注里时另列在只在发件人自己的话里"
       ]
     },
     {
@@ -48008,15 +47584,15 @@
       "req": "S1.b",
       "scope": "整条（经用户自己的邮箱工具只存草稿、不发送）",
       "why": "调不调、调哪个工具由 Agent 照 Skill 文字在宿主里决定，不经过本仓库任何代码路径，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）。",
-      "mitigation": "收件人、主题、正文和每封该跳过还是先问由 render 写成逐封清单、有测试守着（U14，ADR-266）；skill/references/outreach-draft.md「放进用户自己的邮箱」写明照清单取值、只调建草稿、绝不调发送、调用前给用户看（连同报告里那封信的「出处对不上」一行，ADR-199；以及「逐行出处」一行里「要看」那一段，ADR-210、ADR-215），并提醒用户在宿主侧把发送类工具设成每次问或禁止；见 ADR-190。",
+      "mitigation": "收件人、主题、正文和每封该跳过还是先问由 render 写成逐封清单、有测试守着（U14，ADR-266）；skill/references/outreach-draft.md「放进用户自己的邮箱」写明照清单取值、只调建草稿、绝不调发送、调用前给用户看（连同报告里那封信的「产品说法核对」一行，ADR-290；以及「逐行出处」一行里「要看」那一段，ADR-210、ADR-215），并提醒用户在宿主侧把发送类工具设成每次问或禁止；见 ADR-190。",
       "covered_by": ["U14.a", "U14.b", "U14.c", "U14.d"]
     },
     {
       "req": "P2.a",
-      "scope": "「是否编造」这一半里机器标不出的那几样：不带数字又不在承诺词表里的换说法、数字对得上但意思歪了、已证实的产品事实本身写错",
-      "why": "这几样要读懂句子意思、或要回到商品页核对底本，由 Agent 与人的判断决定，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。带数字的说法和词表里的承诺词由 P2.c 标出，有自己的认领与负片。",
-      "mitigation": "skill/references/outreach-draft.md 写明「不要编造品牌信息，不知道的留占位符」，并要人看报告里「出处对不上」与「只在博主作品里有」两行；product-intake.md 写明读了商品页就把产品事实原文逐条记成已证实的产品事实。见 ADR-01、ADR-199、ADR-209。",
-      "covered_by": ["P2.c"]
+      "scope": "「是否编造」这一半里机器判断不了的那几样：信里哪句产品说法没依据、Agent 核得全不全、已证实的产品事实本身写错",
+      "why": "这几样要读懂句子意思、或要回到商品页核对底本，由 Agent 与人的判断决定，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。核的记录写没写、形状对不对、报告照列由 P2.i、P2.j 管，有自己的认领与负片。",
+      "mitigation": "skill/references/outreach-draft.md 写明「不要编造品牌信息，不知道的留占位符」、写完换个角度拿已证实的产品事实逐句核，并要人看报告里「产品说法核对」一行；product-intake.md 写明读了商品页就把产品事实原文逐条记成已证实的产品事实；核得准不准由 docs/REGRESSION.md「产品说法核对抽查」拿答案已知的信定期抽查。见 ADR-01、ADR-290。",
+      "covered_by": ["P2.i", "P2.j"]
     },
     {
       "req": "P2.d",

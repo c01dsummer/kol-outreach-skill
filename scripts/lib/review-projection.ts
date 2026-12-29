@@ -7,8 +7,8 @@ const newJudgmentFields = [
   'eligibility', 'adoption_priority', 'observed_content', 'work_evidence',
   'natural_integration', 'mismatch_risk', 'brand_calibration_version',
 ] as const
-/** P2：随草稿一起投影的出处登记；不算新评审判断，只是草稿的附注。 */
-const draftNoteFields = ['draft_sources'] as const
+/** P2：随草稿一起投影的出处登记与产品说法核对结果；不算新评审判断，只是草稿的附注。 */
+const draftNoteFields = ['draft_sources', 'product_check'] as const
 const projectedFields = [
   ...legacyFields, ...newJudgmentFields, ...draftNoteFields, 'review_status', 'linked_agent_review',
 ] as const
@@ -88,9 +88,9 @@ export function projectAgentReviews(
         const value = review[field]
         if (value !== undefined) (creator as unknown as Record<string, unknown>)[field] = value
       }
-      // P2.e：出处登记是数组，复制一份再投影，改名单上的不会反过来改了正本。
+      // P2.e、P2.i：出处登记、产品说法核对结果复制一份再投影，改名单上的不会反过来改了正本。
       for (const field of draftNoteFields) {
-        if (review[field] !== undefined) creator[field] = structuredClone(review[field])
+        if (review[field] !== undefined) (creator as unknown as Record<string, unknown>)[field] = structuredClone(review[field])
       }
     }
     creator.review_status = statusOf(review, calibrationVersion)

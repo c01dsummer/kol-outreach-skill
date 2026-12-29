@@ -4,8 +4,8 @@
  * Agent 写草稿时，在评审正本里给信里每一句登记一条出处：信里那句（`draft`），
  * 依据的是哪一样（`from`）—— 博主自己的资料（简介、作品文案、昵称）、任务里已证实的产品事实，
  * 或者 `self` = 发件人自己的话（问候、提议、感受、约时间、联系方式、落款）—— 以及资料里的原文片段（`quote`）。
- * 约时间、联系方式那几个字由 Agent 单独登记一条 `self`，并标上 `purpose`（`schedule` 约时间、`contact` 联系方式）：
- * 机器不猜哪个数字是约时间，只认这条标注（ADR-215 第三节）。
+ * 约时间、联系方式那几个字由 Agent 单独登记一条 `self`，并标上 `purpose`（`schedule` 约时间、`contact` 联系方式），
+ * 「逐行出处」里在那一条后面注明，给人确认（ADR-215 第三节）。
  * 这里只做两件确定的事：
  *
  * 1. 对账：登记的原文片段确实在那一样资料里逐字出现；登记的那句确实还在信里。
@@ -69,8 +69,7 @@ function foldPiece(piece: string): string {
  * 比对前的统一写法，同时记下归一后每个字来自原文哪一段（`from`、`to` 是原文里的下标）。
  * 按 Unicode 官方的分字规则（UAX #29 的「字素簇」，`Intl.Segmenter` 照它切）一段一段归一：空白合并成一个空格、去掉头尾空白。
  * 哪些字要并在一起不由本仓库列举：e+´、=+̸、半角片假名加半角浊点（ｶﾞ）都由这套规则并成一段。
- * 草稿、登记、原文都走这一个函数，两边口径一致；记下来处是为了把「哪些字被标成约时间、联系方式」
- * 换回原文下标，交给数字扫描用（ADR-215 第三节）。
+ * 草稿、登记、原文都走这一个函数，两边口径一致；记下来处是为了把没登记的那几段按原文印出来（`draftSourceItems`）。
  */
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
@@ -279,25 +278,6 @@ export function draftSourceLine(
   if (line.length === 0) return '无'
   // 「要看」那一段空着时明写一句，运营不用从下一段的开头去推断没问题。
   return (look.length ? line : ['要看：无', ...line]).join('　｜　')
-}
-
-/**
- * 草稿里哪些字被 Agent 明着标成约时间、联系方式（`self` 且带 `purpose`），换成原文下标给数字扫描用（P2.c 与 ADR-215 第三节）：
- * 返回的函数回答「草稿原文从 `at` 起、长 `length` 的这一段，是不是整段落在这几条登记的某一处里」（几条拼起来盖住的不算）。
- * 登记在信里出现的每一处都算；没有这类登记时一律答否。没标 `purpose` 的 `self` 登记不算 —— 机器不猜哪个数字是约时间。
- */
-export function senderOwnSpans(draft: string, sources: readonly DraftSource[] | undefined): (at: number, length: number) => boolean {
-  const own = (sources ?? []).filter(source => source.from === 'self' && (DRAFT_SOURCE_PURPOSES as readonly unknown[]).includes(source.purpose)).map(source => normalizeText(source.draft))
-  if (own.length === 0) return () => false
-  const { text: normalizedDraft, from, to } = normalized(draft)
-  // 每条登记在信里的每一处各是一段（换回原文下标）；一条说法要整个落在其中某一段里才算 ——
-  // 两条登记各盖一截拼起来盖住的不算（P2.c「整段落在一条登记里」）。
-  const spans: Array<[number, number]> = []
-  for (const key of own) {
-    if (!key) continue
-    for (let at = normalizedDraft.indexOf(key); at >= 0; at = normalizedDraft.indexOf(key, at + 1)) spans.push([from[at], to[at + key.length - 1]])
-  }
-  return (at, length) => length > 0 && spans.some(([start, end]) => start <= at && at + length <= end)
 }
 
 /** 正本校验用：一条评审的整串 `draft_sources`（不是其中一项）的形状问题，没问题返回空数组。`at` 是这一串在正本里的位置，逐项报错时后面接 `[第几项]`（从 0 数）。 */

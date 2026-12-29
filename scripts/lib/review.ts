@@ -6,6 +6,7 @@ import {
   type AdoptionPriority, type Creator, type Dimension, type Eligibility, type Fit, type Platform, type TaskState,
 } from './types.js'
 import { draftSourceProblems, type DraftSource } from './draft-sources.js'
+import { productCheckProblems, type ProductCheck } from './product-check.js'
 import type { TaskDir } from './write-lease.js'
 
 /** D21：任务级 Agent 评审正本；采集原件与人工反馈由其他文件拥有。 */
@@ -22,6 +23,8 @@ export interface AgentReview {
   outreach_draft?: string
   /** P2：草稿里每一句依据的出处：博主资料、已证实的产品事实或发件人自己的话（ADR-210、ADR-215）；只给评审 HTML 对账用。 */
   draft_sources?: DraftSource[]
+  /** P2：Agent 对照已证实的产品事实逐句核草稿的结果（ADR-290）；只给评审 HTML 列出来用。 */
+  product_check?: ProductCheck
   brand_calibration_version?: string
   reviewed_at?: string
 }
@@ -316,6 +319,7 @@ function validatedDocument(value: unknown, file: string): AgentReviewDocument {
       if (review[field] !== undefined && typeof review[field] !== 'string') problems.push(`${at}.${field} 必须是字符串`)
     }
     if (review.draft_sources !== undefined) problems.push(...draftSourceProblems(review.draft_sources, `${at}.draft_sources`))
+    if (review.product_check !== undefined) problems.push(...productCheckProblems(review.product_check, `${at}.product_check`))
     if (review.eligibility === '不合格' && review.fit === '✅') problems.push(`${at}.fit 与 eligibility 自相矛盾`)
     if (review.eligibility === '不合格' && review.adoption_priority === '优先联系') {
       problems.push(`${at}.adoption_priority 与 eligibility 自相矛盾`)

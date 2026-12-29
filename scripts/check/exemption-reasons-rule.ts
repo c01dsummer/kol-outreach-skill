@@ -79,6 +79,11 @@ export const SELFCHECK_EXEMPT: Readonly<Record<string, SelfcheckExemption>> = {
     why: '检查结论留档的取数与写评论入口：只在 GitHub 工作流 check-verdicts.yml 里跑（要运行日志与写评论的令牌）；判定由需求测试组 h-check-verdicts 守；入口自己列运行、翻页、写评论、额度到线就停、退出码没有东西起它（ADR-276 第五节）',
     guardedBy: { group: 'h-check-verdicts', module: 'scripts/check/check-verdicts-rule.ts' },
   },
+  // 抽查要一份核对会话交回的结果，只在定期抽查时由人跑（ADR-290 第六节、docs/REGRESSION.md「产品说法核对抽查」）
+  'scripts/check/product-check-eval.ts': {
+    why: '产品说法核对抽查的入口（npm run product-check-eval）：要一份核对会话交回的结果，只在定期抽查时由人跑；打分、给核对一方的那份不带答案，由需求测试组 p2-draft-sources 调同一个模块的函数守（ADR-290）',
+    guardedBy: { group: 'p2-draft-sources', module: 'scripts/check/product-check-eval.ts' },
+  },
   // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）
   'scripts/check/selfcheck-compare.ts': {
     why: '拆进程跑与单进程跑的自检结果对照入口：只在 CI 上跑（要两种跑法各一份输出）；需求测试组 h-selfcheck-compare-entry 拿两份写好的输出真起',

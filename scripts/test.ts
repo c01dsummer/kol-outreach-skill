@@ -194,10 +194,11 @@ import {
   TIKHUB_PRICE_BASIS, TIKHUB_PRICE_CATALOG, TIKHUB_PRICE_VERSION, quoteTikHub, resolveTikHubPrice,
 } from './providers/tikhub-pricing.js'
 import { LESSON_DRAFT_HINT, enrichedFlag, renderHtml } from './lib/report.js'
+import { productCheckProblems } from './lib/product-check.js'
+import { checkerInput, scoreAnswers } from './check/product-check-eval.js'
 import { categoryProblem, currentRuleVersion, lessonProblems, lessonsBoundaryNote, lessonsFile, readLessonsSeen, useLessonsDir, useSkillDir, versionState, type LessonsSeen } from './lib/lessons.js'
 import { MissingValueError, SafeHtml, escapeText, html, joinHtml, need } from './lib/safe-html.js'
 import { marked, type Token, type Tokens } from 'marked'
-import { claimsLines, draftClaims, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES } from './lib/draft-claims.js'
 import { filterByMemory, loadMemory, MemoryUnreadable, recordRecommendations, useMemoryFile } from './lib/memory.js'
 import {
   MAX_PAGES, canRequestPage, finalize, firstPagePending, igAfterPage, keywordsResumeWillRun,
@@ -242,15 +243,13 @@ const GROUPS: readonly Group[] = [
   { id: 'p1-plays', needs: [] },
   { id: 'p1-score-unqueried', needs: [] },
   { id: 'p2-placeholders', needs: [] },
-  { id: 'p2-draft-claims', needs: [] },
-  { id: 'p2c-isolated', needs: [] },
-  { id: 'p2-endorsement-claims', needs: [] },
   { id: 'raise-target', needs: [] },
   { id: 'd6-pipeline', needs: [] },
   { id: 'p2-draft-sources', needs: [] },
   { id: 'p2-sources-isolated', needs: [] },
   { id: 'p2-sources-isolated-entry', needs: [] },
-  { id: 'p2c-isolated-entry', needs: [] },
+  { id: 'p2-product-check-isolated', needs: [] },
+  { id: 'p2-product-check-isolated-entry', needs: [] },
   { id: 'd4-memory', needs: [] },
   { id: 'd4-task-lock', needs: [] },
   { id: 'd4-task-lock-race', needs: [] },
@@ -495,7 +494,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-trace', needs: [] },
   { id: 's1-runtime-direct', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
-  { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
+  { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry', 'p2-draft-sources'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
   { id: 'h-exemption-reasons-watch', needs: [] },
 ]
@@ -1283,1588 +1282,6 @@ suite('P2', '开发信占位符必须原样保留到产出物')
   criterion('P2.b')
 }
 
-})
-await group('p2-draft-claims', () => {
-suite('P2', '开发信草稿里对不上产品资料的数字与承诺词在评审 HTML 里标出，不拦')
-{
-  // P2.c（ADR-199，规则 ADR-209）：期望只取自判据原文与下面写进夹具的字面值。只有已证实的产品事实能让说法过关；
-  // 只在这位博主作品文字里找得到的另列「只在博主作品里有」。
-  // 阳性对照：产品资料里有的说法（换了写法也算：400 mL ↔ 400ml、10 seconds ↔ ten seconds、29.99 USD ↔ $29.99）不报；
-  // {…} 占位符里的字不算说法。负片：编出来的 2-year、warranty、IPX7、30% 要报；引用博主作品的 3-ingredient 单列。
-  const FACTS = ['400 mL capacity portable blender', 'Rinses clean in 10 seconds', 'BPA-free Tritan jar', 'Price: 29.99 USD']
-  const DRAFT = 'Subject: Your 3-ingredient smoothie series\n\nHi Mei,\n\nYour 3-ingredient smoothie series is great.\n\n' +
-    "I'm {name} from Brightly. We make a 400ml blender that rinses in about ten seconds, BPA-free, only $29.99, " +
-    'with a 2-year warranty, IPX7 rated, now 30% off.\n\nHappy to send one over. One post is plenty. {12 month warranty}\n\nBest,\n{name}'
-  const POSTS = [{ desc: '3 ingredient smoothie, no cleanup drama', plays: 1 }] as unknown as Creator['recent_posts']
-  const meta = { product: 'p', market: 'US', platforms: ['tiktok'], keywords: [], total: 4,
-    tiers: { A: 4, B: 0, C: 0 }, email_count: 0, cross_platform_count: 0, ...testCostMeta(1, 2000000), enriched: false }
-  const people = [
-    mk('tiktok', 'claims', { tier: 'A', score: 4, outreach_draft: DRAFT, recent_posts: POSTS, profile_url: 'https://example.com/claims' }),
-    mk('tiktok', 'clean', { tier: 'A', score: 3, outreach_draft: 'Subject: Hi\n\nWe make a 400 ml blender, BPA-free.\n\nBest,\n{name}', profile_url: 'https://example.com/clean' }),
-    mk('tiktok', 'blank', { tier: 'A', score: 2, outreach_draft: ' \n ', profile_url: 'https://example.com/blank' }),
-    mk('tiktok', 'none', { tier: 'A', score: 1, profile_url: 'https://example.com/none' }),
-  ]
-  const before = structuredClone(people)
-  const lineOf = (page: string, handle: string, which = 'unsourced'): string | undefined => {
-    const card = page.split('<div class="card ').find(chunk => chunk.includes(`href="https://example.com/${handle}"`))
-    const m = card === undefined ? null : new RegExp(`<div class="bio" data-draft-claims="${which}">([^<]*)</div>`).exec(card)
-    return m === null ? undefined : m[1]
-  }
-  /** 去掉每条后面的「（前后文）」，只比列了哪些说法。 */
-  const bare = (line: string | undefined) => line?.replace(/（[^（）]*）(?=；|（)/g, '')
-  const SUFFIX = '（只查数字和承诺词，其余说法仍要自己看）'
-  const POSTS_SUFFIX = '（确认是在引用博主，不是在说产品）'
-  const review = renderHtml(people, meta, { mode: 'review', filters: 'dual', facts: FACTS })
-  eq('P2.c 产品资料对得上的（换写法也算）、占位符里的字都不报；编出来的参数、保修、型号、折扣按出现先后列出，每条带前后几个词',
-    lineOf(review, 'claims'), '出处对不上：2-year（$29.99, with a 2-year warranty, IPX7 rated,）；warranty（with a 2-year warranty, IPX7 rated, now）；' +
-      `IPX7（a 2-year warranty, IPX7 rated, now 30%）；30%（IPX7 rated, now 30% off.）${SUFFIX}`)
-  eq('P2.c 只在博主作品文字里找得到的另列一行「只在博主作品里有」，不放过也不混进对不上的那一组',
-    lineOf(review, 'claims', 'posts-only'), `只在博主作品里有：3-ingredient（Subject: Your 3-ingredient smoothie series）${POSTS_SUFFIX}`)
-  eq('P2.c 有草稿、扫完没有对不上的写「无」，没有只在作品里的不出那一行；没草稿或草稿全是空白的卡片两行都不出',
-    ['clean', 'blank', 'none'].map(h => [lineOf(review, h), lineOf(review, h, 'posts-only')]),
-    [[`出处对不上：无${SUFFIX}`, undefined], [undefined, undefined], [undefined, undefined]])
-  ok('P2.c 只标不改：草稿原文逐字在 HTML 里，占位符一个不少，输入名单不变',
-    review.includes(DRAFT.replace(/&/g, '&amp;').replace(/'/g, '&#39;')) && isDeepStrictEqual(people, before))
-  const noFacts = renderHtml(people, meta, { mode: 'review', filters: 'dual' })
-  eq('P2.c 任务里没有已证实的产品事实时，说法全列出来、前面写明没有可对的；只在作品里有的照样另列',
-    [bare(lineOf(noFacts, 'claims')), bare(lineOf(noFacts, 'claims', 'posts-only'))],
-    [`出处对不上：任务里没有已证实的产品事实可对：400ml；ten seconds；BPA-free；$29.99；2-year；warranty；IPX7；30%${SUFFIX}`,
-      `只在博主作品里有：3-ingredient${POSTS_SUFFIX}`])
-  ok('P2.c 默认模式 HTML 不出这两行（U9.a）', !renderHtml(people, meta).includes('data-draft-claims'))
-  // 两行里每条带草稿原文的前后几个词，草稿里的 <、&、引号要经转义才能进页面（U12）。
-  const tricky = [mk('tiktok', 'tricky', { tier: 'A', score: 1, profile_url: 'https://example.com/tricky',
-    outreach_draft: 'Now <b>"best"</b> & 12-blade motor, your 3-ingredient <i>series</i>',
-    recent_posts: [{ desc: '3-ingredient smoothie', plays: 1 }] as unknown as Creator['recent_posts'] })]
-  const trickyPage = renderHtml(tricky, meta, { mode: 'review', facts: FACTS })
-  const unsourcedTricky = lineOf(trickyPage, 'tricky') ?? '<缺>', postsTricky = lineOf(trickyPage, 'tricky', 'posts-only') ?? '<缺>'
-  ok('P2.c 两行带出的草稿前后文经过转义：<、>、& 与引号不原样进页面',
-    !/[<>"]/.test(unsourcedTricky + postsTricky) && unsourcedTricky.includes('&lt;b&gt;') && unsourcedTricky.includes('&amp; 12-blade') &&
-      postsTricky.includes('&lt;i&gt;series'))
-  ok('P2.c 只开评审模式、不开双筛选时也出', lineOf(renderHtml(people, meta, { mode: 'review', facts: FACTS }), 'clean') === `出处对不上：无${SUFFIX}`)
-  // 手改过的名单里作品记录可以缺文案字段（校验只要求是对象），评审页照常出、当作没有文案。
-  const noDesc = [mk('tiktok', 'nodesc', { tier: 'A', score: 1, profile_url: 'https://example.com/nodesc', outreach_draft: 'Only $19.99 today.',
-    recent_posts: [{ plays: 1 }] as unknown as Creator['recent_posts'] })]
-  let noDescLine: string | undefined
-  try { noDescLine = lineOf(renderHtml(noDesc, meta, { mode: 'review', facts: FACTS }), 'nodesc') } catch { noDescLine = '<抛错>' }
-  eq('P2.c 作品记录缺文案字段时评审页照常出两行', bare(noDescLine), `出处对不上：$19.99${SUFFIX}`)
-
-  // 比对口径逐条：[名字, 草稿, 已证实的产品事实, 博主作品文字, 期望列为对不上的, 期望列为只在作品里有的]（只比原写法）。
-  const F = ['400ml portable blender', 'Rinses clean in 10 seconds', '$29.99', '1-year limited warranty', 'BPA-free Tritan jar', 'Battery lasts up to 40 hours', 'IPX7']
-  const P = ['My 3-ingredient smoothie series, day 5!', 'Top 10 kitchen hacks for 2024 #fyp',
-    'trying this organic vegan protein, 30 day challenge, 20% off with my code', 'waterproof mascara test - 100 likes and I do part 2']
-  const rules: Array<[string, string, string[], string[], string[], string[]]> = [
-    // 只有产品资料能让说法过关（取舍一）
-    ['作品里的小数字不再让带单位的说法过关', 'It charges in 3 hours and has 3 speeds.', F, P, ['3 hours', '3 speeds'], []],
-    ['博主自己的折扣不是产品资料', 'Your followers get 20% off. We offer 30-day returns.', F, P, [], ['20%', '30-day']],
-    ['作品里的承诺词只能进「只在博主作品里有」', 'Our blender is waterproof, and the powder is organic and vegan.', F, P, [], ['waterproof', 'organic', 'vegan']],
-    ['整封编造的信不再显示「无」', 'Hi! Love your 3-ingredient series. Our 12-blade motor charges in 2 hours and lasts 30 days on standby, vegan-leather strap, ships free, half off, 3 years.',
-      F.slice(0, 5), ['My 3-ingredient smoothie series ep 5', 'What I eat in a day as a mom of 2 #vegan', '30 day smoothie challenge, day 12'],
-      ['12-blade', '2 hours', 'ships free', 'half off', '3 years'], ['3-ingredient', '30 days', 'vegan']],
-    // 写了单位就要同数同单位（取舍二）
-    ['不认识的单位按字面比：dB、RPM、blades 对不上同数的别的单位', 'Only 40 dB of noise, spins at 400 RPM, has 10 blades.', F, [], ['40 dB', '400 RPM', '10 blades'], []],
-    ['单位别名、贴写与分写、单复数算同一个', 'A 400 mL, 400ML, 400-ml, 400 milliliters jar; ten seconds, 10s, 10 sec, 10-second; 40h, 40hrs, forty hours; 500mg; 3 colors, 2 boxes.',
-      [...F, '500 mg vitamin C', '3 color options', '2 box set'], [], [], []],
-    ['草稿带单位、出处只有裸数：对不上', 'A 400ml jar.', ['Capacity: 400'], [], ['400ml'], []],
-    ['草稿是裸数、出处带单位：同数即可；虚词不算单位', 'Holds 400, weighs 400 g, ships in 2 to 3 weeks.', ['400 g', '2 weeks', '3 weeks'], [], [], []],
-    ['不做换算', 'A 1.5L jar with a 12-month warranty.', ['1500ml jar', '1-year limited warranty'], [], ['1.5L', '12-month'], []],
-    // 价钱只认标明是价钱的（取舍三）
-    ['价钱不能被资料里同数的非价钱对上', 'Only $40.', ['Lasts 40'], [], ['$40'], []],
-    ['价钱对标明是价钱的同数（币符、币种）；约数不算', 'Only 29 dollars and $35, about $30.', ['$29', '35 USD', '$29.99'], [], ['$30'], []],
-    ['草稿的裸数对得上出处里的价钱', 'Just 29.99 today.', ['$29.99'], [], [], []],
-    // 拼写数量（取舍四）
-    ['数词加钱、百分比，与常被编的数量写法', 'It retails for fifty dollars, or thirty bucks; fifty per cent off; half price, half off, double the battery, twice as fast; a dozen blades, a million users.',
-      F, [], ['fifty dollars', 'thirty bucks', 'fifty per cent', 'half price', 'half off', 'double', 'twice', 'a dozen', 'a million'], []],
-    ['复合拼写数按整个值读', 'Lasts twenty five hours, or two hundred hours.', ['5 hours', '200 hours'], [], ['twenty five hours'], []],
-    ['不跟单位的拼写数（one post、five colors）不扫', 'One post, two stories, five colors.', F, [], [], []],
-    ['a hundred and five 这类 a 开头的复合拼写数按整个值读', 'Lasts a hundred and five hours.', ['Battery: 105 hours'], [], [], []],
-    ['拼写数后面跟单个字母的单位（five L、ten g）也扫', 'It holds five L and weighs ten g.', ['Capacity: 1 L', 'Weight: 10 g'], [], ['five L'], []],
-    // 承诺词表（取舍五）
-    ['承诺词的变体与新扩的几类', "bestselling, bestseller, moneyback, guaranteeing, certify, warrantee, water proof, free gift, ships free, free US shipping, complimentary, discount, commission, cashback, CE marked, UL listed, FCC approved, USDA, non-GMO, gluten-free, all-natural, food-grade, lab-tested, doctor recommended, leakproof, dishwasher safe, top-rated, five-star, world's first, risk-free, easy returns",
-      ['x'], [], ["bestselling, bestseller, moneyback, guaranteeing, certify, warrantee, water proof, free gift, ships free, free US shipping, complimentary, discount, commission, cashback, CE marked, UL listed, FCC approved, USDA, non-GMO, gluten-free, all-natural, food-grade, lab-tested, doctor recommended, leakproof, dishwasher safe, top-rated, five-star, world's first, risk-free, easy returns", 'bestselling', 'bestseller', 'moneyback', 'guaranteeing', 'warrantee', 'water proof', 'free gift', 'ships free', 'free US shipping', 'complimentary', 'discount', 'commission', 'cashback', 'non-GMO', 'gluten-free', 'all-natural', 'food-grade', 'leakproof', 'dishwasher safe', 'top-rated', 'five-star', "world's first", 'risk-free', 'easy returns'], []],
-    ['不是在说产品的 -free 不算承诺词', "No strings, it's free, stress-free, hassle-free.", ['x'], [], [], []],
-    ['多字承诺词各对各的：出处里的 free trial 不是 free shipping 的出处', 'Free shipping and a free trial.', ['30-day free trial'], [], ['Free shipping'], []],
-    // 承诺词要整词对上、资料里带否定的那一句不算（取舍六）
-    ['资料里写「Not waterproof」不给「waterproof」当出处', 'It is fully waterproof.', ['Not waterproof; do not submerge'], [], ['waterproof'], []],
-    ['资料里带 no、not 的句子不给退款、保证当出处', 'Full refund, money-back guarantee.', ['No refunds on opened items. Not guaranteed to fit.'], [], ['refund', 'money-back', 'guarantee'], []],
-    ['Patent pending 不给 patented 当出处', 'Our patented blade.', ['Patent pending'], [], ['Our patented blade'], []],
-    ['inorganic 不给 organic 当出处（整词）', 'Made with organic fruit.', ['Made of inorganic pigments'], [], ['organic'], []],
-    ['终身保修整组对：battery lifetime 与 warranty void 都不是它的出处', 'Lifetime warranty.', ['Battery lifetime 500 cycles; warranty void if opened'], [], ['Lifetime warranty'], []],
-    ['承诺词自己带的 non- 不算否定', 'BPA-free, non-toxic and waterproof.', ['Non-toxic BPA-free jar', 'Waterproof base'], [], [], []],
-    // 噪音（取舍七）
-    ['网址、邮箱不列；序数词、钟点、电话各整串一条照列', 'Loved your 2nd video and the 3pm routine. Reach me at yu2024@brightly.com, +1 415 555 0199, https://brightly.com/p/b400?utm=kol7 or bit.ly/3xYz9 by 10:30 am.',
-      F, [], ['2nd', '3pm', '+1 415 555 0199', '10:30 am'], []],
-    ['日期整串算一条', 'Saw your March 15 post; replying by 11/20/2026 or 2026-11-20.', F, [], ['March 15', '11/20/2026', '2026-11-20'], []],
-    ['年份、粉丝数照列', 'Your 120k followers since 2015.', F, [], ['120k', '2015'], []],
-    // 占位符与其他口径（取舍九、十及原有）
-    ['没闭合的 { 不吞后面的字', 'Hi {name — we give 50% off and a lifetime warranty. Best, Yu}', F, [], ['50%', 'lifetime warranty'], []],
-    ['跨行的 {…} 不算占位符', 'Hi {name\n\nWe give 50% off\n}', F, [], ['50%'], []],
-    ['同一行 40 字以内的 {…} 里的字不扫，套着写的也剥掉', '{n}% off and {n}-year warranty; {{price}} is $19', F, [], ['$19'], []],
-    ['千分位与小数归一；数后面跟的逗号不吃进说法', 'Packs 1,000 mAh, 2.50 lb. Holds 500, weighs 500 g.', ['1000mAh', '2.5 lb'], [], ['500', '500 g'], []],
-    ['型号串整串对，不按子串；IPX-7 与 IPX7 算同一个', 'An H1 chip, IPX-7 rated.', ['H13 HEPA filter', 'IPX7'], [], ['H1'], []],
-    ['数字开头的型号串整串对：1080p 不拆出 1080', 'Shoots 1080p.', ['1080 lumens'], [], ['1080p'], []],
-    ['数字开头的型号串出处里整串有就对得上；k 与 K 算同一个', 'Shoots 1080p, 120k views.', ['Records 1080p', '120 K views'], [], [], []],
-    ['负数带负号比；区间与连字符词里的不算负号', 'Works to -20 degrees, lasts 3-5 years, COVID-19 safe.', ['Rated to 20 degrees', '3 to 5 years', 'COVID-19'], [], ['-20 degrees'], []],
-    ['「.5」这样的小数也扫', 'Weighs just .5 kg.', ['Weighs 1 kg'], [], ['.5 kg'], []],
-    ['同一写法只列一次（不分大小写），列先出现的', 'A 400ml jar. Yes, 400ml. 400ML!', ['x'], [], ['400ml'], []],
-    ['反方向：出处里的裸数 1080 不给 1080p 当出处，出处里的 -20 不给 20 当出处', 'Shoots 1080p, rated to 20.', ['Resolution 1080', 'Rated to -20'], [], ['1080p', '20'], []],
-    // 独立复核第二轮找出的漏标与误标
-    ['中间带空格的 -free、-proof 也认；it\'s totally free 照旧不算', "Our jar is BPA free and cruelty free, leak proof, and it's totally free.", ['Tritan jar'], [], ['BPA free', 'cruelty free', 'leak proof'], []],
-    ['数字起头、字母后又跟数字的串整串列', 'Display is 1920x1080, charges 5V2A, a 3in1 design, 1080p60.', ['OLED display'], [], ['1920x1080', '5V2A', '3in1', '1080p60'], []],
-    ['数字起头的混合串出处里整串有就对上', 'A 3in1 design, 4K60 video.', ['3in1 blender', 'Shoots 4k60'], [], [], []],
-    ['价钱区间不当一串；空格隔开的一串满九位合成一条照列', 'Priced at $129.99-149.99. Comes in 500 750 1000 ml sizes.', ['Tritan jar'], [], ['$129.99', '-149.99', '500 750 1000'], []],
-    ['电话各整串一条照列，不藏', 'Call (415) 555-0199 or 415.555.0199 or +44 20 7946 0958.', ['x'], [], ['(415) 555-0199', '415.555.0199', '+44 20 7946 0958'], []],
-    ['1- 前缀、(0) 都并进同一串；分机另列', 'Call 415-555-0199 x123, 1-800-555-0199 or +44 (0)20 7946 0958.', ['x'], [], ['415-555-0199', 'x123', '1-800-555-0199', '+44 (0)20 7946 0958'], []],
-    ['空格隔开的电话也是整串一条', 'Call 415 555 0199 or 020 7946 0958.', ['x'], [], ['415 555 0199', '020 7946 0958'], []],
-    ['一串数字只在一行之内合并，下一行的说法照列', 'Call 415-555-0199 day or night. Tel: 415-555-0199\n12 blades. +44 20 7946 0958\n30 colors. 300-600-1200 lumens.', ['x'], [],
-      ['415-555-0199', '12 blades', '+44 20 7946 0958', '30 colors', '300-600-1200'], []],
-    ['不满九位的不合并，一个个列', 'Ask +1 23 45 67 now. Available in 250-500-1000 ml sizes.', ['x'], [], ['1', '23', '45', '67', '250-500-1000'], []],
-    ['40+ hours、40 more hours 带着单位比', 'Enjoy 40+ hours, or 40 more hours of battery.', ['Only 40 dB of noise'], [], ['40+ hours', '40 more hours'], []],
-    ['40-plus、40 plus、40 or more、40 + 、40 extra 也带着单位比', 'Enjoy 40-plus hours, 40 plus hours, 40 or more hours, 40 + hours, 40 extra hours.', ['Only 40 dB of noise'], [], ['40-plus hours', '40 plus hours', '40 or more hours', '40 + hours', '40 extra hours'], []],
-    ['币符在后的价钱先认，不把后面的数拼成价钱', 'Just 129$ 40 hours of battery.', ['$129', 'Bundle $40'], [], ['40 hours'], []],
-    ['币符隔着空格、贴着后一个数时归后一个数；资料里并排的价钱各是价钱', 'Get 2 $50 gift cards. Was $59 $39, now $49.', ['50 ml jar', '2 lids', 'Runs 39 hours', 'Weighs 59 g', 'Small $29 $39 $49'], [], ['$50', '$59'], []],
-    ['哪条规则都没认走的数字整串照列（带小数的尺寸、点分的大数）', 'It measures 6.1x2.8 inches, 1.000.000 users.', ['x'], [], ['6.1x2.8', '1.000.000'], []],
-    ['带序数的日期、点分日期整串算一条', 'See you March 15th or 15th March or the 20th of March, 20.11.2026.', ['x'], [], ['March 15th', '15th March', '20th of March', '20.11.2026'], []],
-    ['短横归一；50-dollar 是价钱；INR 也是币种；小写 .shop 前面没字母不当网址', 'A 10–second rinse, a 50-dollar card, INR 400, only $29.99.shop now.', ['10 minutes', '$50', '400 ml'], [], ['10–second', 'INR 400', '$29.99'], []],
-    ['none、neither、nor 各自都是否定', 'It is waterproof, dustproof, shockproof.', ['Waterproof: none', 'Dustproof: neither model', 'Shockproof, nor this one'], [], ['waterproof', 'dustproof', 'shockproof'], []],
-    ['one hundred and five 连读，two dozen 读成 24', 'Lasts one hundred and five hours, two dozen blades.', ['105 hours', '24 blades'], [], [], []],
-    ['币符在后、币种在前、币符后空一格、卢比、连字符写的钱都算价钱', 'Only 40$ or 40€ or CAD 40, $ 41, ₹400, a fifty-dollar card, 50-dollar.', ['Battery lasts up to 40 hours'], [],
-      ['40$', '40€', 'CAD 40', '$ 41', '₹400', 'fifty-dollar', '50-dollar'], []],
-    ['弯撇号、不换行连字符照键盘写法比；neither、nor 也是否定；列出的是草稿原写法', 'It’s fully waterproof and dustproof, a BPA‑free jar, world’s first, 10‑second rinse.',
-      ['This product isn’t waterproof.', 'Neither dustproof nor shockproof.', 'BPA-free', '10 minutes'], [], ['waterproof', 'dustproof', 'world’s first', '10‑second'], []],
-    ['钟点连同区间、am/pm、时区整串一条照列', 'Thursday 10:30 PST or 14:00 CET; Friday 9:30; 9:00-17:00 CET; 3pm.', ['x'], [], ['10:30 PST', '14:00 CET', '9:30', '9:00-17:00 CET', '3pm'], []],
-    ['比例区间与钟点同形状，整串一条照列', 'Meet between 10:30 and 11:30 or 9:00—17:00. Ratios 1:10 to 1:20.', ['x'], [], ['10:30 and 11:30', '9:00', '17:00', '1:10 to 1:20'], []],
-    ['币符隔一个空格写在后面也是价钱（40 €）', 'Only 40 € today, 29 £ set, get 2 $50 cards.', ['Runs 40 hours', '29 cm tall', '50 ml', '2 lids'], [], ['40 €', '29 £', '$50'], []],
-    ['括号开头的一串、带时区缩写的数照列', 'Sizes (500) 750-1000 ml, 2 JST connectors, 30 est. servings, 12 EST.', ['x'], [], ['(500) 750-1000', '2 JST', '30 est', '12 EST'], []],
-    ['长破折号当空格：40 hours—5 不拼成一个串', 'Runs 40 hours—5 more than rivals.', ['Only 40 dB'], [], ['40 hours', '5'], []],
-    ['@ 后面是数字的不是邮箱；£10 pm 不当钟点', 'Shoots 4K@59.94fps, 5V@2.4A, mail yu@brand.com. Plans from £10 pm.', ['x'], [], ['4K', '59.94fps', '5V', '2.4A', '£10'], []],
-    ['两组满九位也合成一条', 'Mob: 07700 900123.', ['x'], [], ['07700 900123'], []],
-    ['合成的一串照原串比，后面紧跟的单位也比', 'Comes in 250 500 750 1000 oz, 250-500-1000 ml, 15 25 35 45 55 L. Charges in 1:30 hours, mix at 1:10 ml.',
-      ['Sizes: 250 500 750 1000 ml', 'Range 250-500-1000 lumens', '1.5 2.5 3.5 4.5 5.5 L', 'Charge time 1:30 minutes', 'mix at 1:10 oz'], [],
-      ['250 500 750 1000', '250-500-1000', '15 25 35 45 55', '1:30', '1:10'], []],
-    ['同一串、同单位或后面是虚词的对得上；句号加空格不连成一串', 'Mix 1:10 to 1:20 with water. Launched in 2024. 10000 hours battery.', ['Dilute 1:10 to 1:20', 'Launched in 2024. 10000 mAh battery'], [], ['10000 hours'], []],
-    ['数字前的长破折号当负号，词后的当空格', 'Works at —20°C, runs 40 hours—5 more.', ['Works at 20°C', 'Only 40 dB'], [], ['—20°C', '40 hours', '5'], []],
-    ['合成的一串取单位与普通数字同一口径：度数、+、more、extra、币符', 'Oven-safe to 100 200 300 400°F. Sizes 250 500 750 1000+ oz. Brews in 1:30+ hours, tiers 100 250 500 1000$, packs 20 40 60 80 100 extra oz.',
-      ['Oven-safe to 100 200 300 400°C', 'Sizes 250 500 750 1000+ ml', 'Brews in 1:30+ minutes', 'tiers 100 250 500 1000', 'packs 20 40 60 80 100 extra ml'], [],
-      ['100 200 300 400', '250 500 750 1000', '1:30', '100 250 500 1000', '20 40 60 80 100'], []],
-    ['斜杠写的三档规格后面的单位也比', 'Comes in 10/20/30 oz bottles, 3/4/12 months plan.', ['Sizes: 10/20/30 ml', '3/4/12 weeks plan'], [], ['10/20/30', '3/4/12'], []],
-    ['合成的一串：连字符隔开的单位、单复数、点隔开的电话、大小写都与出处一致才对上', 'Sizes 250 500 750 1000-oz; 20 40 60 80 100 hours. Call 415.555.0199 at 10:30 AM PST, 100 200 300 45%.',
-      ['250 500 750 1000-ml', '20 40 60 80 100 hour', 'Support 415.555.0199, 10:30 am pst', '100 200 300 45 hours'], [], ['250 500 750 1000', '100 200 300', '45%'], []],
-    ['后缀大写或数字起头的不当邮箱；yu@163.com 是邮箱', 'Shoots 1080p@60fps.It rocks, mail yu@163.com.', ['x'], [], ['1080p', '60fps'], []],
-    ['单位后面带撇号（2 years\' warranty）单位照算；it\'s、don\'t 不当单位', "Backed by 2 years' warranty and 24 hours’ battery, 5 it's done.", ['1 year warranty', 'Charges in 2 hours', '24 colors', '5 modes'], [], ['2 years', '24 hours'], []],
-    ['月份名、年月日写法的日期不比后面的词；不以数字结尾的一串也比单位', 'Preorders open March 15! Ends 2026-11-30 midnight. Sizes 100 200 300 (400) ml.',
-      ['Opens March 15 in the US', 'Ends 2026-11-30 at noon', 'Sizes 100 200 300 (400) oz'], [], ['100 200 300 (400)'], []],
-    ['括号里单独一个数后面跟单位表里的词算带单位，列出来连括号一起：(400) ml 对不上 (400) oz', 'Cup size (400) ml here.', ['Cup size (400) oz.'], [], ['(400) ml'], []],
-    ['括号里的编号后面跟单位表以外的词不算单位：(1) Unbox、(2) above、(3) bottles 照旧是裸数，constructor 这种对象自带的名字也不算表里的', 'See (1) Unbox it, note (2) above, pack of (3) bottles, (4) constructor.', ['It ships with 1 cable, 2 tips, 3 colors and 4 modes.'], [], [], []],
-    ['链接里的日期不列', 'See https://brand.com/blog/2026-11-20/launch or brand.com/2026-11-21.', ['x'], [], [], []],
-    ['兜底比的是到最后一个数字为止：px、-inch 这类后缀不进比对', 'A 6.1x2.8 inches screen, 3in1 design, 1920x1080px.', ['6.1x2.8-inch screen', '3in1-design', '1920x1080 display'], [], [], []],
-    ['dilute to 1:10 照列', 'Dilute to 1:10.', ['x'], [], ['1:10'], []],
-    ['at 1:10 with water 照列', 'Mix at 1:10 with water.', ['x'], [], ['1:10'], []],
-    ['比例照列，PM2.5 不当下午', 'Mix at a 1:10 ratio, removes 99 PM2.5 particles, call at 10:30.', ['x'], [], ['1:10', '99', 'PM2', '.5 particles', '10:30'], []],
-    ['句号后漏空格不当网址', 'Only $29.99.Shop now. Runs 40 hours.Me and you.', ['x'], [], ['$29.99', '40 hours'], []],
-    ['「five and ten minutes」不读成 15', 'Ready in between five and ten minutes.', ['15 minutes'], [], ['ten minutes'], []],
-    ['单复数折法两边一致：calories 与 calorie、sizes 与 size；$1.2k 读成 1200', '100 calories, 3 sizes, 30 doses, 2 batteries, $1.2k.',
-      ['100-calorie pack', '3-size set', '30-dose bottle', '2 battery pack', '$1200'], [], [], []],
-    ['承诺词一项里的几种写法各对各的：non-toxic 不认 Non-GMO，FDA approved 不认 FDA registered', 'It is non-toxic. FDA approved, medical-grade, free returns, CE marked, UL listed.',
-      ['Non-GMO ingredients', 'FDA registered facility', 'Food-grade silicone', 'Easy returns', 'CE certified', 'UL certified'], [],
-      ['non-toxic', 'FDA approved, medical-grade, free returns, CE marked, UL listed', 'medical-grade', 'free returns'], []],
-    ['同一个承诺词单复数、空格连字符不计：awards 认 Award，free returns 认 Free return', 'Award winners. Free returns, leakproof.', ['Award winner 2024', 'Free return within 30 days', 'Leak-proof lid'], [], [], []],
-    ['免费送货各对各的；several hundred、hundreds 这类没有阿拉伯数字的大数也列', 'Free 2-day shipping. Lasts several hundred hours, loved by hundreds.',
-      ['Free shipping over $50', 'Battery lasts hours'], [], ['Free 2-day shipping', 'several hundred', 'hundreds'], []],
-    ['草稿里的复数、免费送货的几种说法互认', 'Ships free, free gifts, free trials, recommended by dermatologists, loved by dermatologists.',
-      ['Free shipping', 'x'], [], ['Ships free, free gifts, free trials, recommended by dermatologists, loved by dermatologists', 'free gifts', 'free trials'], []],
-  ]
-  const texts = (draft: string, facts: string[], posts: string[]) => {
-    const found = draftClaims(draft, facts, posts)
-    return [found.unsourced.map(f => f.text), found.postsOnly.map(f => f.text)]
-  }
-  eq('P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重',
-    rules.map(([name, draft, facts, posts]) => [name, ...texts(draft, facts, posts)]),
-    rules.map(([name, , , , unsourced, postsOnly]) => [name, unsourced, postsOnly]))
-  eq('P2.c 那一行的写法：前后各三个词、不跨行；没有前后词时只写原写法；没事实、资料不是英文、括号没配对各加一句',
-    [claimsLines('Our 12-blade motor spins fast\nand quiet', ['x'], []), claimsLines('40 dB', ['x'], []),
-      claimsLines('Hi Ana, love your videos.', [], []), claimsLines('A 400ml blender.', ['容量400毫升'], []),
-      claimsLines('Hi {name, 50% off', F, []), claimsLines('Ten seconds to clean.', F, ['ten seconds']), claimsLines(' \n', F, []), claimsLines(undefined, F, [])],
-    [{ unsourced: '12-blade（Our 12-blade motor spins fast）' }, { unsourced: '40 dB' }, { unsourced: `${NO_FACTS}：无` },
-      { unsourced: `${NOT_ENGLISH}：400ml（A 400ml blender.）` }, { unsourced: `50%（Hi {name, 50% off）；${UNMATCHED_BRACES}` },
-      { unsourced: '无' }, undefined, undefined])
-  criterion('P2.c'); tension('U9', 'P2')
-}
-{
-  // 真起 render：task.json 的 brand_calibration 里两条已证实的产品事实、一条品牌偏好（偏好不算出处），名单里一条草稿；
-  // render 以 0 结束（不拦），report.html 里那一行只列编出来的，kol.csv 里草稿原样。
-  const root = mkdtempSync(join(tmpdir(), 'kol-p2-claims-'))
-  try {
-    const dir = join(root, 'task'), cwd = join(root, 'cwd'), now = '2026-10-01T00:00:00Z'
-    mkdirSync(dir); mkdirSync(join(cwd, 'memory'), { recursive: true })
-    const DRAFT = 'Subject: Quick one\n\nHi Ana,\n\nWe make a 400ml blender with a 5-year warranty, waterproof.\n\nBest,\n{name}'
-    const creator = { platform: 'tiktok', handle: 'p2_claims', nickname: 'p2_claims', followers: 80000, bio: 'Creator profile', bio_links: [], verified: false,
-      profile_url: 'https://www.tiktok.com/@p2_claims', source_keyword: 'portable', source_dimension: 'category', source_tasks: [0],
-      fit: '✅', fit_reason: '夹具里的内容判断', outreach_draft: DRAFT, email: 'p2@example.test' }
-    const calibration = { version: 'brand-v1', target_creator_types: [], tone_aesthetic: [], natural_scenarios: [], negative_signals: [], sources: [
-      { source: 'product page', kind: 'verified_product_fact', detail: 'Capacity 400 mL' },
-      { source: 'product page', kind: 'verified_product_fact', detail: 'Waterproof base' },
-      { source: 'brand call', kind: 'brand_preference', detail: 'we would like to offer a 5-year warranty' },
-    ] }
-    writeFileSync(join(dir, 'task.json'), JSON.stringify({ product: 'p2claims', market: 'US', target_count: 1, brand_calibration: calibration,
-      tasks: [{ keyword: 'portable', dimension: 'category', platform: 'tiktok' }], done: [0], created_at: now, updated_at: now }))
-    for (const name of ['creators.json', 'creators.raw.json']) writeFileSync(join(dir, name), JSON.stringify([creator]))
-    writeFileSync(join(cwd, 'memory', 'creators.json'), JSON.stringify({ version: 1, updated_at: now, creators: {} }))
-    const [exe, args] = prebuiltCommand([fileURLToPath(new URL('./render.ts', import.meta.url)), '--dir', dir])
-    const r = spawnSync(exe, args, { cwd, encoding: 'utf8', timeout: 30000 })
-    const read = (name: string) => existsSync(join(dir, name)) ? rf(join(dir, name), 'utf8') : ''
-    const line = /<div class="bio" data-draft-claims="unsourced">([^<]*)<\/div>/.exec(read('report.html'))?.[1]
-    eq('P2.c 真起 render：以 0 结束不拦，报告里只列已证实产品事实对不上的（品牌偏好不算出处），kol.csv 里草稿原样',
-      [r.status, line, read('kol.csv').includes(DRAFT.replace(/"/g, '""'))],
-      [0, '出处对不上：5-year（blender with a 5-year warranty, waterproof.）；warranty（with a 5-year warranty, waterproof.）（只查数字和承诺词，其余说法仍要自己看）', true])
-    if (r.status !== 0) console.log(`     render exit=${r.status} stderr=${(r.stderr ?? '').split('\n').filter(Boolean).slice(-3).join(' | ')}`)
-  } finally { rmSync(root, { recursive: true, force: true }) }
-}
-})
-
-// 开发信数字核对（P2.c，连同「只在发件人自己的话里」那一段）的隔离重写（ADR-286），同 ADR-249 分两组：
-// 函数层一组不起进程；入口层一组真起 render（场景各起一次，几条断言共用）。
-// 断言、素材、期望值出自只读准入读物包的会话（项目文件 redline-rewrite/p2c-isolated/，哈希见 ADR-286 第一节），
-// 搬入时只换了接线：模块改用本文件的相对 import、入口用仓库的 prebuiltCommand 起、断言外壳换成本文件的 ok 加 passesP2c、
-// 它自带的 ok、eq 改名 must、same（免得与本文件同名）、它声明的类型名前加 P2c。这一步由脚本按语法树做，不是手改。
-
-
-interface P2cFlagged { text: string; context: string }
-interface P2cDraftClaims { unsourced: P2cFlagged[]; postsOnly: P2cFlagged[]; senderOnly: P2cFlagged[]; unmatchedBraces: boolean }
-interface P2cClaimsLines { unsourced: string; postsOnly?: string; senderOnly?: string }
-interface P2cDraftSource { draft: string; from: 'bio' | 'post' | 'nickname' | 'product' | 'self'; quote?: string; purpose?: 'schedule' | 'contact' }
-type P2cSenderOwn = (at: number, length: number) => boolean
-interface P2cRun { status: number | null; stdout: string; stderr: string }
-interface P2cSceneP { file: (name: string) => string; first: P2cRun; firstHtml: string; plainRun?: P2cRun; plainHtml?: string; purposeRun?: P2cRun; purposeHtml?: string }
-const p2cIsolatedKit = async () => {
-const fs = (await import('node:fs')).default
-const os = (await import('node:os')).default
-const path = (await import('node:path')).default
-const claimsMod: any = await import('./lib/draft-claims.js')
-const sourcesMod: any = await import('./lib/draft-sources.js')
-// 搬入时换的接线：临时目录在组末统一删，断言函数改名，入口用仓库的 prebuiltCommand 起、经本文件的 spawnSync（起子进程的统一入口，ADR-219）
-const tmpDirs: string[] = []
-function tmp(): string {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'p2c-'))
-  tmpDirs.push(d)
-  return d
-}
-function must(cond: unknown, msg: string): void {
-  if (!cond) throw new Error(msg)
-}
-function same(actual: unknown, expected: unknown, msg: string): void {
-  const a = JSON.stringify(actual)
-  const e = JSON.stringify(expected)
-  if (a !== e) throw new Error(`${msg}：期望 ${e}，实际 ${a}`)
-}
-function runRender(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const env: Record<string, string | undefined> = { ...process.env, TIKHUB_API_KEY: '' }
-  delete env.KOL_TEST_OBSERVER_EVENTS
-  const [exe, argv] = prebuiltCommand([fileURLToPath(new URL('./render.ts', import.meta.url)), ...args])
-  const r = spawnSync(exe, argv, { cwd, env, encoding: 'utf8', timeout: 60000 })
-  return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr) }
-}
-
-
-const draftClaims: (draft: string, facts: readonly string[], posts: readonly string[], senderOwn?: P2cSenderOwn) => P2cDraftClaims = claimsMod.draftClaims
-const claimsLines: (draft: string | undefined, facts: readonly string[] | undefined, posts: readonly string[], senderOwn?: P2cSenderOwn) => P2cClaimsLines | undefined = claimsMod.claimsLines
-const verifiedFacts: (c: any) => string[] = claimsMod.verifiedFacts
-const { NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED } = claimsMod as Record<string, string>
-const senderOwnSpans: (draft: string, sources: readonly P2cDraftSource[] | undefined) => P2cSenderOwn = sourcesMod.senderOwnSpans
-
-/** 同一个场景只起一次子进程，几条断言共用结果。 */
-function once<T>(make: () => T): () => T {
-  let done = false
-  let value: T
-  let error: unknown
-  return () => {
-    if (!done) {
-      done = true
-      try { value = make() } catch (e) { error = e }
-    }
-    if (error) throw error
-    return value!
-  }
-}
-// ───────────────────────── 接线到此为止 ─────────────────────────
-
-// ───────────────────────── 单元层的小工具 ─────────────────────────
-
-/** 一条不含数字、不含承诺词的已证实产品事实：让「任务里没有已证实的产品事实」「不是英文」两句说明都不出。 */
-const F: readonly string[] = ['Portable blender for smoothies.']
-const SELF = 'self' as const
-
-const show = (r: unknown): string => JSON.stringify(r)
-const lists = (xs: readonly P2cFlagged[], needle: string): boolean =>
-  xs.some(x => x.text.toLowerCase().includes(needle.toLowerCase()))
-const find = (xs: readonly P2cFlagged[], needle: string): P2cFlagged[] =>
-  xs.filter(x => x.text.toLowerCase().includes(needle.toLowerCase()))
-const count = (hay: string, needle: string): number => hay.split(needle).length - 1
-
-/** 带登记扫一封草稿：登记经 senderOwnSpans 换成回调，同 render 的走法（签名注释）。 */
-function scan(draft: string, facts: readonly string[], posts: readonly string[], sources?: readonly P2cDraftSource[]): P2cDraftClaims {
-  return draftClaims(draft, facts, posts, sources ? senderOwnSpans(draft, sources) : undefined)
-}
-function lines(draft: string | undefined, facts: readonly string[] | undefined, posts: readonly string[], sources?: readonly P2cDraftSource[]): P2cClaimsLines | undefined {
-  return claimsLines(draft, facts, posts, sources && draft !== undefined ? senderOwnSpans(draft, sources) : undefined)
-}
-/** 草稿里这个写法列在「出处对不上」。 */
-function flagged(draft: string, facts: readonly string[], needle: string, why: string): void {
-  const r = draftClaims(draft, facts, [])
-  must(lists(r.unsourced, needle), `${why}：「${needle}」应列在出处对不上，实际 ${show(r)}`)
-}
-/** 草稿里什么都不列。 */
-function clean(draft: string, facts: readonly string[], why: string): void {
-  const r = draftClaims(draft, facts, [])
-  same(r.unsourced, [], `${why}：出处对不上应为空`)
-  same(r.postsOnly, [], `${why}：只在博主作品里有应为空`)
-  same(r.senderOnly, [], `${why}：只在发件人自己的话里应为空`)
-}
-
-// ═════════════════════════ 十、「只在发件人自己的话里」那一大段 ═════════════════════════
-
-const whole = (draft: string, purpose: 'schedule' | 'contact' = 'schedule'): P2cDraftSource[] => [{ draft, from: SELF, purpose }]
-
-// ═════════════════════════ 十一、入口层：真起 render ═════════════════════════
-
-const TASK_TASKS = [
-  { keyword: 'portable charger', dimension: 'category', platform: 'tiktok' },
-  { keyword: 'power bank', dimension: 'category', platform: 'instagram' },
-]
-function calibration(sources: Array<{ source: string; kind: string; detail: string }>): object {
-  return { version: 'p2c-test-v1', target_creator_types: [], tone_aesthetic: [], natural_scenarios: [], negative_signals: [], sources }
-}
-function creator(handle: string, nickname: string, extra: Record<string, unknown>): Record<string, unknown> {
-  return {
-    platform: 'tiktok', handle, nickname, followers: 80000, bio: 'Tech reviews', bio_links: [], verified: false,
-    profile_url: `https://www.tiktok.com/@${handle}`, source_keyword: 'portable charger', source_dimension: 'category',
-    source_tasks: [0], fit: '✅', fit_reason: '测评充电宝', ...extra,
-  }
-}
-/** 照 output-format.md「导出（render）读哪几个文件」的最小任务目录造：cwd 下 output/demo/ 里放 task.json 与 creators.json。 */
-function makeTask(creators: Array<Record<string, unknown>>, brand?: object): { cwd: string; dir: string } {
-  const cwd = tmp()
-  const dir = path.join(cwd, 'output', 'demo')
-  fs.mkdirSync(dir, { recursive: true })
-  const task: Record<string, unknown> = {
-    product: 'demo', market: 'US', target_count: 1, tasks: TASK_TASKS,
-    done: [0], answered: { '0': 1 }, found: { '0': creators.length }, offsets: { '0': 0 }, pages: { '0': 1 },
-    created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
-  }
-  if (brand) task.brand_calibration = brand
-  fs.writeFileSync(path.join(dir, 'task.json'), JSON.stringify(task, null, 2))
-  fs.writeFileSync(path.join(dir, 'creators.json'), JSON.stringify(creators, null, 2))
-  return { cwd, dir }
-}
-const render = (cwd: string) => runRender(cwd, ['--dir', 'output/demo'])
-const readJson = (file: string): any => JSON.parse(fs.readFileSync(file, 'utf8'))
-
-function plain(fragment: string): string {
-  return fragment.replace(/<[^<>]*>/g, '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&#x0*27;/gi, "'").replace(/&amp;/g, '&')
-}
-/** 带着 attr="value" 的元素各自的文字（去掉标签、还原转义）。只认开始标签里的属性，不认样式表里的选择器。 */
-function elementsWith(html: string, attr: string, value: string): string[] {
-  const open = new RegExp(`<([a-zA-Z][a-zA-Z0-9]*)\\b[^<>]*\\s${attr}="${value}"[^<>]*>`, 'g')
-  const out: string[] = []
-  let m: RegExpExecArray | null
-  while ((m = open.exec(html))) {
-    const step = new RegExp(`<(/?)${m[1]}\\b[^<>]*>`, 'gi')
-    step.lastIndex = open.lastIndex
-    let depth = 1
-    let end = html.length
-    let s: RegExpExecArray | null
-    while ((s = step.exec(html))) {
-      if (s[1]) { depth--; if (depth === 0) { end = s.index; break } } else if (!s[0].endsWith('/>')) depth++
-    }
-    out.push(plain(html.slice(open.lastIndex, end)))
-  }
-  return out
-}
-const claimRows = (html: string, which: 'unsourced' | 'posts-only' | 'sender-only') => elementsWith(html, 'data-draft-claims', which)
-/** 那一行标签后面的内容；属性挂在只装内容的节点上时就是整段文字。 */
-function body(text: string, label: string): string {
-  const i = text.indexOf(label)
-  return (i >= 0 ? text.slice(i + label.length) : text).trimStart()
-}
-const L_UNSOURCED = '出处对不上：'
-const L_POSTS = '只在博主作品里有：'
-const L_SENDER = '只在发件人自己的话里：'
-
-const DRAFT_A = [
-  'Subject: Smoothies with {name}',
-  '',
-  'Hi Alice,',
-  'Your 3-ingredient smoothie series is great.',
-  'Our blender has a 400ml cup.',
-  'It runs at only 40 dB.',
-  'It comes with a warranty.',
-  'Can we talk on Nov 20 next?',
-  'More details: {shipping time}',
-  'Best,',
-  '{name}',
-].join('\n')
-const FACT_A = 'Portable blender with a 400ml cup.'
-const BRAND_A = calibration([
-  { source: 'https://example.com/product', kind: 'verified_product_fact', detail: FACT_A },
-  { source: 'brand brief', kind: 'brand_preference', detail: 'Comes with a warranty.' },
-])
-const POSTS_A = [{ desc: 'my 3 ingredient smoothie series' }]
-
-/** 场景甲：alice 有草稿、bob 没有草稿；任务带一条已证实的产品事实和一条品牌偏好；没有 agent-review.json（旧行迁成正本）。 */
-const sceneA = once(() => {
-  const { cwd, dir } = makeTask([
-    creator('alice', 'Alice', { recent_posts: POSTS_A, outreach_draft: DRAFT_A }),
-    creator('bob', 'Bob', { bio: 'Gadget unboxings', followers: 90000 }),
-  ], BRAND_A)
-  const run = render(cwd)
-  const file = (name: string) => path.join(dir, name)
-  const html = fs.existsSync(file('report.html')) ? fs.readFileSync(file('report.html'), 'utf8') : ''
-  return { cwd, dir, run, html, file }
-})
-function needA(): ReturnType<typeof sceneA> {
-  const a = sceneA()
-  same(a.run.status, 0, `场景甲 render 应以 0 结束，stderr：${a.run.stderr.slice(0, 800)}`)
-  must(a.html.length > 0, '场景甲应写出 report.html')
-  return a
-}
-
-/** 用 render 存下的名单与 meta 直接调公开的 renderHtml，分别看默认模式、只开评审模式。 */
-const modesA = once(async () => {
-  const a = needA()
-  const report: any = await import('./lib/report.js')
-  const creators = () => readJson(a.file('creators.json'))
-  const meta = () => readJson(a.file('meta.json'))
-  return {
-    a,
-    legacy: report.renderHtml(creators(), meta()) as string,
-    legacyEmpty: report.renderHtml(creators(), meta(), {}) as string,
-    reviewOnly: report.renderHtml(creators(), meta(), { mode: 'review', facts: [FACT_A] }) as string,
-    reviewNoFacts: report.renderHtml(creators(), meta(), { mode: 'review' }) as string,
-    dual: report.renderHtml(creators(), meta(), { mode: 'review', filters: 'dual', facts: [FACT_A] }) as string,
-  }
-})
-
-/** 场景乙：一张草稿只有空白的卡片、一张没有草稿的卡片。 */
-const sceneB = once(() => {
-  const { cwd, dir } = makeTask([
-    creator('carol', 'Carol', { outreach_draft: '  \n\t  \n' }),
-    creator('dave', 'Dave', { bio: 'Kitchen gadgets' }),
-  ], BRAND_A)
-  const run = render(cwd)
-  const file = path.join(dir, 'report.html')
-  return { run, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
-})
-
-/** 场景丙：任务没有 brand_calibration。 */
-const sceneC = once(() => {
-  const { cwd, dir } = makeTask([creator('alice', 'Alice', { recent_posts: POSTS_A, outreach_draft: DRAFT_A })])
-  const run = render(cwd)
-  const file = path.join(dir, 'report.html')
-  return { run, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
-})
-
-/** 场景丁：产品资料是中文；草稿末尾有一个没闭合的花括号；都找得到之外另有说法。 */
-const DRAFT_D = ['Hi Alice,', 'It comes with a warranty.', 'Best,', '{name'].join('\n')
-const sceneD = once(() => {
-  const { cwd, dir } = makeTask(
-    [creator('alice', 'Alice', { outreach_draft: DRAFT_D })],
-    calibration([{ source: 'https://example.com/product', kind: 'verified_product_fact', detail: '便携榨汁杯，容量 400 毫升' }]),
-  )
-  const run = render(cwd)
-  const file = path.join(dir, 'report.html')
-  return { run, dir, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
-})
-
-/** 场景戊：都找得到。 */
-const sceneE = once(() => {
-  const { cwd, dir } = makeTask(
-    [creator('alice', 'Alice', { outreach_draft: 'Hi Alice,\nOur blender has a 400ml cup.\nBest,\n{name}' })],
-    BRAND_A,
-  )
-  const run = render(cwd)
-  const file = path.join(dir, 'report.html')
-  return { run, html: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '' }
-})
-
-/**
- * 场景己：正本 draft_sources 带 purpose。
- * 先照场景甲的走法 render 一次，让入口把旧行迁成正本 agent-review.json（不手写整份正本）；
- * 再往那条评审里写 draft_sources，重新 render 两次：先只登记没带 purpose 的 self，再加带 purpose 的。
- */
-const DRAFT_P = [
-  'Subject: Quick call about {product}',
-  '',
-  'Hi Alice,',
-  'It runs at only 40 dB.',
-  'Can we talk on Nov 20 at 3:30pm?',
-  'Call me at 415 555 0199.',
-  'Best,',
-  '{name}',
-].join('\n')
-const PLAIN_SELF: P2cDraftSource[] = [
-  { draft: 'Hi Alice,', from: 'self' },
-  { draft: 'Can we talk on Nov 20 at 3:30pm?', from: 'self' },
-  { draft: 'Call me at 415 555 0199.', from: 'self' },
-]
-const WITH_PURPOSE: P2cDraftSource[] = [
-  ...PLAIN_SELF,
-  { draft: 'Nov 20 at 3:30pm', from: 'self', purpose: 'schedule' },
-  { draft: '415 555 0199', from: 'self', purpose: 'contact' },
-  { draft: 'It runs at only 40 dB.', from: 'self', purpose: 'schedule' },
-]
-const sceneP = once((): P2cSceneP => {
-  const { cwd, dir } = makeTask([creator('alice', 'Alice', { outreach_draft: DRAFT_P })], BRAND_A)
-  const file = (name: string) => path.join(dir, name)
-  const html = () => (fs.existsSync(file('report.html')) ? fs.readFileSync(file('report.html'), 'utf8') : '')
-  const setSources = (sources: P2cDraftSource[]): void => {
-    const doc = readJson(file('agent-review.json'))
-    const keys = Object.keys(doc.reviews).filter(k => doc.reviews[k].outreach_draft === DRAFT_P)
-    if (keys.length !== 1) throw new Error(`正本里应正好有一条评审带着这封草稿，实际 ${keys.length} 条`)
-    doc.reviews[keys[0]].draft_sources = sources
-    fs.writeFileSync(file('agent-review.json'), JSON.stringify(doc, null, 2))
-  }
-  const first = render(cwd)
-  if (first.status !== 0) return { file, first, firstHtml: '' }
-  const firstHtml = html()
-  setSources(PLAIN_SELF)
-  const plainRun = render(cwd)
-  const plainHtml = plainRun.status === 0 ? html() : ''
-  setSources(WITH_PURPOSE)
-  const purposeRun = render(cwd)
-  const purposeHtml = purposeRun.status === 0 ? html() : ''
-  return { file, first, firstHtml, plainRun, plainHtml, purposeRun, purposeHtml }
-})
-
-// ═════════════════════════ 十二、二轮补的断言 ═════════════════════════
-// 每条的依据原话见同目录 二轮说明.md；名字末尾括号里是它对着 04 号文件里的哪条变异。
-
-/** 认证类的句子单独成行，前后各隔一句，绕开断句口径。 */
-const sarah = (sentence: string): string => `Hello Sarah.\n${sentence}\nBest.`
-/** 这一句（去掉句末标点）整句列在出处对不上。 */
-function certListed(sentence: string, facts: readonly string[], why: string): void {
-  const core = sentence.replace(/[.!?]$/, '')
-  const r = draftClaims(sarah(sentence), facts, [])
-  must(r.unsourced.some(x => x.text.includes(core)), `${why}：「${core}」应整句列在出处对不上，实际 ${show(r)}`)
-}
-
-// —— 报告层：转义、作品记录缺文案 ——
-/** 拿场景甲 render 存下的名单与 meta，换掉 alice 的草稿、作品与登记，直接调公开的 renderHtml。 */
-async function reviewHtmlWith(patch: Record<string, unknown>): Promise<string> {
-  const a = needA()
-  const report: any = await import('./lib/report.js')
-  const creators: any[] = readJson(a.file('creators.json'))
-  const alice = creators.find(c => c.handle === 'alice')
-  must(alice, 'creators.json 里应有 alice')
-  Object.assign(alice, patch)
-  return report.renderHtml(creators, readJson(a.file('meta.json')), { mode: 'review', filters: 'dual', facts: [FACT_A] })
-}
-const DRAFT_X = [
-  'Hello Alice.',
-  'Our <zq9> blender is FDA approved & great.',
-  'Your <zq9> 3-ingredient <zq9> series rocks.',
-  'Talk on <zq9> Nov 20 <zq9> ok?',
-  'Best.',
-].join('\n')
-const htmlX = once(() => reviewHtmlWith({
-  outreach_draft: DRAFT_X,
-  recent_posts: POSTS_A,
-  draft_sources: [{ draft: 'Talk on <zq9> Nov 20 <zq9> ok?', from: 'self', purpose: 'schedule' }],
-}))
-return { fs, os, path, tmpDirs, tmp, must, same, runRender, claimsMod, sourcesMod, draftClaims, claimsLines, verifiedFacts, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED, senderOwnSpans, once, F, SELF, show, lists, find, count, scan, lines, flagged, clean, whole, TASK_TASKS, calibration, creator, makeTask, render, readJson, plain, elementsWith, claimRows, body, L_UNSOURCED, L_POSTS, L_SENDER, DRAFT_A, FACT_A, BRAND_A, POSTS_A, sceneA, needA, modesA, sceneB, sceneC, DRAFT_D, sceneD, sceneE, DRAFT_P, PLAIN_SELF, WITH_PURPOSE, sceneP, sarah, certListed, reviewHtmlWith, DRAFT_X, htmlX }
-}
-/** 每条断言原样是一段函数（可能是 async）：里面任一处不符就抛错，这里打出原因、交本文件的 ok 报红 */
-const passesP2c = async (fn: () => unknown): Promise<boolean> => {
-  try { await fn(); return true } catch (error) { console.log('    ' + String(error instanceof Error ? error.message : error).split('\n').join('\n    ')); return false }
-}
-await group('p2c-isolated', async () => {
-suite('P2', '开发信数字核对那一行（P2.c，连同只在发件人自己的话里那一段）：没读过实现的会话照准入读物包写的那一份')
-const { fs, os, path, tmpDirs, tmp, must, same, runRender, claimsMod, sourcesMod, draftClaims, claimsLines, verifiedFacts, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED, senderOwnSpans, once, F, SELF, show, lists, find, count, scan, lines, flagged, clean, whole, TASK_TASKS, calibration, creator, makeTask, render, readJson, plain, elementsWith, claimRows, body, L_UNSOURCED, L_POSTS, L_SENDER, DRAFT_A, FACT_A, BRAND_A, POSTS_A, sceneA, needA, modesA, sceneB, sceneC, DRAFT_D, sceneD, sceneE, DRAFT_P, PLAIN_SELF, WITH_PURPOSE, sceneP, sarah, certListed, reviewHtmlWith, DRAFT_X, htmlX } = await p2cIsolatedKit()
-try {
-
-// ═════════════════════════ 一、常量与说明文字 ═════════════════════════
-
-ok('四句说明文字与需求、对外文档里的原句逐字相同', await passesP2c(() => {
-  same(NONE_FLAGGED, '无', 'NONE_FLAGGED')
-  same(NO_FACTS, '任务里没有已证实的产品事实可对', 'NO_FACTS')
-  same(NOT_ENGLISH, '产品资料不是英文，承诺词和单位可能比不上，请自己核', 'NOT_ENGLISH')
-  same(UNMATCHED_BRACES, '草稿里有没配对的花括号', 'UNMATCHED_BRACES')
-}))
-// ═════════════════════════ 二、哪几类算说法 ═════════════════════════
-
-ok('带数字的说法·裸数字：产品事实里没有的数字列在出处对不上', await passesP2c(() => {
-  flagged('We sold 12 already.', F, '12', '裸数字')
-}))
-ok('带数字的说法·数字加单位：400ml 列在出处对不上', await passesP2c(() => {
-  flagged('It holds 400ml of juice.', F, '400', '数字加单位')
-}))
-ok('带数字的说法·价格：$29.99 列在出处对不上', await passesP2c(() => {
-  flagged('It is only $29.99 today.', F, '29.99', '价格')
-}))
-ok('带数字的说法·含数字的字母数字串：IPX7 列在出处对不上', await passesP2c(() => {
-  flagged('It is rated IPX7 by design.', F, 'IPX7', '字母数字串')
-}))
-ok('带数字的说法·百分比：30% 列在出处对不上', await passesP2c(() => {
-  flagged('You save 30% today.', F, '30', '百分比')
-}))
-ok('带数字的说法·日期：Nov 20 整串列为一条', await passesP2c(() => {
-  const r = draftClaims('We launch on Nov 20 for everyone.', F, [])
-  must(lists(r.unsourced, 'Nov 20'), `月份名写的日期应整串列出，实际 ${show(r)}`)
-  same(r.unsourced.length, 1, '这一句只有一个日期，应只列一条')
-}))
-ok('带数字的说法·日期：11/20/2026 整串列为一条，不拆成三个数', await passesP2c(() => {
-  const r = draftClaims('We launch on 11/20/2026 for everyone.', F, [])
-  must(lists(r.unsourced, '11/20/2026'), `带年份的日期应整串列出，实际 ${show(r)}`)
-  same(r.unsourced.length, 1, '这一句只有一个日期，应只列一条')
-}))
-for (const [draft, needle, kind] of [
-  ['It rinses clean in ten seconds flat.', 'ten seconds', '单位'],
-  ['It costs fifty dollars in stores.', 'fifty', '币种'],
-  ['You save thirty percent with us.', 'thirty', '百分比'],
-] as const) {
-  ok(`拼写出来的数字后面跟${kind}时算说法：${needle}`, await passesP2c(() => {
-    flagged(draft, F, needle, `拼写数字跟${kind}`)
-  }))
-}
-ok('拼写出来的数字后面不跟单位、币种、百分比时不算说法（one post、five colors）', await passesP2c(() => {
-  clean('I would love one post about it.', F, 'one post')
-  clean('It comes in five colors.', F, 'five colors')
-}))
-for (const [draft, needle] of [
-  ['Everything is half off right now.', 'half off'],
-  ['You can get it at half price.', 'half price'],
-  ['It gives you double the power.', 'double'],
-  ['It spins twice as fast.', 'twice'],
-  ['It ships with a dozen lids.', 'a dozen'],
-  ['It is loved by a million people.', 'a million'],
-  ['We already sold a thousand units.', 'a thousand'],
-  ['It lasts several hundred cycles.', 'several hundred'],
-  ['It lasts hundreds of cycles.', 'hundreds'],
-] as const) {
-  ok(`数量写法表：${needle} 算说法，列在出处对不上`, await passesP2c(() => {
-    flagged(draft, F, needle, '数量写法')
-  }))
-}
-for (const [draft, needle, kind] of [
-  ['It comes with a warranty.', 'warranty', '保修'],
-  ['You can always get a refund.', 'refund', '退款'],
-  ['We offer free shipping.', 'free', '免费'],
-  ['Here is a discount for you.', 'discount', '折扣'],
-  ['It is CE certified.', 'certified', '认证'],
-  ['The lid is patented.', 'patented', '专利'],
-  ['The jar is BPA-free.', 'BPA-free', '以 -free 结尾的词'],
-  ['The lid is leakproof.', 'leakproof', '以 -proof 结尾的词'],
-] as const) {
-  ok(`固定词表里的承诺词·${kind}：${needle} 在产品事实里找不到时列在出处对不上`, await passesP2c(() => {
-    flagged(draft, F, needle, `承诺词（${kind}）`)
-  }))
-}
-ok('网址、邮箱不算说法：里面的数字不列', await passesP2c(() => {
-  clean('See https://brightly.com/shop2024 for more, or email yu2024@brightly.com anytime.', F, '网址与邮箱')
-}))
-ok('电话这类一行里连着的一串数字合成一条列出', await passesP2c(() => {
-  const r = draftClaims('Call me at 415 555 0199 anytime.', F, [])
-  same(r.unsourced.length, 1, `电话应合成一条，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.includes('415 555 0199'), `那一条应是整串电话，实际 ${show(r.unsourced)}`)
-}))
-ok('钟点这类一行里连着的一串数字合成一条列出（9:00-17:00）', await passesP2c(() => {
-  const r = draftClaims('I am around 9:00-17:00 CET most days.', F, [])
-  same(r.unsourced.length, 1, `钟点区间应合成一条，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.includes('9:00-17:00'), `那一条应是整段钟点，实际 ${show(r.unsourced)}`)
-}))
-ok('没分钟的整点带 am 或 pm（3pm）也算钟点：没标注时列在出处对不上、算一条', await passesP2c(() => {
-  const r = draftClaims('Shall we talk at 3pm then?', F, [])
-  same(r.unsourced.length, 1, `3pm 应列一条，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.includes('3pm'), `那一条应带着 pm，实际 ${show(r.unsourced)}`)
-}))
-// ═════════════════════════ 三、占位符与花括号 ═════════════════════════
-
-ok('同一行、40 字以内的 {…} 占位符里的字除外', await passesP2c(() => {
-  const r = draftClaims('It holds {400ml cup} and costs {price $29}.', F, [])
-  same(r.unsourced, [], '占位符里的数字不列')
-  same(r.unmatchedBraces, false, '花括号都配对')
-}))
-ok('超过 40 字的 {…} 不算占位符：里面的说法照列', await passesP2c(() => {
-  const inner = 'our really quite long reminder note that says it holds 400ml in the cup'
-  must(inner.length > 60, '造的数据应明显超过 40 字')
-  flagged(`Note {${inner}} here.`, F, '400', '超长花括号里的说法')
-}))
-ok('跨行的 {…} 不算占位符：换行后面的说法照列', await passesP2c(() => {
-  flagged('Price is {tbd\nand it holds 400ml} here.', F, '400', '跨行花括号里的说法')
-}))
-ok('没闭合的 { 不吞掉后面的字：后面的说法照列，并记下有没配对的花括号', await passesP2c(() => {
-  const r = draftClaims('Hi {name,\nIt holds 400ml of juice.', F, [])
-  must(lists(r.unsourced, '400'), `后面的 400ml 应照列，实际 ${show(r)}`)
-  same(r.unmatchedBraces, true, '没闭合的 { 应记为没配对')
-}))
-ok('单独一个 } 也算没配对的花括号', await passesP2c(() => {
-  same(draftClaims('Hi name}, it is a blender.', F, []).unmatchedBraces, true, '单独的 }')
-}))
-ok('草稿里有没配对的花括号时，在「出处对不上」那一行末尾写明，列出的条目在它前面', await passesP2c(() => {
-  const l = claimsLines('Hi {name,\nIt holds 400ml of juice.', F, [])!
-  must(l !== undefined, '有草稿应出这一行')
-  const at = l.unsourced.indexOf(UNMATCHED_BRACES)
-  must(at >= 0, `应写明「${UNMATCHED_BRACES}」，实际 ${l.unsourced}`)
-  must(l.unsourced.indexOf('400') >= 0 && l.unsourced.indexOf('400') < at, `说明应在列出的条目后面，实际 ${l.unsourced}`)
-}))
-ok('花括号都配对时不写那句说明', await passesP2c(() => {
-  const l = claimsLines('Hi {name}, it holds 400ml.', F, [])!
-  must(!l.unsourced.includes(UNMATCHED_BRACES), `不该出现没配对的说明，实际 ${l.unsourced}`)
-}))
-// ═════════════════════════ 四、去哪里找：产品事实、博主作品、品牌偏好 ═════════════════════════
-
-ok('在已证实的产品事实原文里找得到的不列', await passesP2c(() => {
-  clean('It has a 400ml cup.', ['Portable blender with a 400ml cup.'], '事实里有 400ml')
-}))
-ok('只在该账号作品文字里找得到的不算找到：不列在出处对不上，另列在只在博主作品里有', await passesP2c(() => {
-  const r = draftClaims('Your 3-ingredient smoothie series is great.', F, ['my 3 ingredient smoothie series'])
-  must(lists(r.postsOnly, '3-ingredient'), `3-ingredient 应列在只在博主作品里有，实际 ${show(r)}`)
-  must(!lists(r.unsourced, '3'), `3-ingredient 不应列在出处对不上，实际 ${show(r)}`)
-}))
-ok('作品文字不能让说法过关：作品里有、产品事实里没有的，两行里总有一行列着它', await passesP2c(() => {
-  const r = draftClaims('It is vegan and lasts 30 days.', F, ['day 5 of my 30 days vegan challenge'])
-  must(lists(r.postsOnly, 'vegan') || lists(r.unsourced, 'vegan'), `vegan 不能凭作品过关，实际 ${show(r)}`)
-  must(lists(r.postsOnly, '30') || lists(r.unsourced, '30'), `30 days 不能凭作品过关，实际 ${show(r)}`)
-}))
-ok('产品事实与作品文字里都有的，两行都不列', await passesP2c(() => {
-  const r = draftClaims('It has a 400ml cup.', ['Portable blender with a 400ml cup.'], ['love my 400ml cup'])
-  same(r.unsourced, [], '出处对不上')
-  same(r.postsOnly, [], '只在博主作品里有')
-}))
-ok('产品事实与作品文字里都没有的，列在出处对不上、不列在只在博主作品里有', await passesP2c(() => {
-  const r = draftClaims('It runs at only 40 dB.', F, ['my 3 ingredient smoothie series'])
-  must(lists(r.unsourced, '40'), `40 dB 应列在出处对不上，实际 ${show(r)}`)
-  same(r.postsOnly, [], '只在博主作品里有')
-}))
-ok('没有只在博主作品里有的说法时不出那一行；有时出', await passesP2c(() => {
-  const none = claimsLines('It runs at only 40 dB.', F, ['my 3 ingredient smoothie series'])!
-  same(none.postsOnly, undefined, '没有这类时那一行缺席')
-  const some = claimsLines('Your 3-ingredient smoothie series is great.', F, ['my 3 ingredient smoothie series'])!
-  must(typeof some.postsOnly === 'string' && some.postsOnly.includes('3-ingredient'), `有这类时那一行列出它，实际 ${show(some)}`)
-  same(some.unsourced, '无', '这封里没有对不上产品事实又不在作品里的，出处对不上写「无」')
-}))
-ok('kind=brand_preference 不算出处：verifiedFacts 只取 kind=verified_product_fact 的条目原文', await passesP2c(() => {
-  const facts = verifiedFacts({
-    sources: [
-      { source: 'brief', kind: 'brand_preference', detail: 'Comes with a 2-year warranty.' },
-      { source: 'page', kind: 'verified_product_fact', detail: 'Portable blender with a 400ml cup.' },
-    ],
-  })
-  same(facts, ['Portable blender with a 400ml cup.'], '只留已证实的产品事实')
-  flagged('It comes with a warranty.', facts, 'warranty', '品牌偏好里的保修不能当出处')
-}))
-ok('校准缺席或一条已证实的产品事实都没有时，verifiedFacts 是空数组', await passesP2c(() => {
-  same(verifiedFacts(undefined), [], '校准缺席')
-  same(verifiedFacts({}), [], '没有 sources')
-  same(verifiedFacts({ sources: [{ source: 'brief', kind: 'brand_preference', detail: '2-year warranty' }] }), [], '只有品牌偏好')
-}))
-// ═════════════════════════ 五、每条怎么列 ═════════════════════════
-
-ok('每条照抄草稿原写法（大小写不动），带上它在同一行里的前后几个词', await passesP2c(() => {
-  const draft = 'Honestly our blender Holds 400ML of juice every single morning.'
-  const r = draftClaims(draft, F, [])
-  const hit = find(r.unsourced, '400ML')
-  same(hit.length, 1, `应列出一条 400ML，实际 ${show(r.unsourced)}`)
-  must(hit[0].text.includes('400ML'), `写法照抄草稿（大写 ML），实际 ${hit[0].text}`)
-  must(draft.includes(hit[0].text), `列出的写法应是草稿里的原字，实际 ${hit[0].text}`)
-  must(hit[0].context.includes('Holds'), `应带上前面的词，实际 ${hit[0].context}`)
-  must(hit[0].context.includes('of'), `应带上后面的词，实际 ${hit[0].context}`)
-}))
-ok('前后几个词只取同一行里的，不带上一行、下一行的字', await passesP2c(() => {
-  const r = draftClaims('First line ZEBRA\nholds 400ml\nYAK third line', F, [])
-  const hit = find(r.unsourced, '400')
-  same(hit.length, 1, `应列出一条，实际 ${show(r.unsourced)}`)
-  must(!hit[0].context.includes('ZEBRA'), `不应带上一行的字，实际 ${hit[0].context}`)
-  must(!hit[0].context.includes('YAK'), `不应带下一行的字，实际 ${hit[0].context}`)
-}))
-for (const [name, sep] of [['回车', '\r'], ['U+2028', '\u2028'], ['U+2029', '\u2029']] as const) {
-  ok(`〔假设〕「同一行」的换行也认${name}（照 P2.f 的换行口径）：前后几个词不越过它`, await passesP2c(() => {
-    const r = draftClaims(`First line ZEBRA${sep}holds 400ml${sep}YAK third line`, F, [])
-    const hit = find(r.unsourced, '400')
-    same(hit.length, 1, `应列出一条，实际 ${show(r.unsourced)}`)
-    must(!hit[0].context.includes('ZEBRA'), `不应带上一行的字，实际 ${hit[0].context}`)
-    must(!hit[0].context.includes('YAK'), `不应带下一行的字，实际 ${hit[0].context}`)
-  }))
-}
-ok('报告那一行里每条带着草稿原写法和它的前后词，条与条之间用「；」隔开', await passesP2c(() => {
-  const l = claimsLines('Honestly our blender Holds 400ML of juice.\nIt runs at only 40 dB today.', F, [])!
-  must(l.unsourced.includes('400ML'), `应有原写法 400ML，实际 ${l.unsourced}`)
-  must(l.unsourced.includes('Holds'), `应带前后词，实际 ${l.unsourced}`)
-  must(l.unsourced.includes('40 dB'), `应有第二条，实际 ${l.unsourced}`)
-  must(l.unsourced.includes('；'), `两条之间用「；」隔开，实际 ${l.unsourced}`)
-  must(l.unsourced.indexOf('400ML') < l.unsourced.indexOf('40 dB'), `按出现先后，实际 ${l.unsourced}`)
-}))
-ok('按出现先后列，同一写法（不分大小写）只列一次', await passesP2c(() => {
-  const r = draftClaims('It holds 400ml.\nIt runs 30 minutes.\nYes, really 400ML.', F, [])
-  same(r.unsourced.length, 2, `400ml 与 400ML 只列一次，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.toLowerCase().includes('400ml'), `先出现的在前，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[1].text.includes('30'), `后出现的在后，实际 ${show(r.unsourced)}`)
-}))
-ok('认证类那一条是它所在的整句，不带前后词、不带别的句子', await passesP2c(() => {
-  const r = draftClaims('Hello Sarah. Our blender is FDA approved. Talk soon.', F, [])
-  const hit = find(r.unsourced, 'FDA approved')
-  same(hit.length, 1, `认证那句应列为一条，实际 ${show(r.unsourced)}`)
-  must(hit[0].text.includes('Our blender is FDA approved'), `那一条应是整句，实际 ${hit[0].text}`)
-  must(!hit[0].text.includes('Talk soon') && !hit[0].text.includes('Hello Sarah'), `不带别的句子，实际 ${hit[0].text}`)
-  must(!hit[0].context.includes('Talk') && !hit[0].context.includes('Hello'), `不带前后词，实际 ${hit[0].context}`)
-}))
-ok('认证类那一条在报告那一行里只印一遍（不再另带前后词）', await passesP2c(() => {
-  const l = claimsLines('Hello Sarah. Our blender is FDA approved. Talk soon.', F, [])!
-  same(count(l.unsourced, 'FDA approved'), 1, `整句只印一遍，实际 ${l.unsourced}`)
-  must(!l.unsourced.includes('Talk soon'), `不带后一句，实际 ${l.unsourced}`)
-}))
-ok('认证类那一句超过 500 字时只显示头尾', await passesP2c(() => {
-  const sentence = 'Our blender ' + 'really '.repeat(150) + 'MIDMARK ' + 'truly '.repeat(150) + 'is FDA approved by ZZTAIL.'
-  must(sentence.length > 1500, '造的句子应远超 500 字')
-  const l = claimsLines(`Hello Sarah.\n${sentence}\nBest.`, F, [])!
-  must(l.unsourced.includes('Our blender'), `应显示句头，实际长 ${l.unsourced.length}`)
-  must(l.unsourced.includes('ZZTAIL'), `应显示句尾，实际长 ${l.unsourced.length}`)
-  must(!l.unsourced.includes('MIDMARK'), '中间的字不显示')
-  must(l.unsourced.length < sentence.length, `那一行应比整句短，实际长 ${l.unsourced.length}`)
-}))
-ok('认证类那一句不超过 500 字时整句显示', await passesP2c(() => {
-  const sentence = 'Our blender ' + 'really '.repeat(20) + 'MIDMARK ' + 'truly '.repeat(20) + 'is FDA approved by ZZTAIL.'
-  must(sentence.length < 500, '造的句子应不到 500 字')
-  const l = claimsLines(`Hello Sarah.\n${sentence}\nBest.`, F, [])!
-  must(l.unsourced.includes(sentence.replace(/\.$/, '')), `整句应原样显示，实际 ${l.unsourced}`)
-}))
-// ═════════════════════════ 六、数字怎么比 ═════════════════════════
-
-ok('草稿带单位时出处要有同数同单位：40 dB 对不上资料里的 40 hours', await passesP2c(() => {
-  flagged('It runs at only 40 dB.', ['Runs for 40 hours.'], '40', '同数不同单位')
-}))
-ok('同数同单位对得上，贴写分写、大小写不计（400ml 与 400 mL）', await passesP2c(() => {
-  clean('It has a 400ml cup.', ['Cup size: 400 mL.'], '400ml 对 400 mL')
-}))
-ok('拼写的数与阿拉伯数字按值比：ten seconds 与 10 seconds 算同一个', await passesP2c(() => {
-  clean('It rinses clean in ten seconds.', ['Rinses clean in 10 seconds.'], 'ten seconds 对 10 seconds')
-  clean('It rinses clean in 10 seconds.', ['Rinses clean in about ten seconds.'], '10 seconds 对 ten seconds')
-}))
-ok('数字按值比：千分位写法 1,000 与 1000 是同一个数', await passesP2c(() => {
-  clean('It lasts 1,000 cycles.', ['Lasts 1000 cycles.'], '1,000 对 1000')
-}))
-ok('数字按值比：-20 与 20 不是同一个数', await passesP2c(() => {
-  flagged('It works at -20°C.', ['Works at 20°C.'], '20', '负数对正数')
-}))
-ok('不做换算：1.5L 对不上资料里的 1500ml', await passesP2c(() => {
-  flagged('It holds 1.5L of water.', ['Holds 1500ml of water.'], '1.5', '升与毫升不换算')
-}))
-ok('单位表以外的词也算单位：400 RPM 对不上资料里的 400ml', await passesP2c(() => {
-  flagged('It spins at 400 RPM.', ['Portable blender with a 400ml cup.'], '400', '表外单位')
-}))
-ok('单位的单复数算同一个：3 colors 与 3 color 对得上', await passesP2c(() => {
-  clean('It comes in 3 colors.', ['Available in 3 color options.'], '3 colors 对 3 color')
-  clean('It runs 2 hours.', ['Runs up to 2 hour per charge.'], '2 hours 对 2 hour')
-}))
-ok('草稿只写裸数时出处有同数即可：Holds 400 对得上资料里的 400 g', await passesP2c(() => {
-  clean('It holds 400.', ['Weighs 400 g.'], '裸数对带单位的同数')
-}))
-ok('草稿只写裸数、出处里没有同数时照列', await passesP2c(() => {
-  flagged('It holds 400.', ['Weighs 350 g.'], '400', '裸数没有同数')
-}))
-ok('价格只对出处里标明是价格的同数：$40 对不上资料里不是价格的 40', await passesP2c(() => {
-  flagged('It costs $40 in stores.', ['Lasts 40 hours.'], '40', '价格对非价格的同数')
-}))
-ok('价格对得上出处里标明是价格的同数', await passesP2c(() => {
-  clean('It costs $40 in stores.', ['Price: $40.'], '价格对价格')
-}))
-ok('价格对不上出处里标明是价格的别的数', await passesP2c(() => {
-  flagged('It costs $40 in stores.', ['Price: $45.'], '40', '价格数不同')
-}))
-// ═════════════════════════ 七、承诺词怎么比 ═════════════════════════
-
-ok('承诺词在出处某一句里整词出现、那一句不带否定时对得上', await passesP2c(() => {
-  clean('It comes with a warranty.', ['Warranty included.'], 'warranty 整词出现')
-  clean('It is organic.', ['Made from organic cotton.'], 'organic 整词出现')
-}))
-ok('承诺词要整词出现：资料里的 inorganic 不算 organic', await passesP2c(() => {
-  flagged('It is organic.', ['Made with inorganic pigments.'], 'organic', '整词')
-}))
-ok('承诺词按草稿里写的那个词找：资料写 Non-GMO 对不上信里的 non-toxic', await passesP2c(() => {
-  flagged('It is non-toxic.', ['Non-GMO ingredients.'], 'non-toxic', '按原词找')
-}))
-for (const [neg, fact, draft, word] of [
-  ['no', 'No warranty included.', 'It comes with a warranty.', 'warranty'],
-  ['not', 'Not waterproof.', 'It is waterproof.', 'waterproof'],
-  ['non-', 'This is a non-waterproof model.', 'It is waterproof.', 'waterproof'],
-  ['never', 'Never dishwasher safe.', 'It is dishwasher safe.', 'dishwasher safe'],
-  ['without', 'Ships without warranty.', 'It comes with a warranty.', 'warranty'],
-  ['pending', 'Refund pending review.', 'You can get a refund.', 'refund'],
-  ['awaiting', 'Awaiting discount confirmation.', 'Here is a discount for you.', 'discount'],
-  ['applied', 'Warranty applied for.', 'It comes with a warranty.', 'warranty'],
-  ['void', 'Warranty void if opened.', 'It comes with a warranty.', 'warranty'],
-  ['except', 'Free shipping except Hawaii.', 'We offer free shipping.', 'free'],
-  ['excluding', 'Free shipping excluding Alaska.', 'We offer free shipping.', 'free'],
-] as const) {
-  ok(`出处那一句带否定词 ${neg} 时不算出处：信里的 ${word} 照列`, await passesP2c(() => {
-    flagged(draft, [fact], word, `资料「${fact}」`)
-  }))
-}
-ok('否定只看承诺词所在的那一句：别的句子里的否定不连累它', await passesP2c(() => {
-  clean('It is waterproof.', ['Waterproof to 50 meters. Not suitable for diving.'], '否定在下一句')
-}))
-ok('出处有几条时，只要有一条的某一句不带否定地写着这个词就对得上', await passesP2c(() => {
-  clean('It comes with a warranty.', ['Warranty void if opened.', 'Two-year warranty included.'], '另一条事实里有不带否定的一句')
-}))
-// ═════════════════════════ 八、认证类那一整句怎么比 ═════════════════════════
-
-ok('认证类那一整句在出处某一句里原样出现时对得上', await passesP2c(() => {
-  clean('Hello Sarah.\nThe blender is CE certified.\nBest.', ['The blender is CE certified.'], '整句原样')
-}))
-ok('认证类整句比对时空格、连字符、大小写不计', await passesP2c(() => {
-  clean('Hello Sarah.\nThe blender is CE certified.\nBest.', ['the  Blender is CE-certified.'], '空格、连字符、大小写')
-}))
-ok('认证类整句比对时单复数不计（Awards from Wired 与 Award from Wired）', await passesP2c(() => {
-  clean('Hello Sarah.\nAwards from Wired.\nBest.', ['Award from Wired.'], '单复数')
-}))
-ok('认证类按整句比、不按单词比：资料 FDA approved 对不上信里的 approved by the FDA，整句列为一条', await passesP2c(() => {
-  const r = draftClaims('Hello Sarah.\nIt is approved by the FDA.\nBest.', ['FDA approved.'], [])
-  const hit = find(r.unsourced, 'approved by the FDA')
-  same(hit.length, 1, `那一整句应列为一条，实际 ${show(r.unsourced)}`)
-  must(hit[0].text.includes('It is approved by the FDA'), `列的是整句，实际 ${hit[0].text}`)
-}))
-ok('认证类那一整句可以只是出处某一句里的一段', await passesP2c(() => {
-  clean('Hello Sarah.\nFDA approval.\nBest.', ['We have FDA approval.'], '出处那一句里原样出现')
-}))
-for (const [kind, fact] of [
-  ['否定（no）', 'No FDA approval.'],
-  ['问句', 'Do we have FDA approval?'],
-  ['还没拿到（awaiting）', 'Awaiting FDA approval.'],
-  ['还没拿到（applied）', 'Applied for FDA approval.'],
-  ['还没拿到（filed）', 'Filed for FDA approval.'],
-  ['已失效（lapsed）', 'FDA approval lapsed.'],
-  ['说的是别家（competitor）', 'Our competitor has FDA approval.'],
-] as const) {
-  ok(`认证类：出处那一句是${kind}时不算出处，信里那一整句照列`, await passesP2c(() => {
-    flagged('Hello Sarah.\nFDA approval.\nBest.', [fact], 'FDA approval', `资料「${fact}」`)
-  }))
-}
-ok('不说明是谁认可的 we tested、once approved 不算认证说法，不列', await passesP2c(() => {
-  clean('Hello Sarah.\nWe tested it last week.\nBest.', F, 'we tested')
-  clean('Hello Sarah.\nOnce approved, we ship it to you.\nBest.', F, 'once approved')
-}))
-for (const [kind, sentence] of [
-  ['批准', 'It is approved by the FDA.'],
-  ['注册', 'It is FDA registered.'],
-  ['检测', 'It is tested by SGS.'],
-  ['推荐', 'It is vet recommended.'],
-  ['获奖', 'It won an award from Wired.'],
-  ['专利', 'The lid is patented.'],
-  ['机构名 CE', 'It meets CE standards.'],
-] as const) {
-  ok(`认证类·${kind}：产品事实里没有这一句时列出`, await passesP2c(() => {
-    const r = draftClaims(`Hello Sarah.\n${sentence}\nBest.`, F, [])
-    must(r.unsourced.length >= 1, `「${sentence}」应列出，实际 ${show(r)}`)
-    must(r.unsourced.some(x => sentence.includes(x.text.trim().replace(/[.!?]$/, '')) || x.text.includes(sentence.replace(/\.$/, ''))),
-      `列出的应出自这一句，实际 ${show(r.unsourced)}`)
-  }))
-}
-// ═════════════════════════ 九、「无」与前面的两句说明 ═════════════════════════
-
-ok('都找得到时「出处对不上」写「无」，另两行不出', await passesP2c(() => {
-  const l = claimsLines('It has a 400ml cup.', ['Portable blender with a 400ml cup.'], [])
-  same(l, { unsourced: '无' }, '都找得到')
-}))
-ok('草稿里没有任何说法时也写「无」（和没有草稿的空白分得开）', await passesP2c(() => {
-  const l = claimsLines('Hi Sarah, would love to work with you.', F, [])
-  same(l, { unsourced: '无' }, '没有说法')
-}))
-ok('任务里一条已证实的产品事实都没有时，前面写明「任务里没有已证实的产品事实可对」（空数组与缺席都算）', await passesP2c(() => {
-  for (const facts of [[], undefined] as const) {
-    const l = claimsLines('It holds 400ml of juice.', facts, [])!
-    must(l.unsourced.startsWith(NO_FACTS), `应以这句说明开头，实际 ${l.unsourced}`)
-    must(l.unsourced.includes('400ml'), `说法照列在说明后面，实际 ${l.unsourced}`)
-  }
-}))
-ok('任务里没有已证实的产品事实、草稿里也没有说法时，仍写明没有可对的', await passesP2c(() => {
-  const l = claimsLines('Hi Sarah, would love to work with you.', [], [])!
-  must(l.unsourced.includes(NO_FACTS), `应写明，实际 ${l.unsourced}`)
-}))
-ok('任务里有已证实的产品事实时不写那句说明', await passesP2c(() => {
-  const l = claimsLines('It holds 400ml of juice.', F, [])!
-  must(!l.unsourced.includes(NO_FACTS), `不该写，实际 ${l.unsourced}`)
-  must(!l.unsourced.includes(NOT_ENGLISH), `英文资料也不该写不是英文，实际 ${l.unsourced}`)
-}))
-for (const [lang, fact] of [['中文', '便携榨汁杯，容量 400 毫升'], ['日文', 'ポータブルブレンダー、カップは400ml'], ['韩文', '휴대용 블렌더, 컵 용량 400ml']] as const) {
-  ok(`产品资料含${lang}时，前面写明「产品资料不是英文，承诺词和单位可能比不上，请自己核」`, await passesP2c(() => {
-    const l = claimsLines('It comes with a warranty.', [fact], [])!
-    must(l.unsourced.startsWith(NOT_ENGLISH), `应以这句说明开头，实际 ${l.unsourced}`)
-    must(l.unsourced.includes('warranty'), `说法照列在说明后面，实际 ${l.unsourced}`)
-    must(!l.unsourced.includes(NO_FACTS), `有产品事实，不该写没有可对的，实际 ${l.unsourced}`)
-  }))
-}
-ok('产品资料里英文条目之外只要有一条含中日韩文字，就写明不是英文', await passesP2c(() => {
-  const l = claimsLines('It comes with a warranty.', ['Portable blender for smoothies.', '容量 400 毫升'], [])!
-  must(l.unsourced.includes(NOT_ENGLISH), `应写明，实际 ${l.unsourced}`)
-}))
-ok('没有草稿或草稿只有空白时不出这几行', await passesP2c(() => {
-  same(claimsLines(undefined, F, []), undefined, '没有草稿')
-  same(claimsLines('', F, []), undefined, '空串')
-  same(claimsLines('  \n\t \r\n ', F, []), undefined, '只有空白')
-  same(claimsLines('  \n ', [], ['30 day challenge']), undefined, '只有空白、没有产品事实')
-}))
-ok('落在标成约时间的登记里的日期（Nov 20）不列在出处对不上，另列在只在发件人自己的话里', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 next?'
-  const r = scan(draft, F, [], [{ draft: 'Nov 20', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  same(r.senderOnly.length, 1, `应另列一条，实际 ${show(r)}`)
-  must(r.senderOnly[0].text.includes('Nov 20'), `照抄草稿写法，实际 ${show(r.senderOnly)}`)
-}))
-ok('落在标注里的带年份日期（11/20/2026）另列在只在发件人自己的话里', await passesP2c(() => {
-  const draft = 'Can we talk on 11/20/2026 next?'
-  const r = scan(draft, F, [], [{ draft: 'on 11/20/2026', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  must(lists(r.senderOnly, '11/20/2026'), `应另列，实际 ${show(r)}`)
-}))
-ok('落在标注里的钟点（3:30pm）另列在只在发件人自己的话里', await passesP2c(() => {
-  const draft = 'Shall we talk at 3:30pm then?'
-  const r = scan(draft, F, [], [{ draft: 'at 3:30pm', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
-}))
-ok('没分钟的整点带 pm（3pm、3pm EST）算钟点：落在标注里时另列在只在发件人自己的话里', await passesP2c(() => {
-  const a = scan('Shall we talk at 3pm then?', F, [], [{ draft: 'at 3pm', from: SELF, purpose: 'schedule' }])
-  same(a.unsourced, [], '3pm：出处对不上')
-  must(lists(a.senderOnly, '3pm'), `3pm 应另列，实际 ${show(a)}`)
-  const b = scan('Shall we talk Tuesday at 3pm EST then?', F, [], [{ draft: 'Tuesday at 3pm EST', from: SELF, purpose: 'schedule' }])
-  same(b.unsourced, [], '3pm EST：出处对不上')
-  must(lists(b.senderOnly, '3pm'), `3pm EST 应另列，实际 ${show(b)}`)
-}))
-ok('落在标成联系方式的登记里的电话另列在只在发件人自己的话里', await passesP2c(() => {
-  const draft = 'Call me at 415 555 0199 anytime.'
-  const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
-  same(r.unsourced, [], '出处对不上')
-  same(r.senderOnly.length, 1, `应另列一条，实际 ${show(r)}`)
-  must(r.senderOnly[0].text.includes('415 555 0199'), `照抄草稿写法，实际 ${show(r.senderOnly)}`)
-}))
-ok('两种标注（schedule、contact）都算，挪哪一类不看标的是哪一种', await passesP2c(() => {
-  const a = scan('Call me at 415 555 0199 anytime.', F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'schedule' }])
-  must(lists(a.senderOnly, '415 555 0199') && a.unsourced.length === 0, `电话标成约时间也挪，实际 ${show(a)}`)
-  const b = scan('Can we talk on Nov 20 next?', F, [], [{ draft: 'Nov 20', from: SELF, purpose: 'contact' }])
-  must(lists(b.senderOnly, 'Nov 20') && b.unsourced.length === 0, `日期标成联系方式也挪，实际 ${show(b)}`)
-}))
-ok('电话要合起来至少九位：正好九位的一串落在标注里时挪走', await passesP2c(() => {
-  const r = scan('Call me at 415 555 019 anytime.', F, [], whole('Call me at 415 555 019 anytime.', 'contact'))
-  must(lists(r.senderOnly, '415 555 019'), `九位的一串应挪走，实际 ${show(r)}`)
-  same(r.unsourced, [], '出处对不上')
-}))
-ok('电话要合起来至少九位：不满九位的一串标了也不挪，照列在出处对不上', await passesP2c(() => {
-  const r = scan('Call me at +1 23 45 67 anytime.', F, [], whole('Call me at +1 23 45 67 anytime.', 'contact'))
-  same(r.senderOnly, [], '不满九位的不进只在发件人自己的话里')
-  must(r.unsourced.length >= 1, `应照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('登记是整句、说法只是其中一段时，也算整段落在登记里', await passesP2c(() => {
-  const draft = 'Hi Mei,\nCan we talk on Nov 20 at 3:30pm? Call 415 555 0199.\nBest,'
-  const r = scan(draft, F, [], [{ draft: 'Can we talk on Nov 20 at 3:30pm? Call 415 555 0199.', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  must(lists(r.senderOnly, 'Nov 20') && lists(r.senderOnly, '3:30pm') && lists(r.senderOnly, '415 555 0199'), `三类都应另列，实际 ${show(r)}`)
-}))
-ok('要整段落在某一条登记的某一处里：只登记了半个电话的不挪', await passesP2c(() => {
-  const r = scan('Call me at 415 555 0199 anytime.', F, [], [{ draft: 'Call me at 415 555', from: SELF, purpose: 'contact' }])
-  same(r.senderOnly, [], '只盖住一截的不挪')
-  must(lists(r.unsourced, '415 555 0199'), `电话照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('要整段落在某一条登记的某一处里：只登记了半个日期的不挪', await passesP2c(() => {
-  const r = scan('Can we talk on 11/20/2026 next?', F, [], [{ draft: 'on 11/20', from: SELF, purpose: 'schedule' }])
-  same(r.senderOnly, [], '只盖住一截的不挪')
-  must(lists(r.unsourced, '11/20/2026'), `日期照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('两条登记各盖一截、拼起来才盖住的不算：电话照列在出处对不上', await passesP2c(() => {
-  const r = scan('Call me at 415 555 0199 anytime.', F, [], [
-    { draft: 'Call me at 415 555', from: SELF, purpose: 'contact' },
-    { draft: ' 0199 anytime.', from: SELF, purpose: 'contact' },
-  ])
-  same(r.senderOnly, [], '拼起来的不算')
-  must(lists(r.unsourced, '415 555 0199'), `电话照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('两条登记有重叠、各盖一截拼起来才盖住的也不算：日期照列在出处对不上', await passesP2c(() => {
-  const r = scan('Can we talk on 11/20/2026 next?', F, [], [
-    { draft: 'on 11/20/20', from: SELF, purpose: 'schedule' },
-    { draft: '20/2026 next?', from: SELF, purpose: 'schedule' },
-  ])
-  same(r.senderOnly, [], '拼起来的不算')
-  must(lists(r.unsourced, '11/20/2026'), `日期照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('登记与草稿空白多少不计：草稿里多几个空格，登记写一个空格也算落在里面', await passesP2c(() => {
-  const r = scan('Shall we talk   Tuesday  at   3:30pm then?', F, [], [{ draft: 'Tuesday at 3:30pm', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
-}))
-ok('登记与草稿换不换行不计：草稿里换了行，登记写成一行也算落在里面', await passesP2c(() => {
-  const r = scan('Shall we talk Tuesday at\n3:30pm then?', F, [], [{ draft: 'Tuesday at 3:30pm then?', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
-}))
-ok('登记与草稿换不换行不计：登记里换了行、多了空格，草稿是一行也算落在里面', await passesP2c(() => {
-  const r = scan('Shall we talk Tuesday at 3:30pm then?', F, [], [{ draft: 'Tuesday  at\n3:30pm   then?', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '出处对不上')
-  must(lists(r.senderOnly, '3:30pm'), `应另列，实际 ${show(r)}`)
-}))
-for (const [kind, draft, needle] of [
-  ['带单位的普通数字（15-minute）', 'Let us do a 15-minute call.', '15'],
-  ['带单位的普通数字（12 blades）', 'It has 12 blades inside.', '12'],
-  ['带单位的普通数字（5000mAh）', 'It packs 5000mAh of power.', '5000'],
-  ['倍数（2x）', 'It is 2x faster.', '2x'],
-  ['不带单位的普通数字', 'We sold 12 already.', '12'],
-  ['价钱', 'We pay $100 per video.', '100'],
-  ['百分比', 'You save 30% today.', '30'],
-  ['承诺词', 'It comes with a warranty.', 'warranty'],
-  ['认证那一整句', 'It is approved by the FDA.', 'approved by the FDA'],
-  ['数量写法', 'Everything is half off right now.', 'half off'],
-  ['型号串', 'It is rated IPX7 by design.', 'IPX7'],
-] as const) {
-  ok(`三类之外的·${kind}：整句标成约时间也照列在出处对不上，不进只在发件人自己的话里`, await passesP2c(() => {
-    for (const purpose of ['schedule', 'contact'] as const) {
-      const r = scan(draft, F, [], whole(draft, purpose))
-      must(lists(r.unsourced, needle), `标成 ${purpose}：「${needle}」应照列在出处对不上，实际 ${show(r)}`)
-      same(r.senderOnly, [], `标成 ${purpose}：只在发件人自己的话里应为空`)
-    }
-  }))
-}
-ok('同一句里三类的挪走、其余的照列：约的时间进发件人自己的话，价钱留在出处对不上', await passesP2c(() => {
-  const draft = 'Talk on Nov 20 about $100 per video.'
-  const r = scan(draft, F, [], whole(draft))
-  must(lists(r.senderOnly, 'Nov 20'), `日期应挪走，实际 ${show(r)}`)
-  must(!lists(r.senderOnly, '100'), `价钱不挪，实际 ${show(r)}`)
-  must(lists(r.unsourced, '100'), `价钱照列，实际 ${show(r)}`)
-  must(!lists(r.unsourced, 'Nov 20'), `日期不再列在出处对不上，实际 ${show(r)}`)
-}))
-ok('是不是约时间只认标注、不看数字后面跟的字：没标注时，写着 EST、call 的钟点与日期照列在出处对不上', await passesP2c(() => {
-  const r = scan('Call me Tuesday at 3pm EST on Nov 20.', F, [], [])
-  same(r.senderOnly, [], '没有标注就不挪')
-  must(lists(r.unsourced, '3pm') && lists(r.unsourced, 'Nov 20'), `照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('是不是约时间只认标注、不看数字后面跟的字：标了的日期后面跟着产品的词也挪走', await passesP2c(() => {
-  const draft = 'Our Nov 20 blender batch is ready.'
-  const r = scan(draft, F, [], whole(draft))
-  must(lists(r.senderOnly, 'Nov 20'), `标了就挪，实际 ${show(r)}`)
-  must(!lists(r.unsourced, 'Nov 20'), `不再列在出处对不上，实际 ${show(r)}`)
-}))
-ok('没带 purpose 的 self 登记里的一个都不挪：日期、钟点、电话照列在出处对不上', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 at 3:30pm? Call 415 555 0199.'
-  const r = scan(draft, F, [], [{ draft, from: SELF }])
-  same(r.senderOnly, [], '一个都不挪')
-  must(lists(r.unsourced, 'Nov 20') && lists(r.unsourced, '3:30pm') && lists(r.unsourced, '415 555 0199'), `三类都照列，实际 ${show(r)}`)
-}))
-ok('没有登记（缺席、空数组、不传回调）时一个都不挪', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20? Call 415 555 0199.'
-  for (const r of [scan(draft, F, [], undefined), scan(draft, F, [], []), draftClaims(draft, F, [], senderOwnSpans(draft, undefined))]) {
-    same(r.senderOnly, [], '一个都不挪')
-    must(lists(r.unsourced, 'Nov 20') && lists(r.unsourced, '415 555 0199'), `照列在出处对不上，实际 ${show(r)}`)
-  }
-}))
-ok('只认 from 为 self 的登记：别的来处挂着 purpose（手改出来的）不算标注', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 next?'
-  const bad = [{ draft, from: 'product', quote: 'Portable blender', purpose: 'schedule' }] as unknown as P2cDraftSource[]
-  const r = scan(draft, F, [], bad)
-  same(r.senderOnly, [], '不是 self 的不算')
-  must(lists(r.unsourced, 'Nov 20'), `照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('〔假设〕purpose 写了 schedule、contact 以外的值（手改出来的）不算标注', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 next?'
-  const bad = [{ draft, from: 'self', purpose: 'banana' }] as unknown as P2cDraftSource[]
-  const r = scan(draft, F, [], bad)
-  same(r.senderOnly, [], '认不得的用途不算')
-  must(lists(r.unsourced, 'Nov 20'), `照列在出处对不上，实际 ${show(r)}`)
-}))
-ok('同一写法有一处没落在标注里，那一处照列在出处对不上（标注的那处在前）', await passesP2c(() => {
-  const draft = 'Call 415 555 0199 on Friday.\nOur model 415 555 0199 ships soon.'
-  const r = scan(draft, F, [], [{ draft: 'Call 415 555 0199 on Friday.', from: SELF, purpose: 'contact' }])
-  same(find(r.senderOnly, '415 555 0199').length, 1, `标注里的那一处进发件人自己的话，实际 ${show(r)}`)
-  const left = find(r.unsourced, '415 555 0199')
-  same(left.length, 1, `没落在标注里的那一处照列，实际 ${show(r)}`)
-  must(left[0].context.includes('model'), `列的是没标注那一处的前后文，实际 ${show(left)}`)
-  must(r.senderOnly[0].context.includes('Call'), `发件人那一处带自己的前后文，实际 ${show(r.senderOnly)}`)
-}))
-ok('同一写法有一处没落在标注里，那一处照列在出处对不上（标注的那处在后）', await passesP2c(() => {
-  const draft = 'Our model 415 555 0199 ships soon.\nCall 415 555 0199 on Friday.'
-  const r = scan(draft, F, [], [{ draft: 'Call 415 555 0199 on Friday.', from: SELF, purpose: 'contact' }])
-  same(find(r.senderOnly, '415 555 0199').length, 1, `标注里的那一处进发件人自己的话，实际 ${show(r)}`)
-  const left = find(r.unsourced, '415 555 0199')
-  same(left.length, 1, `没落在标注里的那一处照列，实际 ${show(r)}`)
-  must(left[0].context.includes('model'), `列的是没标注那一处的前后文，实际 ${show(left)}`)
-}))
-ok('登记在草稿里出现的任一处都算：只登记一个钟点，别处同样的钟点也挪走', await passesP2c(() => {
-  const draft = 'Can we talk at 1:30 today?\nOr again at 1:30 tomorrow?'
-  const r = scan(draft, F, [], [{ draft: '1:30', from: SELF, purpose: 'schedule' }])
-  same(r.unsourced, [], '两处都落在登记出现的地方')
-  same(find(r.senderOnly, '1:30').length, 2, `两处都列，实际 ${show(r)}`)
-}))
-ok('只在发件人自己的话里：同一写法每一处都列、各带各的前后文', await passesP2c(() => {
-  const draft = 'Call 415 555 0199 today.\nOr text 415 555 0199 tonight.'
-  const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
-  same(r.unsourced, [], '出处对不上')
-  same(r.senderOnly.length, 2, `两处都列，实际 ${show(r.senderOnly)}`)
-  must(r.senderOnly[0].context.includes('Call') && !r.senderOnly[0].context.includes('tonight'), `第一处带第一行的前后文，实际 ${show(r.senderOnly)}`)
-  must(r.senderOnly[1].context.includes('tonight') && !r.senderOnly[1].context.includes('Call'), `第二处带第二行的前后文，实际 ${show(r.senderOnly)}`)
-}))
-ok('对照：出处对不上那一行同一写法只列一次（没标注时两处电话只列一条）', await passesP2c(() => {
-  const r = scan('Call 415 555 0199 today.\nOr text 415 555 0199 tonight.', F, [], [])
-  same(find(r.unsourced, '415 555 0199').length, 1, `只列一次，实际 ${show(r.unsourced)}`)
-}))
-ok('只在发件人自己的话里：写法同上，照抄草稿原写法、带同一行里的前后词', await passesP2c(() => {
-  const draft = 'Signature line\nPlease ring 415 555 0199 after lunch\nYAK last line'
-  const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
-  same(r.senderOnly.length, 1, `应列一条，实际 ${show(r)}`)
-  must(draft.includes(r.senderOnly[0].text), `照抄草稿原字，实际 ${show(r.senderOnly)}`)
-  must(r.senderOnly[0].context.includes('ring') && r.senderOnly[0].context.includes('after'), `带前后词，实际 ${show(r.senderOnly)}`)
-  must(!r.senderOnly[0].context.includes('Signature') && !r.senderOnly[0].context.includes('YAK'), `不带别的行，实际 ${show(r.senderOnly)}`)
-}))
-for (const [name, sep] of [['回车', '\r'], ['U+2028', '\u2028'], ['U+2029', '\u2029']] as const) {
-  ok(`〔假设〕只在发件人自己的话里的前后词也不越过${name}（照 P2.f 的换行口径）`, await passesP2c(() => {
-    const draft = `Signature line${sep}Please ring 415 555 0199 after lunch${sep}YAK last line`
-    const r = scan(draft, F, [], [{ draft: '415 555 0199', from: SELF, purpose: 'contact' }])
-    same(r.senderOnly.length, 1, `应列一条，实际 ${show(r)}`)
-    must(!r.senderOnly[0].context.includes('Signature') && !r.senderOnly[0].context.includes('YAK'), `不带别的行，实际 ${show(r.senderOnly)}`)
-  }))
-}
-ok('在已证实的产品事实里找得到的本来就不列，标了也不进只在发件人自己的话里', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 next?'
-  const facts = ['Launch date: Nov 20.']
-  const r = scan(draft, facts, [], whole(draft))
-  same(r.unsourced, [], '出处对不上')
-  same(r.senderOnly, [], '只在发件人自己的话里')
-  same(lines(draft, facts, [], whole(draft)), { unsourced: '无' }, '那一行写「无」，发件人那一行不出')
-}))
-ok('够格的日期、钟点、电话先判发件人自己的话：作品文字里也有，也只进这一行、不进只在博主作品里有', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 next?'
-  const r = scan(draft, F, ['see you Nov 20 at the market'], whole(draft))
-  must(lists(r.senderOnly, 'Nov 20'), `应进发件人自己的话，实际 ${show(r)}`)
-  same(r.postsOnly, [], '不再列进只在博主作品里有')
-  same(r.unsourced, [], '出处对不上')
-}))
-ok('不够格的（三类之外）标了仍照旧判：作品文字里有的进只在博主作品里有', await passesP2c(() => {
-  const draft = 'Your 3-ingredient smoothie series is great.'
-  const r = scan(draft, F, ['my 3 ingredient smoothie series'], whole(draft))
-  must(lists(r.postsOnly, '3-ingredient'), `应列在只在博主作品里有，实际 ${show(r)}`)
-  same(r.senderOnly, [], '不进发件人自己的话')
-}))
-ok('报告里「只在发件人自己的话里」那一行：有才出，列着草稿原写法与前后词，多条用「；」隔开', await passesP2c(() => {
-  const draft = 'Can we talk on Nov 20 next?\nCall 415 555 0199 anytime.\nIt runs at only 40 dB.'
-  const l = lines(draft, F, [], [
-    { draft: 'Nov 20', from: SELF, purpose: 'schedule' },
-    { draft: '415 555 0199', from: SELF, purpose: 'contact' },
-  ])!
-  must(typeof l.senderOnly === 'string', `应出这一行，实际 ${show(l)}`)
-  must(l.senderOnly!.includes('Nov 20') && l.senderOnly!.includes('415 555 0199'), `两条都列，实际 ${l.senderOnly}`)
-  must(l.senderOnly!.includes('；'), `用「；」隔开，实际 ${l.senderOnly}`)
-  must(l.senderOnly!.indexOf('Nov 20') < l.senderOnly!.indexOf('415 555 0199'), `按出现先后，实际 ${l.senderOnly}`)
-  must(l.senderOnly!.includes('talk') || l.senderOnly!.includes('next'), `带前后词，实际 ${l.senderOnly}`)
-  must(l.unsourced.includes('40 dB'), `其余的照列在出处对不上，实际 ${l.unsourced}`)
-  must(!l.unsourced.includes('Nov 20') && !l.unsourced.includes('415 555 0199'), `挪走的不再列在出处对不上，实际 ${l.unsourced}`)
-}))
-ok('没有这类时不出「只在发件人自己的话里」那一行；挪走后出处对不上没剩的写「无」', await passesP2c(() => {
-  const none = lines('It runs at only 40 dB.', F, [], whole('It runs at only 40 dB.'))!
-  same(none.senderOnly, undefined, '没有这类时缺席')
-  const moved = lines('Can we talk on Nov 20 next?', F, [], whole('Can we talk on Nov 20 next?'))!
-  same(moved.unsourced, '无', '全挪走后写「无」')
-  must(typeof moved.senderOnly === 'string' && moved.senderOnly.includes('Nov 20'), `挪走的列在这一行，实际 ${show(moved)}`)
-}))
-ok('senderOwnSpans：整段落在某条带 purpose 的 self 登记的某一处里才答是', await passesP2c(() => {
-  const draft = 'Hi. Meet Tuesday at 3pm EST ok. Later Tuesday at 3pm EST too.'
-  const own = senderOwnSpans(draft, [{ draft: 'Tuesday at 3pm EST', from: SELF, purpose: 'schedule' }])
-  const first = draft.indexOf('3pm')
-  const second = draft.lastIndexOf('3pm')
-  same(own(first, 3), true, '落在登记的第一处里')
-  same(own(second, 3), true, '登记在草稿里出现的每一处都算')
-  same(own(draft.indexOf('Tuesday'), 'Tuesday at 3pm EST'.length), true, '正好等于登记那一段')
-  same(own(0, 3), false, '登记之外')
-  same(own(first, '3pm EST ok'.length), false, '伸出登记之外的一段不算整段落在里面')
-  same(own(draft.indexOf('Meet'), 'Meet Tuesday'.length), false, '从登记前面伸进来的一段不算')
-}))
-ok('senderOwnSpans：没有登记、只有没带 purpose 的 self、或别的来处时一律答否', await passesP2c(() => {
-  const draft = 'Meet Tuesday at 3pm EST ok.'
-  const at = draft.indexOf('3pm')
-  same(senderOwnSpans(draft, undefined)(at, 3), false, '登记缺席')
-  same(senderOwnSpans(draft, [])(at, 3), false, '空数组')
-  same(senderOwnSpans(draft, [{ draft, from: SELF }])(at, 3), false, '没带 purpose 的 self')
-  same(senderOwnSpans(draft, [{ draft, from: 'post', quote: 'Tuesday' }])(at, 3), false, '别的来处')
-  same(senderOwnSpans(draft, [{ draft: 'Wednesday at 4pm', from: SELF, purpose: 'schedule' }])(at, 3), false, '登记的那段不在信里')
-}))
-ok('senderOwnSpans：两条登记各盖一截拼起来的不算；空白多少、换不换行不计', await passesP2c(() => {
-  const draft = 'Meet Tuesday at\n  3pm EST ok.'
-  const at = draft.indexOf('3pm EST')
-  const pieces = senderOwnSpans(draft, [
-    { draft: '3pm', from: SELF, purpose: 'schedule' },
-    { draft: ' EST', from: SELF, purpose: 'schedule' },
-  ])
-  same(pieces(at, '3pm EST'.length), false, '两条拼起来盖住的不算')
-  same(pieces(at, 3), true, '单独落在其中一条里的算')
-  const loose = senderOwnSpans(draft, [{ draft: 'Tuesday at 3pm EST', from: SELF, purpose: 'schedule' }])
-  same(loose(at, '3pm EST'.length), true, '草稿里换了行、多了空格，登记写成一行也算')
-}))
-// —— 数字按值与单位比 ——
-ok('〔二轮〕拼写的复合数按值比：twenty five hours、twenty-five hours 是 25 小时，资料里的 5 hours 不算出处（c14）', await passesP2c(() => {
-  flagged('It runs twenty five hours.', ['Runs 5 hours.'], 'five hours', '不带连字符')
-  flagged('It runs twenty-five hours.', ['Runs 5 hours.'], 'five hours', '带连字符')
-}))
-ok('〔二轮〕拼写的复合数按值比：twenty five hours 对得上资料里的 25 hours（c14）', await passesP2c(() => {
-  clean('It runs twenty five hours.', ['Runs 25 hours.'], 'twenty five hours 对 25 hours')
-}))
-ok('〔二轮〕拼写的数按值比：a hundred and five hours 对得上资料里的 105 hours（c134）', await passesP2c(() => {
-  clean('It runs a hundred and five hours.', ['Runs 105 hours.'], 'a hundred and five hours 对 105 hours')
-}))
-ok('〔二轮〕拼写的数按值比：between five and ten minutes 里的 ten minutes 不是 15 分钟，资料里的 15 minutes 不算出处（c51）', await passesP2c(() => {
-  flagged('Blend between five and ten minutes.', ['Blends in 15 minutes.'], 'ten minutes', 'five and ten 不连读成 15')
-}))
-ok('〔二轮〕拼写出来的数字后面跟单位时算说法：five L 是 5 升，对不上资料里的 1 L（c130）', await passesP2c(() => {
-  flagged('It holds five L of water.', ['Holds 1 L.'], 'five', '拼写数加单个字母的单位')
-}))
-ok('〔二轮〕数字按值比：千分位 12,345 ml 与 12345 ml 是同一个数；数后面跟着的逗号是标点，不改它的值（c30）', await passesP2c(() => {
-  clean('It holds 12,345 ml, which is plenty.', ['Holds 12345 ml.'], '12,345 ml 对 12345 ml')
-  clean('We sold 1,000, maybe more.', ['Sold 1000 units.'], '裸数 1,000 后面跟逗号，对 1000')
-}))
-ok('〔二轮〕单位的单复数算同一个：2 batteries 与 2 battery 对得上（c52）', await passesP2c(() => {
-  clean('It takes 2 batteries.', ['Uses 2 battery cells.'], '2 batteries 对 2 battery')
-}))
-ok('〔二轮〕单位的单复数算同一个：2 boxes 与 2 box 对得上（c53）', await passesP2c(() => {
-  clean('It ships in 2 boxes.', ['Packed as 2 box sets.'], '2 boxes 对 2 box')
-}))
-ok('〔二轮〕草稿在数后面写了单位就不是「只写裸数」：40+ hours 不能凭资料里同数的 40 dB 过关（c42）', await passesP2c(() => {
-  flagged('It lasts 40+ hours.', ['Only 40 dB.'], '40', '40+ hours 对 40 dB')
-}))
-ok('〔二轮〕草稿在数后面写了词就不是「只写裸数」：40 more hours 不能凭资料里同数的 40 dB 过关（c43）', await passesP2c(() => {
-  flagged('You get 40 more hours.', ['Only 40 dB.'], '40', '40 more hours 对 40 dB')
-}))
-ok('〔二轮〕草稿带单位时出处要有同数同单位：(400) ml 对不上资料里的 (400) oz（c75）', await passesP2c(() => {
-  const r = draftClaims('Cup size (400) ml here.', ['Cup size (400) oz.'], [])
-  must(r.unsourced.length >= 1, `单位不同应列出，实际 ${show(r)}`)
-}))
-ok('〔二轮〕草稿带单位时出处要有同数同单位：400°F 对不上 400°C，1000+ oz 对不上 1000+ ml（c81）', await passesP2c(() => {
-  flagged('It heats to 400°F fast.', ['Heats to 400°C.'], '400', '400°F 对 400°C')
-  flagged('It holds 1000+ oz easily.', ['Holds 1000+ ml.'], '1000', '1000+ oz 对 1000+ ml')
-}))
-ok("〔二轮〕单位后面带所有格撇号仍是带单位：2 years' warranty 不能凭资料里的 2 hours 过关（c82）", await passesP2c(() => {
-  flagged("It has a 2 years' warranty.", ['Runs 2 hours.'], '2 years', "2 years' 对 2 hours")
-}))
-ok('〔二轮〕数字按值比：一串数 15 25 35 L 与资料里的 1.5 2.5 3.5 L 不是同样的数，照列（c74）', await passesP2c(() => {
-  const r = draftClaims('Jars of 15 25 35 L.', ['Jars of 1.5 2.5 3.5 L.'], [])
-  must(r.unsourced.length >= 1, `挪了小数点的应列出，实际 ${show(r)}`)
-}))
-ok('〔二轮〕句号加空格隔开的不是「连着的一串数字」：2024. 10000 hours 里的 10000 hours 照样要同数同单位（c76）', await passesP2c(() => {
-  flagged('Made in 2024. 10000 hours of life.', ['Founded 2024. Motor spins 10000 rpm.'], '10000', '10000 hours 对 10000 rpm')
-}))
-// —— 哪些算说法、哪些藏 ——
-ok('〔二轮〕一行里连着的一串数字才合成一条：电话下一行的 12 blades 不并进电话，各比各的（c41）', await passesP2c(() => {
-  const r = draftClaims('Call 415 555 0199\n12 blades inside.', ['It has 12 blades.'], [])
-  same(r.unsourced.length, 1, `只该列电话一条（12 blades 资料里有），实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.includes('415 555 0199'), `那一条是电话，实际 ${show(r.unsourced)}`)
-  must(!r.unsourced[0].text.includes('12 blades') && !r.unsourced[0].text.includes('\n'), `电话那一条不带下一行的字，实际 ${show(r.unsourced)}`)
-}))
-ok('〔二轮〕只有两组的长号码也是一行里连着的一串数字：07700 900123 合成一条（c64）', await passesP2c(() => {
-  const r = draftClaims('Ring 07700 900123 anytime.', F, [])
-  same(r.unsourced.length, 1, `应合成一条，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.includes('07700 900123'), `那一条是整串号码，实际 ${show(r.unsourced)}`)
-}))
-ok('〔二轮〕钟点连着后面的时区合成一条：10:30 PST（c59）', await passesP2c(() => {
-  const r = draftClaims('Let us talk at 10:30 PST tomorrow.', F, [])
-  same(r.unsourced.length, 1, `应合成一条，实际 ${show(r.unsourced)}`)
-  must(r.unsourced[0].text.includes('10:30 PST'), `那一条带着时区，实际 ${show(r.unsourced)}`)
-}))
-ok('〔二轮〕哪条规则都没认走的带数字的一串整串照列：6.1x2.8、1.000.000（c56）', await passesP2c(() => {
-  flagged('It measures 6.1x2.8 overall.', F, '6.1x2.8', '带小数的规格串')
-  flagged('We sold 1.000.000 units.', F, '1.000.000', '点分的大数')
-}))
-ok('〔二轮〕网址不算说法：链接里的日期不列（c66）', await passesP2c(() => {
-  clean('See https://brightly.com/news/11/20/2026/launch for more.', F, '链接里的日期')
-}))
-ok('〔二轮〕只有网址、邮箱不算说法：4K@59.94fps 不是邮箱，里面带数字的规格照列（c49）', await passesP2c(() => {
-  const r = draftClaims('It shoots 4K@59.94fps video.', F, [])
-  must(lists(r.unsourced, '59.94') || lists(r.unsourced, '4K'), `规格应列出，实际 ${show(r)}`)
-}))
-ok('〔二轮〕只有网址、邮箱不算说法：句号后漏了空格的 $29.99.Shop 不是网址，价钱照列（c50）', await passesP2c(() => {
-  flagged('It is only $29.99.Shop now!', F, '29.99', '价钱后面漏空格')
-}))
-ok('〔二轮〕带数字的说法一个不漏：序数在前的日期（15th March、the 20th of March）里的数照列（c69，只核「列出」，不核是否整串算一条日期）', await passesP2c(() => {
-  flagged('See you on 15th March.', F, '15', '15th March')
-  flagged('How about the 20th of March?', F, '20', 'the 20th of March')
-}))
-ok('〔二轮〕以 -free、-proof 结尾的词也认中间带空格的写法：BPA free、leak proof（c39）', await passesP2c(() => {
-  flagged('The jar is BPA free.', F, 'BPA free', 'BPA free')
-  flagged('The lid is leak proof.', F, 'leak proof', 'leak proof')
-}))
-// —— 照抄草稿原写法 ——
-ok('〔二轮〕每条照抄草稿原写法：草稿里有弯引号、弯撇号、长短破折号时，列出的写法仍是草稿里的原字（c46）', await passesP2c(() => {
-  for (const draft of [
-    sarah('Our blender isn\u2019t \u201Cjust\u201D FDA approved \u2014 it\u2019s loved.'),
-    'It has a 10\u2013second rinse.',
-    'The jar is BPA\u2011free and holds 400\u00A0ml.',
-  ]) {
-    const r = draftClaims(draft, F, [])
-    must(r.unsourced.length >= 1, `这封里有说法，应列出，实际 ${show(r)}`)
-    for (const x of r.unsourced) must(draft.includes(x.text), `列出的写法应是草稿里的原字，实际 ${show(x.text)}`)
-  }
-}))
-// —— 承诺词 ——
-ok('〔二轮〕「说的是别家」只挡认证类那一整句，不在承诺词的否定词里：资料 Unlike competitors, we offer a lifetime warranty 是 warranty 的出处（c103）', await passesP2c(() => {
-  clean('It has a lifetime warranty.', ['Unlike competitors, we offer a lifetime warranty.'], '带 competitors 的一句里的 warranty')
-}))
-// —— 认证类那一整句 ——
-ok('〔二轮〕不说明是谁认可的不算：Our recommended picks、We tested Whirl Go 不列（c92、c102 的 we 那一半）', await passesP2c(() => {
-  clean(sarah('Our recommended picks are below.'), F, 'our recommended')
-  clean(sarah('We tested Whirl Go last week.'), F, 'we tested 加产品名')
-}))
-for (const [id, sentence] of [
-  ['c93', 'It is WHO approved.'],
-  ['c96', 'It is recommended by dermatologists.'],
-  ['c115', 'Health Canada approved it.'],
-  ['c123', 'It is approved by US regulators.'],
-  ['c124', 'Approved by their national health agency.'],
-  ['c124', 'Approved by our doctors.'],
-  ['c125', 'Tested by SGS according to our team.'],
-] as const) {
-  ok(`〔二轮〕说明了是谁认可的批准、检测、推荐，那一整句列出：${sentence}（${id}）`, await passesP2c(() => {
-    certListed(sentence, F, '说明了是谁')
-  }))
-}
-ok("〔二轮〕认证词所在的那一整句照抄草稿列为一条，不缺字、不拆成几条：Hi Sarah, it's FDA approved and BPA-free（c109）", await passesP2c(() => {
-  const sentence = "Hi Sarah, it's FDA approved and BPA-free"
-  const r = draftClaims(`${sentence}.\nBest.`, F, [])
-  const hit = find(r.unsourced, 'FDA approved')
-  same(hit.length, 1, `带 FDA approved 的只该有一条，实际 ${show(r.unsourced)}`)
-  must(hit[0].text.includes(sentence), `那一条是不缺字的整句，实际 ${show(hit[0].text)}`)
-}))
-ok('〔二轮〕认证类按整句比：资料里别处各有一个 certified、FDA，不能给信里的 It is FDA certified 作保（c110）', await passesP2c(() => {
-  certListed('It is FDA certified.', ['Certified organic cotton. Registered with the FDA.'], '资料里只有零散的词')
-}))
-ok('〔二轮〕认证类整句要原样出现：资料 Untested by SGS 不是信里 Tested by SGS 的出处（c117）', await passesP2c(() => {
-  certListed('Tested by SGS.', ['Untested by SGS.'], '资料里是 Untested')
-}))
-ok('〔二轮〕资料里 Self-certified 的后半截不算：Self-certified to CE standards 不是信里 Certified to CE standards 的出处（c119）', await passesP2c(() => {
-  certListed('Certified to CE standards.', ['Self-certified to CE standards.'], '资料里是 Self-certified')
-}))
-ok('〔二轮〕资料那一句前面有 Self-certified，后面原样写着 certified to CE standards 时对得上（c126）', await passesP2c(() => {
-  clean(sarah('Certified to CE standards.'), ['Self-certified design, certified to CE standards.'], '同一句后面原样出现')
-}))
-ok('〔二轮〕认证类整句比对时贴写分写不计：资料 400ml、信里 400 mL，照抄的那一句对得上（c120）', await passesP2c(() => {
-  clean(sarah('Our 400 mL blender is CE certified.'), ['Our 400ml blender is CE certified.'], '400 mL 对 400ml')
-}))
-ok('〔二轮〕认证类整句比对时连字符不计：资料 IPX7、信里 IPX-7，认证那一整句不因此列出（c120）', await passesP2c(() => {
-  const r = draftClaims(sarah('Our IPX-7 blender is CE certified.'), ['Our IPX7 blender is CE certified.'], [])
-  must(!lists(r.unsourced, 'CE certified'), `认证那一整句不应列出，实际 ${show(r)}`)
-}))
-for (const [head, tail] of [
-  ['Our blender ', ' is FDA approved by ZZTAIL.'],
-  ['Our blenders ', ' is FDA approved by ZZTAIL.'],
-  ['Our blender ', ' is FDA approved by ZZTAILS.'],
-  ['Our blenders ', ' is FDA approved by ZZTAILS.'],
-] as const) {
-  ok(`〔二轮〕超过 500 字只显示头尾时不把一个字切成两半：整句塞满表情，那一行里没有落单的半个表情（c128；句头 ${head.length} 字、句尾 ${tail.length} 字）`, await passesP2c(() => {
-    const sentence = head + '\u{1F600}'.repeat(600) + tail
-    const l = claimsLines(sarah(sentence), F, [])!
-    must(l.unsourced.includes('ZZTAIL'), `应显示句尾，实际长 ${l.unsourced.length}`)
-    must(l.unsourced.length < sentence.length, '应截短')
-    must(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(l.unsourced), '那一行里有落单的半个表情')
-  }))
-}
-// —— 发件人自己的话 ——
-ok('〔二轮〕标了也只挪日期、钟点、电话三类：哪条规则都没认走的带数字的一串（6.1x2.8）照列在出处对不上（c-own25）', await passesP2c(() => {
-  const draft = 'Meet me at booth 6.1x2.8 then.'
-  const r = scan(draft, F, [], whole(draft))
-  must(lists(r.unsourced, '6.1x2.8'), `应照列在出处对不上，实际 ${show(r)}`)
-  same(r.senderOnly, [], '不进只在发件人自己的话里')
-}))
-
-criterion('P2.c')
-} finally { for (const d of tmpDirs) rmSync(d, { recursive: true, force: true }) }
-})
-await group('p2-endorsement-claims', () => {
-suite('P2', '开发信草稿里带认证说法的那一句要在产品资料里原样找得到')
-{
-  // P2.c 认证类说法（ADR-209 第二十二节）：带认证、批准、获奖、专利或机构名的那一整句，要在资料某一句里原样出现；资料里否定、问句、
-  // 还没拿到、已失效、说别家的那一句不算出处。行的格式同上一组的比对口径表：[名字, 草稿, 已证实的产品事实, 博主作品文字, 期望列为对不上的, 期望列为只在作品里有的]。
-  const rules: Array<[string, string, string[], string[], string[], string[]]> = [
-    ['资料里 expired 这类说法不给承诺词当出处', 'Lifetime warranty included.', ['Lifetime warranty expired for old models'], [], ['Lifetime warranty'], []],
-    ['资料里 except、unless、excluding、exclusions 也是否定', 'Free shipping, money-back guarantee, BPA-free, leakproof.',
-      ['Free shipping on all orders except Hawaii', 'Money-back guarantee unless opened', 'BPA-free lid, excluding the seal', 'Leakproof (exclusions apply)'], [],
-      ['Free shipping', 'money-back', 'guarantee', 'BPA-free', 'leakproof'], []],
-    ['认证类说法核整句：资料里别家的认证、别的批文不当出处', 'It is CE certified and UL certified, approved by the FDA, recommended by dermatologists, certified by TÜV.',
-      ['Made in an ISO 9001 certified, FDA registered facility', 'Dermatologist tested formula'], [],
-      ['It is CE certified and UL certified, approved by the FDA, recommended by dermatologists, certified by TÜV'], []],
-    ['认证类那一句资料里要原样有：资料只写 FDA approved、CE-certified 时，信里带别的话的整句对不上', 'Our blender is fully waterproof, approved by the FDA, CE certified, and comes with free gifts.',
-      ['Waterproof base', 'FDA approved', 'CE-certified motor', 'Free gift with every order'], [], ['Our blender is fully waterproof, approved by the FDA, CE certified, and comes with free gifts'], []],
-    ['名词式、主动式、单写机构名、to 后面的机构都按所在整句比', 'It is NSF-certified and has FDA approval. The FDA has approved it. Certified to NSF standards; USDA certified; certified organic; FDA certified.',
-      ['Made in an ISO 9001 certified, FDA registered facility', 'Dermatologist tested formula', 'Organic cotton'], [],
-      ['It is NSF-certified and has FDA approval', 'The FDA has approved it', 'Certified to NSF standards', 'USDA certified', 'certified organic', 'FDA certified'], []],
-    ['属性词前面的形容词、动词不拿去比：durable leakproof、backed by a lifetime warranty 资料里有就对上', 'We make a durable leakproof bottle, premium BPA-free, backed by a lifetime warranty. Enjoy free shipping, gentle vegan formula, waterproof by design.',
-      ['Leakproof lid.', 'Lifetime warranty.', 'BPA-free', 'Free shipping', 'Vegan', 'Waterproof'], [], [], []],
-    ['换了语序不算；U.S. 不断句，整句照列', 'Tested by dermatologists, FDA approved, approved by the U.S. FDA, certified by SGS.',
-      ['Dermatologist tested formula', 'The blender is FDA approved', 'Approved by the US FDA', 'Certified by SGS and TÜV'], [], ['Tested by dermatologists, FDA approved, approved by the U.S. FDA, certified by SGS'], []],
-    ['资料里否定那一句、只有机构名的那一句都不算出处', 'FDA certified and approved by the FDA.',
-      ['Our FDA registered facility is certified.', 'Not FDA approved. Approved by Health Canada.'], [], ['FDA certified and approved by the FDA'], []],
-    ['认证句里有占位符时整句照列；属性词照原词对上', 'Premium leakproof vegan leather, money back guarantee, Acme {product_name} certified.',
-      ['Leakproof', 'Vegan leather', 'Money back guarantee', 'ISO certified'], [], ['Premium leakproof vegan leather, money back guarantee, Acme {product_name} certified'], []],
-    ['资料里「还没拿到」的说法不算出处：awaiting、applied for、in progress', 'It has FDA approval and FDA clearance, UL listed.',
-      ['Awaiting FDA approval.', 'We have applied for FDA clearance.', 'UL listed: in progress'], [], ['It has FDA approval and FDA clearance, UL listed'], []],
-    ['资料里的问句不算出处', 'It is FDA approved. Approved: FDA.', ['Is it FDA approved? No, it is FDA registered.'], [], ['It is FDA approved', 'Approved: FDA'], []],
-    ['认证词挨着数的单位、承诺词时也核整句；句里的数照常带单位比', 'The hinge is 500 cycles tested. A 4K certified display. Free shipping approved.', ['500 cycles', 'Free shipping', '4K'], [], ['The hinge is 500 cycles tested', 'A 4K certified display', 'Free shipping approved'], []],
-    ['不说明是谁认可的 approved、tested 不算认证说法；Drop tested 这种照核整句', 'Drop tested to 2 m. Once approved, we ship. We tested it. Highly recommended.',
-      ['Drop tested to 2 ft'], [], ['Drop tested to 2 m', '2 m'], []],
-    ['ISO 9001 certified 不靠资料里的 ISO 9001 或别的 certified 过关', 'It is ISO 9001 certified.', ['Our factory follows ISO 9001.', 'Qi2 certified.'], [], ['It is ISO 9001 certified'], []],
-    ['并列的几个名字都在句子里：certified Kosher and Halal、Halal and Kosher certified、by NSF and Energy Star、by Health Canada and the EPA',
-      'It is certified Kosher and Halal. It is Halal and Kosher certified. Certified by NSF and Energy Star. Approved by Health Canada and the EPA.',
-      ['Certified Kosher.', 'Kosher certified.', 'Certified by NSF.', 'Approved by Health Canada.'], [],
-      ['It is certified Kosher and Halal', 'It is Halal and Kosher certified', 'Certified by NSF and Energy Star', 'Approved by Health Canada and the EPA'], []],
-    ['机构名不同的对不上：Health Canada 不认 Transport Canada；全大写的 WHO 不当代词', 'Health Canada approved. WHO approved.', ['Transport Canada approved.'], [],
-      ['Health Canada approved', 'WHO approved'], []],
-    ['by the US 那一句照列；单写的 CE、UL 资料里原句写了就对上', 'Certified by the US Department of Agriculture. Meets CE and UL standards.',
-      ['Certified by the US Department of Energy.', 'Meets CE and UL standards.'], [], ['Certified by the US Department of Agriculture'], []],
-    ['资料里 Dr. 后面不断句；lapsed、competitor、filed 这类说法不给认证句当出处', 'It is FDA approved, NSF certified and UL listed.',
-      ["We do not claim that Dr. Smith's formula is FDA approved.", 'NSF certification lapsed. Our competitor is NSF certified.', 'UL listed: filed.'], [],
-      ['It is FDA approved, NSF certified and UL listed'], []],
-    ['件数、引号、include 后面的一串、获奖的说法都按整句列', '12 NSF certified filters. "Kosher" certified. Certifications include NSF, Kosher and Halal. It was awarded the Red Dot prize. Our blender was awarded!',
-      ['12 hours. NSF certified.', 'CE certified.', 'CE certification.'], [],
-      ['12 NSF certified filters', '12 NSF', '"Kosher" certified', 'Certifications include NSF, Kosher and Halal', 'It was awarded the Red Dot prize', 'Our blender was awarded'], []],
-    ['整句照抄资料那一句就对上（空格、连字符、大小写、单复数不计）', 'Our bottle is NSF-certified. Award winners.', ['Our bottle is NSF certified.', 'award winner'], [], [], []],
-    ['认证词挨着承诺词也核整句：certified organic、certified vegan、Vegan certified', 'Our tee is certified organic. It is certified vegan. Vegan certified.',
-      ['Made with organic cotton.', 'OEKO-TEX certified.', 'Vegan.'], [], ['Our tee is certified organic', 'It is certified vegan', 'Vegan certified'], []],
-    ['逗号隔开的几个机构都在句子里', 'Comes with a WQA, NSF certified filter. Approved by the FDA, Health Canada, CE certified.',
-      ['NSF certified.', 'Approved by the FDA.', 'CE certified.'], [], ['Comes with a WQA, NSF certified filter', 'Approved by the FDA, Health Canada, CE certified'], []],
-    ['大写名字后面的 by 谁、几个词之后的 by 谁都在句子里', 'Certified Kosher by the Orthodox Union. Awarded Best Blender 2025 by Vogue. Tested hypoallergenic by SGS.',
-      ['Certified Kosher.', 'Awarded Best Blender 2025 by Wired.', 'Tested. Hypoallergenic.'], [],
-      ['Certified Kosher by the Orthodox Union', 'Awarded Best Blender 2025 by Vogue', 'Tested hypoallergenic by SGS'], []],
-    ['普通承诺词只认否定：资料里 unlike、plans、getting、coming 不挡，50 m. 后面照常断句', 'Fully waterproof, leakproof, lifetime warranty, free shipping, 20% discount, vegan.',
-      ['Waterproof to 50 m. Not suitable for diving.', 'Leakproof lid, capacity 1 L. Do not microwave.', 'Unlike competitors, we offer a lifetime warranty.',
-        'Subscription plans include free shipping.', '20% discount for creators getting started.', 'Vegan formula, coming in three scents.'], [], [], []],
-    ['No. 照常断句，不当否定', 'Model No. 5 is NSF certified.', ['Model No. 5 is NSF certified.'], [], [], []],
-    ['资料里原句在，但那一句是问句、还没拿到、已失效或说别家，照列', 'FDA approved. NSF certified. UL listed. Patented.',
-      ['Is the bottle FDA approved?', 'NSF certified, awaiting renewal.', 'UL listed: lapsed in 2024.', 'Patented by our competitor.'], [],
-      ['FDA approved', 'NSF certified', 'UL listed', 'Patented'], []],
-    ['表外的认证词说明了是谁时才核：引号里的名字、include、冒号后面；机构名、皮肤科医生、单写的 CE、UL 都核整句', '"Vet" recommended. Approvals include Health Canada. Approved: Health Canada. Our recommended picks. Loved by dermatologists. Meets CE and UL standards.',
-      ['x'], [], ['"Vet" recommended', 'Approvals include Health Canada', 'Approved: Health Canada', 'Loved by dermatologists', 'Meets CE and UL standards'], []],
-    ['说明了是谁、后面跟 it、this、our 的照核整句', 'Pediatricians recommend it. Vets recommend this for senior dogs. Nutritionists recommend our blender. Health Canada approved it last year.',
-      ['x'], [], ['Pediatricians recommend it', 'Vets recommend this for senior dogs', 'Nutritionists recommend our blender', 'Health Canada approved it last year'], []],
-    ['照抄时列表符号、表情、引号、括号、连打的标点、句中的单复数都不计；换行后以认证词起头的那句照样对上', '✅ NSF certified\n• "NSF certified."\n(NSF certified!!) 🎉\nAwards from Wired.\nHi,\nCertified by NSF.',
-      ['NSF certified.', 'Award from Wired.', 'Certified by NSF.'], [], [], []],
-    ['一行几千字没有句号的认证句不出错，只显示头尾', 'Hi Ana,\n\n' + 'we love your videos and '.repeat(400) + 'it is FDA approved.', ['Capacity 400 mL'], [],
-      [('Hi Ana,\n\n' + 'we love your videos and '.repeat(400) + 'it is FDA approved').slice(9, 369) + '…' + ('we love your videos and '.repeat(400) + 'it is FDA approved').slice(-100)], []],
-    ['缩写不分大小写：DR. 后面的名字照样在同一句里核', 'Tested by DR. Jones. Approved by Dr. Smith.', ['Tested by Dr. Smith.', 'Approved by DR. Smith.'], [], ['Tested by DR. Jones'], []],
-    ['分号后面不空格也分句，和资料那边一致', 'NSF certified;FDA registered;CE marked.', ['NSF certified;FDA registered.'], [], ['CE marked'], []],
-    ['比整句时词的边界照算：Untested by SGS 不给 Tested by SGS 作保', 'Tested by SGS.', ['Untested by SGS.'], [], ['Tested by SGS'], []],
-    ['by、with、to 后面是我们自己或泛指的人不算认证说法；后面跟 them、us 的背书照核', 'All content is approved by us before posting. Highly recommended to anyone who travels. Doctors recommend them. Consumer Reports recommended us.',
-      ['x'], [], ['Doctors recommend them', 'Consumer Reports recommended us'], []],
-    ['资料里连字符后半截不能当整句的开头：Self-certified、Pre-approved 不给 Certified、Approved 作保', 'Certified to CE standards. Approved by the FDA.',
-      ['Self-certified to CE standards.', 'Pre-approved by the FDA.'], [], ['Certified to CE standards', 'Approved by the FDA'], []],
-    ['数与单位、字母与数字贴写分写都算同一句，句里的数不同就对不上', 'FDA approved 400 mL jar. IPX-7 certified. FDA approved 500 mL jar.',
-      ['FDA approved 400ml jar.', 'IPX7 certified.'], [], ['FDA approved 500 mL jar', '500 mL'], []],
-    ['资料按句判否定：同一条资料里另一句不带否定，也不给被否定的那句作保', 'CE certified.', ['Not CE certified. FDA approved.'], [], ['CE certified'], []],
-    ['by 后面大写的 US 是美国，照核；by our、by their 后面不管是团队还是第三方都照核，后面另有 by 第三方的也照核', 'It is approved by US regulators. Approved by our doctors. Approved by their national health agency. Content is approved by our legal team before it goes live. Recommended by our team of pediatricians. Tested by SGS according to our team.',
-      ['x'], [], ['It is approved by US regulators', 'Approved by our doctors', 'Approved by their national health agency', 'Content is approved by our legal team before it goes live', 'Recommended by our team of pediatricians', 'Tested by SGS according to our team'], []],
-    ['资料一句里同一段出现两次时，有一处不是紧跟连字符就对上；İ 这类字母不让连字符记号错位', 'Certified to CE standards. Approved by the FDA.',
-      ['Self-certified to CE standards and Certified to CE standards.', 'İstanbul Pre-approved by the FDA.'], [], ['Approved by the FDA'], []],
-    ['超长句截头尾按字符切，表情不切成半个', 'FDA approved ' + '😀'.repeat(600) + '.', ['x'], [],
-      [Array.from('FDA approved ' + '😀'.repeat(600)).slice(0, 360).join('') + '…' + Array.from('😀'.repeat(600)).slice(-100).join('')], []],
-    ['说的是收信人或自己做的事不算认证说法', 'I tested Whirl Go myself. Sarah recommended you. Content is approved by you before posting. We cleared Friday for a call.', ['x'], [], [], []],
-  ]
-  const texts = (draft: string, facts: string[], posts: string[]) => {
-    const found = draftClaims(draft, facts, posts)
-    return [found.unsourced.map(f => f.text), found.postsOnly.map(f => f.text)]
-  }
-  eq('P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处',
-    rules.map(([name, draft, facts, posts]) => [name, ...texts(draft, facts, posts)]),
-    rules.map(([name, , , , unsourced, postsOnly]) => [name, unsourced, postsOnly]))
-  eq('P2.c 认证类那一条本身是整句，不再带前后几个词', claimsLines('Hi there, it is FDA approved. Thanks a lot friend.', ['x'], []), { unsourced: 'Hi there, it is FDA approved' })
-  criterion('P2.c')
-}
 })
 if (fullRun) {
 suite('P1', '响应结构探测不得被空数组满足')
@@ -3752,72 +2169,37 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     [lineOf(relabel, 'relabel'), lineOf(renderHtml([mk('tiktok', 'relabel', { nickname: 'Ana', tier: 'A', outreach_draft: 'Subject: Quick hello\n\nHi Ana,', draft_sources: [{ draft: 'Subject', from: 'self' }, { draft: 'Quick hello', from: 'self' }, { draft: 'Hi Ana,', from: 'self' }], profile_url: 'https://example.com/relabel' })], meta, { mode: 'review' }), 'relabel')],
     [`${HEAD}要看：无${BAR}${SELF}「Quick hello」；「Hi Ana,」；「Subject」${TAIL}`,
      `${HEAD}要看：「Subject」（登记了出处，但信里已经没有这段）${BAR}${SELF}「Quick hello」；「Hi Ana,」${TAIL}`])
-  criterion('P2.f', 'P2.h')
-  // P2.c 与 ADR-215：Agent 把约时间、联系方式那几个字单独登记成 self 并标上 purpose，里面的日期、钟点、电话不进「出处对不上」，另列一行；
-  // 机器不猜哪个数字是约时间：没标 purpose 的 self 登记一个都不挪；标了的，价钱、百分比、承诺词这几类也照列。
-  const CALL = 'Free for a quick call on 11/20/2026 at 3:30pm? Text me at 415 555 0199 for a 15-minute chat. I can do $40 off and free shipping, 20% too, even half off on the IPX7 one. It is FDA approved.'
-  const LETTER = `Hi Ana,\n\nWe make a 400ml blender.\n\n${CALL}\n\nOr call 415 555 0199 any time.`
-  // 整句标成约时间：句里只有日期、钟点、电话挪走，别的照列（标注不能替产品说法开门）。
-  const MARKED: NonNullable<Creator['draft_sources']> = [{ draft: CALL, from: 'self', purpose: 'schedule' }]
-  const claimsOf = (draft: string, sources: NonNullable<Creator['draft_sources']> | undefined) => {
-    const page = renderHtml([mk('tiktok', 'call', { tier: 'A', outreach_draft: draft, draft_sources: sources, profile_url: 'https://example.com/call' })], meta, { mode: 'review', facts: ['Portable 400ml blender.'] })
-    return [rowOf(page, 'call', 'data-draft-claims="unsourced"'), rowOf(page, 'call', 'data-draft-claims="sender-only"')]
-  }
-  const NOTE = '（只查数字和承诺词，其余说法仍要自己看）', SENDER_NOTE = '（确认是约时间、联系方式这类，不是产品说法）'
-  const PRODUCTISH = ['$40（I can do $40 off and free）', 'free shipping（$40 off and free shipping, 20% too, even）', '20%（and free shipping, 20% too, even half）',
-    'half off（20% too, even half off on the IPX7）', 'IPX7（off on the IPX7 one. It is）', 'It is FDA approved']
-  const TIMEISH = ['11/20/2026（quick call on 11/20/2026 at 3:30pm? Text）', '3:30pm（on 11/20/2026 at 3:30pm? Text me at）', '415 555 0199（Text me at 415 555 0199 for a 15-minute）']
-  const MINUTES = '15-minute（0199 for a 15-minute chat. I can）', OTHER_PHONE = '415 555 0199（Or call 415 555 0199 any time.）'
-  eq('P2.c 标成约时间、联系方式的登记里的日期、钟点、电话移到「只在发件人自己的话里」一行，同一句里的数量、价钱、百分比、承诺词、认证那句、数量写法、型号串照列；同一写法在信里别处没盖住的那一处照列',
-    claimsOf(LETTER, MARKED), [
-      `出处对不上：${[MINUTES, ...PRODUCTISH, OTHER_PHONE].join('；')}${NOTE}`,
-      `只在发件人自己的话里：${TIMEISH.join('；')}${SENDER_NOTE}`,
-    ])
-  // 整句登记成 self 但没标 purpose：机器不替 Agent 判断哪个数字是约时间，一个都不挪。
-  eq('P2.c 没标约时间、联系方式时一个都不挪：没登记、或整句登记成发件人自己的话，约时间、电话都照列在「出处对不上」，不出另一行',
-    [claimsOf(LETTER, undefined), claimsOf(LETTER, [{ draft: CALL, from: 'self' }])],
-    [0, 1].map(() => [`出处对不上：${[...TIMEISH, MINUTES, ...PRODUCTISH].join('；')}${NOTE}`, undefined]))
-  // 标注只盖住半个日期（停在 11/20 上）时那个日期不算落在里面；登记成博主资料或产品事实的也不算（手改名单挂上标注也不算）。
-  eq('P2.c 一条说法要整段落在标成约时间、联系方式的登记里才移走；登记成别的来处不移；登记跨行、多打空格照样算',
-    [claimsOf('Free on 11/20/2026 at noon.', [{ draft: 'Free on 11/20', from: 'self', purpose: 'schedule' }]),
-     claimsOf('Free on 11/20/2026 at noon.', [{ draft: 'Free on 11/20/2026 at noon.', from: 'product', quote: 'noon', purpose: 'schedule' }]),
-     claimsOf('Free on  11/20/2026\nat noon.', [{ draft: 'Free on 11/20/2026 at noon.', from: 'self', purpose: 'schedule' }]),
-     claimsOf('Text me at 415  555 0199.', [{ draft: 'Text me at', from: 'self' }, { draft: '415 555 0199.', from: 'self', purpose: 'contact' }]),
-     claimsOf('Free on 11/20/2026 at noon.', [{ draft: 'Free on 11/20', from: 'self', purpose: 'schedule' }, { draft: '/2026 at noon.', from: 'self', purpose: 'schedule' }])],
-    [...[0, 1].map(() => [`出处对不上：11/20/2026（Free on 11/20/2026 at noon.）${NOTE}`, undefined]),
-      [`出处对不上：无${NOTE}`, `只在发件人自己的话里：11/20/2026（Free on 11/20/2026）${SENDER_NOTE}`],
-      [`出处对不上：无${NOTE}`, `只在发件人自己的话里：415  555 0199（Text me at 415 555 0199.）${SENDER_NOTE}`],
-      // 两条标注各盖一截、拼起来才盖住整个日期：不算落在一条登记里，照列。
-      [`出处对不上：11/20/2026（Free on 11/20/2026 at noon.）${NOTE}`, undefined]])
-  const escaped = renderHtml([mk('tiktok', 'esc', { tier: 'A', outreach_draft: 'Text me at 415 555 0199 <b>now</b> & then.', draft_sources: [{ draft: 'Text me at 415 555 0199 <b>now</b> & then.', from: 'self', purpose: 'contact' }], profile_url: 'https://example.com/esc' })], meta, { mode: 'review', facts: ['x'] })
-  ok('P2.c 「只在发件人自己的话里」一行在输出处转义', rowOf(escaped, 'esc', 'data-draft-claims="sender-only"') === `只在发件人自己的话里：415 555 0199（Text me at 415 555 0199 &lt;b&gt;now&lt;/b&gt; & then.）${SENDER_NOTE}`)
-  // 整段标成约时间也只挪日期、钟点、电话三类：产品规格（带单位的数量、倍数）照列。币符后隔一个空白的数归价格（£ 10 pm 是价格，不是钟点）。
-  const SPEC = 'It runs 40-hour with 5000mAh, 12 blades, 2x faster. Free at 3pm EST? Plans start at £ 10 pm.'
-  eq('P2.c 标成约时间也不移走产品规格（带单位的数量、倍数）；没有分钟的整点带 am、pm 算钟点', claimsOf(SPEC, [{ draft: SPEC, from: 'self', purpose: 'schedule' }]), [
-    `出处对不上：${['40-hour（It runs 40-hour with 5000mAh, 12）', '5000mAh（runs 40-hour with 5000mAh, 12 blades, 2x）', '12 blades（40-hour with 5000mAh, 12 blades, 2x faster. Free）', '2x（5000mAh, 12 blades, 2x faster. Free at）', '£ 10（Plans start at £ 10 pm.）'].join('；')}${NOTE}`,
-    `只在发件人自己的话里：3pm EST（faster. Free at 3pm EST? Plans start at）${SENDER_NOTE}`,
-  ])
-  // 挪不挪只看标注，不看后面的字：行末的约时间下一行是落款照挪；没标的「1:30 / hours」、「10/20/30 oz」整句登记成 self 也照列。
-  // 提示的前后文只取这一行：回车、换行、U+2028、U+2029 前后都算行界。
-  const UNITS = 'Cups come in 10/20/30 oz. It blends for 1:30\nhours.'
-  const marked = (sep: string) => claimsOf(`Hi Ana${sep}3pm EST${sep}Best`, [{ draft: 'Hi Ana', from: 'self' }, { draft: '3pm EST', from: 'self', purpose: 'schedule' }, { draft: 'Best', from: 'self' }])
-  eq('P2.c 挪不挪只看约时间、联系方式的标注，不看后面跟的字；提示的前后文只取这一行', [...claimsOf(UNITS, [{ draft: UNITS, from: 'self' }]),
-    ...['\r', '\n', '\r\n', '\u2028', '\u2029'].flatMap(marked)], [
-    `出处对不上：10/20/30（Cups come in 10/20/30 oz. It blends）；1:30（It blends for 1:30）${NOTE}`, undefined,
-    ...[0, 1, 2, 3, 4].flatMap(() => [`出处对不上：无${NOTE}`, `只在发件人自己的话里：3pm EST${SENDER_NOTE}`]),
-  ])
-  // 短标注会盖住信里每一处同样的写法：「只在发件人自己的话里」每一处都列、各带前后文，另一处其实在说产品时人看得见。
-  // 标了的整句里，兜底整串、尺寸串、版本号这些也照列；手改名单写了认不得的用途不算标注。
-  const RAW = 'See 20.11.2026 or 1920x1080 or v2.3.4 at 3pm EST.'
-  eq('P2.c 「只在发件人自己的话里」每一处都列；标了的整句里兜底整串照列；认不得的用途不算标注',
-    [claimsOf('Free at 1:30? It blends in 1:30 minutes.', [{ draft: 'Free at', from: 'self' }, { draft: '1:30', from: 'self', purpose: 'schedule' }]),
-      claimsOf(RAW, [{ draft: RAW, from: 'self', purpose: 'schedule' }]),
-      claimsOf('Call at 3pm EST.', [{ draft: 'Call at 3pm EST.', from: 'self', purpose: 'banana' } as unknown as NonNullable<Creator['draft_sources']>[number]])],
-    [[`出处对不上：无${NOTE}`, `只在发件人自己的话里：1:30（Free at 1:30? It blends in）；1:30（It blends in 1:30 minutes.）${SENDER_NOTE}`],
-      [`出处对不上：${['20.11.2026（See 20.11.2026 or 1920x1080 or）', '1920x1080（See 20.11.2026 or 1920x1080 or v2.3.4 at）', 'v2（or 1920x1080 or v2.3.4 at 3pm EST.）', '.3.4（or 1920x1080 or v2.3.4 at 3pm EST.）'].join('；')}${NOTE}`,
-        `只在发件人自己的话里：3pm EST（or v2.3.4 at 3pm EST.）${SENDER_NOTE}`],
-      [`出处对不上：3pm EST（Call at 3pm EST.）${NOTE}`, undefined]])
-  criterion('P2.c')
+  // 产品说法核对那一行（ADR-290，实现方补的几条，隔离组之外）：行尾那句说明只说真有的事；只有空白的 draft、why 算空。
+  // 带属性的那一段只有「产品说法核对：…」，说明跟在它后面、同一个 div 里
+  const pcLine = (over: Partial<Creator>, facts: readonly string[] | undefined) => /<div class="bio"><span data-product-check="lines">([^<]*)<\/span>([^<]*)<\/div>/
+    .exec(renderHtml([mk('tiktok', 'pc', { tier: 'A', outreach_draft: 'We make a 28L bag.', profile_url: 'https://example.com/pc', ...over })], meta, { mode: 'review', facts }))?.slice(1).join('')
+  eq('P2.j 行尾那句说明：核过且有产品事实时说「对照逐句核的」；没核时说没有核对记录、不说核过；没有产品事实时不说「对照」',
+    [pcLine({ product_check: { unsupported: [] } }, ['A 28L bag.']), pcLine({}, ['A 28L bag.']), pcLine({}, undefined), pcLine({ product_check: { unsupported: [] } }, [])],
+    ['产品说法核对：无（助手对照已证实的产品事实逐句核的，准不准请自己看）',
+     '产品说法核对：没核（这封信没有核对记录，说产品的话请自己逐句看）',
+     '产品说法核对：任务里没有已证实的产品事实可对：没核（这封信没有核对记录，说产品的话请自己逐句看）',
+     '产品说法核对：任务里没有已证实的产品事实可对：无（说产品的话都没有可对的依据，请自己看）'])
+  eq('P2.i 只有空白的 draft、why 算空，拒绝并点名',
+    productCheckProblems({ unsupported: [{ draft: '  ', why: 'x' }, { draft: 'y', why: '\n\t' }] }, 'r'),
+    ['r.unsupported[0].draft 必须是非空字符串（信里那段的原文）', 'r.unsupported[1].why 必须是非空字符串（为什么找不到依据）'])
+  // 抽查打分（ADR-290 第六节）：整封标出来不算抓到；写法不同照「逐行出处」口径认；落在真话上的多报另数；重复、不认得的信报错。
+  const EVAL = { products: [], letters: [{ id: 'L1', product: 'p', text: 'Hi Ana, loved your trail series and the river crossing video last week. Our bag holds 30L. It is “fully” waterproof. Ships in 2 days. Best, Yu',
+    errors: [{ quote: 'holds 30L', type: 'n' }, { quote: 'It is "fully" waterproof', type: 'p' }], traps: [{ quote: 'Ships in 2 days' }] }] }
+  const score = (unsupported: Array<{ draft: string; why: string }>) => { const r = scoreAnswers(EVAL, [{ id: 'L1', unsupported }]); return [r.caught, r.tooWide.length, r.extra.length, r.extra.filter(x => x.onTrap).length] }
+  eq('抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数',
+    [score([{ draft: 'HOLDS 30l', why: 'x' }, { draft: 'it is "fully" waterproof', why: 'x' }]),
+     score([{ draft: EVAL.letters[0].text + ' ', why: 'x' }]), score([{ draft: 'Ships in 2 days', why: 'x' }])],
+    [[2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 1]])
+  eq('抽查打分：标得太短、盖不住埋的错一半的不算抓到，算多报（只标一个字母、只标一个词都不得分）',
+    [score([{ draft: 'o', why: 'x' }]), score([{ draft: 'waterproof', why: 'x' }]), score([{ draft: '30L', why: 'x' }])],
+    [[0, 0, 1, 0], [0, 0, 1, 0], [0, 0, 1, 0]])
+  eq('抽查打分：给核对一方的那份不带答案（没有 errors、traps）',
+    JSON.stringify(checkerInput(EVAL)).match(/"(errors|traps)"/g), null)
+  const thrownBy = (answers: unknown) => { try { scoreAnswers(EVAL, answers); return '' } catch (e) { return String((e as Error).message) } }
+  eq('抽查打分：结果里同一封信写两遍、写了不认得的信、少了信，都报错',
+    [thrownBy([{ id: 'L1', unsupported: [] }, { id: 'L1', unsupported: [] }]), thrownBy([{ id: 'L1', unsupported: [] }, { id: 'X', unsupported: [] }]), thrownBy([])],
+    ['结果里信 L1 写了不止一次', '结果里的信 X 不在这一批里', '结果里没有信 L1'])
+  criterion('P2.f', 'P2.h', 'P2.i', 'P2.j')
 }
 {
   // P2.e：正本校验、读写往返、投影。
@@ -5220,234 +3602,1066 @@ ok('P2.h 草稿一个字节不改（renderHtml）：调完 renderHtml 之后传�
 criterion('P2.f', 'P2.h')
 } finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
 })
-// 开发信数字核对（P2.c）隔离重写的入口层（ADR-286），接线与函数层那组共用 p2cIsolatedKit，见 p2c-isolated 那组上面的说明。
-await group('p2c-isolated-entry', async () => {
-suite('P2', '开发信数字核对那几行真起 render 看报告（P2.c）：没读过实现的会话照准入读物包写的那一份')
-const { fs, os, path, tmpDirs, tmp, must, same, runRender, claimsMod, sourcesMod, draftClaims, claimsLines, verifiedFacts, NO_FACTS, NOT_ENGLISH, UNMATCHED_BRACES, NONE_FLAGGED, senderOwnSpans, once, F, SELF, show, lists, find, count, scan, lines, flagged, clean, whole, TASK_TASKS, calibration, creator, makeTask, render, readJson, plain, elementsWith, claimRows, body, L_UNSOURCED, L_POSTS, L_SENDER, DRAFT_A, FACT_A, BRAND_A, POSTS_A, sceneA, needA, modesA, sceneB, sceneC, DRAFT_D, sceneD, sceneE, DRAFT_P, PLAIN_SELF, WITH_PURPOSE, sceneP, sarah, certListed, reviewHtmlWith, DRAFT_X, htmlX } = await p2cIsolatedKit()
+// 开发信产品说法核对（P2.i、P2.j）的隔离重写（ADR-290 第九节）：断言、素材、期望值出自只读准入读物包的会话
+// （项目文件 redline-rewrite/p2ij-isolated/，哈希见 ADR-290 第九节）。搬入时只换了接线，由脚本做、不是手改：
+// 模块改用本文件的相对 import、node 内置模块改成动态 import、入口用仓库的 prebuiltCommand 起、经本文件的 spawnSync（ADR-219）、
+// 临时目录记下来组末删、写正本前不拿锁（同本文件别的组）、导出的 export 去掉、外面包一层函数。每条断言照原样是一段函数，外层逐条交给 ok 报红。
+// 读物包里两组共用的接线与素材（不含断言；断言各自就地写在下面两组里，名字是字面量，变异点名认得到）。
+// 真起 render 的那些断言单拆一组，免得只改判定函数的变异每条都要陪着起五次 render（ADR-131 拆组）。
+interface Run { status: number | null; stdout: string; stderr: string; dir: string; sandbox: string; read(name: string): string; bytes(name: string): Buffer; has(name: string): boolean }
+const productCheckIsolatedKit = async (temps: string[]) => {
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = await import('node:fs')
+const { tmpdir } = await import('node:os')
+const { join } = await import('node:path')
+const { isDeepStrictEqual } = await import('node:util')
+const { inflateRawSync } = await import('node:zlib')
+// ───────────────────────────── 接线，搬入时换掉 ─────────────────────────────
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+
+const PC: any = await import('./lib/product-check.js')
+const REVIEW: any = await import('./lib/review.js')
+const PROJ: any = await import('./lib/review-projection.js')
+const PIPE: any = await import('./lib/pipeline.js')
+const REPORT: any = await import('./lib/report.js')
+const ROWS: any = await import('./lib/rows.js')
+const CSV: any = await import('./lib/csv.js')
+const XLSX: any = await import('./lib/xlsx.js')
+const BC: any = await import('./lib/brand-calibration.js')
+
+/** 极小的断言助手（接线，搬入时换掉；改名 okPc、eqPc，免得和需求测试自己的 ok、eq 混）。 */
+const show = (v: unknown): string => { try { return JSON.stringify(v) } catch { return String(v) } }
+const okPc = (cond: unknown, msg: string): void => { if (!cond) throw new Error(msg) }
+const eqPc = (actual: unknown, expected: unknown, msg: string): void => {
+  if (!isDeepStrictEqual(actual, expected)) throw new Error(`${msg}\n  实际：${show(actual)}\n  应是：${show(expected)}`)
+}
+
+const tmp = (tag: string): string => { const d = mkdtempSync(join(tmpdir(), `p2ij-${tag}-`)); temps.push(d); return d }
+
+/**
+ * 拿着锁的任务目录（接线）：`writeAgentReviewDocument` 只收 `TaskDir`。照签名的正路先 `lockTaskDir`；
+ * 拿不到就退回成只在类型上算数的普通路径。锁到本进程结束才放，所以每条断言用自己的临时目录。
+ */
+const lockedDir = (tag: string): string => {
+  const dir = tmp(tag)
+  // 搬入时换的接线：不拿锁（锁到进程结束才放，心跳停了整跑会被叫停）；同本文件别的组，类型上当它拿着锁
+  return dir
+}
+
+/**
+ * 起 render 入口（接线，搬入时换掉）。包里看不到 package.json，只知道入口是 scripts/render.ts、参数是 `--dir <任务目录>`。
+ * 这里用跑本文件的同一个 node 与同一套启动参数（process.execArgv，tsx 之类的加载器在里面）去起它；
+ * 要换别的起法，设 RENDER_RUNNER 为一个 JSON 数组（命令与前置参数），后面会接上 `<入口路径> --dir <目录>`。
+ * 当前目录设成一次性的沙盒：跨任务记忆 memory/creators.json 按进程当前目录找（output-format.md），不碰真的记忆。
+ */
+
+const startRender = (files: Record<string, string>): Run => {
+  const sandbox = tmp('entry')
+  const dir = join(sandbox, 'output', 'demo')
+  mkdirSync(dir, { recursive: true })
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  const env: Record<string, string | undefined> = { ...process.env }
+  delete env.KOL_TEST_OBSERVER_EVENTS
+  delete env.TIKHUB_API_KEY
+  const [exe, argv] = prebuiltCommand([join(ROOT, 'scripts', 'render.ts'), '--dir', dir])
+  const r = spawnSync(exe, argv, { cwd: sandbox, env, encoding: 'utf8', timeout: 180_000 })
+  if (r.error) throw new Error(`接线：起不了 render 入口：${String(r.error)}`)
+  return {
+    status: r.status, stdout: r.stdout, stderr: r.stderr, dir, sandbox,
+    read: (name) => readFileSync(join(dir, name), 'utf8'),
+    bytes: (name) => readFileSync(join(dir, name)),
+    has: (name) => existsSync(join(dir, name)),
+  }
+}
+
+/** 读 CSV（接线）：去 BOM，认双引号包裹与两个引号。 */
+const parseCsv = (text: string): string[][] => {
+  const s = text.replace(/^\uFEFF/, '')
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', quoted = false
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (quoted) {
+      if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++ } else quoted = false } else cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === ',') { row.push(cell); cell = '' }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++
+      row.push(cell); cell = ''; rows.push(row); row = []
+    } else cell += ch
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row) }
+  return rows
+}
+
+/** 读 XLSX 里全部文件的文字（接线）：按 zip 的中央目录逐个解开，拼成一段。 */
+const xlsxText = (buf: Buffer): string => {
+  let eocd = -1
+  for (let i = buf.length - 22; i >= 0; i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break }
+  if (eocd < 0) throw new Error('接线：这不是 zip（找不到中央目录结尾）')
+  const count = buf.readUInt16LE(eocd + 10)
+  let at = buf.readUInt32LE(eocd + 16)
+  const parts: string[] = []
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(at) !== 0x02014b50) throw new Error('接线：zip 中央目录读不下去')
+    const method = buf.readUInt16LE(at + 10)
+    const size = buf.readUInt32LE(at + 20)
+    const nameLen = buf.readUInt16LE(at + 28), extraLen = buf.readUInt16LE(at + 30), commentLen = buf.readUInt16LE(at + 32)
+    const local = buf.readUInt32LE(at + 42)
+    const name = buf.toString('utf8', at + 46, at + 46 + nameLen)
+    const dataAt = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28)
+    const raw = buf.subarray(dataAt, dataAt + size)
+    parts.push(`\n[${name}]\n` + (method === 0 ? raw : inflateRawSync(raw)).toString('utf8'))
+    at += 46 + nameLen + extraLen + commentLen
+  }
+  return parts.join('')
+}
+
+// ───────────────────────────── 看报告用的小工具 ─────────────────────────────
+
+const LABEL = '产品说法核对：'
+/** 这一行行尾那句说明，出自 output-format.md（需求原文没有这句）；有就去掉，没有就照原样比。 */
+const DOC_TAIL = '（助手对照已证实的产品事实逐句核的，准不准请自己看）'
+const NOT_CHECKED = '没核', NONE_FOUND = '无', GONE = '信里已经没有这段', NO_FACTS = '任务里没有已证实的产品事实可对'
+
+const decode = (s: string): string => s
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ')
+  .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#([0-9]+);/g, (_m, d) => String.fromCodePoint(parseInt(d, 10)))
+  .replace(/&amp;/g, '&')
+const untag = (s: string): string => decode(s.replace(/<[^>]*>/g, ''))
+
+/** 带 data-product-check="lines" 的那几个元素各自里面的 HTML 原文（output-format.md 写明这一行带这个属性）。 */
+const lineElements = (page: string): string[] => {
+  const out: string[] = []
+  const open = /<([a-zA-Z][a-zA-Z0-9]*)\b[^<>]*\sdata-product-check="lines"[^<>]*>/g
+  let m: RegExpExecArray | null
+  while ((m = open.exec(page))) {
+    const start = m.index + m[0].length
+    const tag = new RegExp('<(/?)' + m[1] + '\\b[^<>]*>', 'gi')
+    tag.lastIndex = start
+    let depth = 1, end = page.length, t: RegExpExecArray | null
+    while ((t = tag.exec(page))) { depth += t[1] ? -1 : 1; if (depth === 0) { end = t.index; break } }
+    out.push(page.slice(start, end))
+  }
+  return out
+}
+/** 一行里「产品说法核对：」后面的字：去标签、还原转义、空白合并、去掉行尾那句说明。 */
+const bodyOf = (inner: string): string => {
+  let text = untag(inner).replace(/\s+/g, ' ').trim()
+  const at = text.indexOf(LABEL)
+  if (at >= 0) text = text.slice(at + LABEL.length)
+  const tail = text.indexOf(DOC_TAIL)
+  if (tail >= 0) text = text.slice(0, tail)
+  return text.trim()
+}
+const bodies = (page: string): string[] => lineElements(page).map(bodyOf)
+const onlyBody = (page: string): string => {
+  const all = bodies(page)
+  okPc(all.length === 1, `应恰好出一行「产品说法核对：」，实际 ${all.length} 行`)
+  return all[0]
+}
+/** 没有已证实的产品事实时前面那句拿掉以后剩下的。 */
+const afterNoFacts = (body: string): string => body.slice(NO_FACTS.length).replace(/^[\s：:，,。；;]+/, '')
+const reEsc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/**
+ * 一条的写法：「信里那段」（理由）。需求原文里的「」是不是印出来的字没写清，这里带不带「」都认，（理由）必须在；
+ * `gone` 为真时后面必须注明「信里已经没有这段」（外面套不套括号都认），为假时后面不许有别的字。
+ */
+const entryRe = (draft: string, why: string, gone: boolean): RegExp => new RegExp(
+  '^(?:「' + reEsc(draft) + '」|' + reEsc(draft) + ')\\s*（' + reEsc(why) + '）' + (gone ? '\\s*[（(]?' + GONE + '[）)]?' : '') + '$')
+const partsOf = (body: string): string[] => body.split('；').map((p) => p.trim())
+const expectEntries = (body: string, expected: Array<[string, string, boolean]>, what: string): void => {
+  const parts = partsOf(body)
+  okPc(parts.length === expected.length, `${what}：应有 ${expected.length} 条、用「；」隔开，实际这一行是：${body}`)
+  expected.forEach(([d, w, gone], i) => okPc(entryRe(d, w, gone).test(parts[i]),
+    `${what}：第 ${i + 1} 条应是「${d}」（${w}）${gone ? '并注明' + GONE : '（不注明' + GONE + '）'}，实际是：${parts[i]}`))
+}
+
+// ───────────────────────────── 夹具 ─────────────────────────────
+
+const KEY = 'tiktok:alice'
+const DRAFT = [
+  'Subject: A bottle for your trail runs',
+  '',
+  'Hi Alice,',
+  '',
+  'Our bottle keeps water cold for 48 hours and ships free across the US.',
+  'It costs {price} and comes with a {warranty} warranty.',
+  '',
+  'Best, Yu',
+].join('\n')
+const FACTS = ['The 40oz bottle keeps water cold for 48 hours.', 'Free shipping on orders over $50.']
+const WHY_TOKEN = 'WHYTOKEN-zq'
+const C1 = { draft: 'keeps water cold for 48 hours', why: `资料里 48 小时是 40oz 那款 ${WHY_TOKEN}` }
+const C2 = { draft: 'ships free across the US', why: '资料只说满 50 美元包邮' }
+const C_GONE = { draft: 'lifetime replacement guarantee', why: '资料里没有保修承诺' }
+const CHECK = { unsupported: [C1, C2] }
+
+const review = (extra: Record<string, unknown> = {}, key = KEY): Record<string, unknown> => ({
+  account_keys: [key],
+  eligibility: '合格',
+  adoption_priority: '优先联系',
+  observed_content: '读了简介与一条搜索命中的作品文案',
+  work_evidence: '搜索命中作品：越野跑补水测评',
+  natural_integration: '越野跑补水的镜头里可以自然出现水壶',
+  mismatch_risk: '没看画面与评论',
+  fit: '✅',
+  fit_reason: '测评户外装备',
+  outreach_draft: DRAFT,
+  reviewed_at: '2026-10-02T00:00:00Z',
+  ...extra,
+})
+const document = (reviews: Record<string, unknown>): any => ({ version: 1, updated_at: '2026-10-02T00:00:00Z', reviews, rounds: [] })
+const docWith = (productCheck: unknown): any => document({ [KEY]: review({ product_check: productCheck }) })
+
+/** 名单里的一条（照 output-format.md 最小任务目录那条写），再带上排过序才有的分层与分数。 */
+const creator = (extra: Record<string, unknown> = {}): any => ({
+  platform: 'tiktok', handle: 'alice', nickname: 'Alice', followers: 80000, bio: 'Tech reviews',
+  bio_links: [], verified: false, profile_url: 'https://www.tiktok.com/@alice',
+  source_keyword: 'portable charger', source_dimension: 'category', source_tasks: [0],
+  ...extra,
+})
+const card = (extra: Record<string, unknown> = {}): any => creator({
+  fit: '✅', fit_reason: '测评户外装备', tier: 'A', score: 60, review_status: '已评',
+  eligibility: '合格', adoption_priority: '优先联系', effective_priority: '优先联系',
+  observed_content: '读了简介', work_evidence: '搜索命中作品', natural_integration: '补水镜头', mismatch_risk: '没看评论',
+  outreach_draft: DRAFT,
+  ...extra,
+})
+
+/** 形状不合 P2.i 的写法。`key` 是报错里该点到的键；`item` 是坏的那一项从 0 数的下标。取值里特意不带数字。 */
+const BAD: Array<{ label: string; value: unknown; key?: string; item?: number }> = [
+  { label: '整个不是对象（null）', value: null },
+  { label: '整个不是对象（字符串）', value: 'checked' },
+  { label: '整个不是对象（数组）', value: [] },
+  { label: '没有 unsupported', value: {}, key: 'unsupported' },
+  { label: '多出不认得的键 note', value: { unsupported: [], note: 'x' }, key: 'note' },
+  { label: 'unsupported 不是数组（对象）', value: { unsupported: {} }, key: 'unsupported' },
+  { label: 'unsupported 不是数组（字符串）', value: { unsupported: 'none' }, key: 'unsupported' },
+  { label: 'unsupported 不是数组（null）', value: { unsupported: null }, key: 'unsupported' },
+  { label: '某项不是对象（字符串）', value: { unsupported: ['claim'] }, item: 0 },
+  { label: '某项不是对象（null）', value: { unsupported: [null] }, item: 0 },
+  { label: '某项不是对象（数组）', value: { unsupported: [[]] }, item: 0 },
+  { label: '某项多出不认得的键 quote', value: { unsupported: [{ draft: 'a claim', why: 'no basis', quote: 'x' }] }, key: 'quote', item: 0 },
+  { label: '某项缺 draft', value: { unsupported: [{ why: 'no basis' }] }, key: 'draft', item: 0 },
+  { label: '某项缺 why', value: { unsupported: [{ draft: 'a claim' }] }, key: 'why', item: 0 },
+  { label: '某项 draft 是空字符串', value: { unsupported: [{ draft: '', why: 'no basis' }] }, key: 'draft', item: 0 },
+  { label: '某项 why 是空字符串', value: { unsupported: [{ draft: 'a claim', why: '' }] }, key: 'why', item: 0 },
+  { label: '某项 draft 不是字符串', value: { unsupported: [{ draft: true, why: 'no basis' }] }, key: 'draft', item: 0 },
+  { label: '某项 why 不是字符串', value: { unsupported: [{ draft: 'a claim', why: ['no basis'] }] }, key: 'why', item: 0 },
+]
+const GOOD: Array<{ label: string; value: unknown }> = [
+  { label: '核过、没找到（空数组）', value: { unsupported: [] } },
+  { label: '一条', value: { unsupported: [C1] } },
+  { label: '两条', value: { unsupported: [C1, C2] } },
+]
+
+const thrown = (fn: () => unknown): any => { try { fn() } catch (e) { return e ?? new Error('抛了个空值') } return undefined }
+const problemText = (e: any): string => (Array.isArray(e?.problems) ? e.problems.join('\n') : '') + '\n' + String(e?.message ?? e)
+
+// ───────────────────────────── 入口级：任务目录 ─────────────────────────────
+
+/** output-format.md「能导出的最小任务目录」那份 task.json。 */
+const taskJson = (extra: Record<string, unknown> = {}): any => ({
+  product: 'demo', market: 'US', target_count: 1,
+  tasks: [
+    { keyword: 'portable charger', dimension: 'category', platform: 'tiktok' },
+    { keyword: 'power bank', dimension: 'category', platform: 'instagram' },
+  ],
+  done: [0], answered: { '0': 1 }, found: { '0': 1 }, offsets: { '0': 0 }, pages: { '0': 1 },
+  created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
+  ...extra,
+})
+/** 带两条已证实的产品事实、一条品牌偏好的校准；version 用导出的函数按内容算（D20.f）。 */
+const calibration = (): any => {
+  const body = {
+    target_creator_types: ['户外跑者'], tone_aesthetic: ['自然'], natural_scenarios: ['越野跑补水'], negative_signals: ['纯搬运'],
+    sources: [
+      { source: '商品页', kind: 'verified_product_fact', detail: FACTS[0] },
+      { source: '用户口述', kind: 'brand_preference', detail: '偏好户外博主' },
+      { source: '商品页', kind: 'verified_product_fact', detail: FACTS[1] },
+    ],
+  }
+  return { version: BC.calibrationContentVersion(body), ...body }
+}
+const legacyRow = (extra: Record<string, unknown> = {}): any => creator({ fit: '✅', fit_reason: '测评充电宝', ...extra })
+
+const cache = new Map<string, Run>()
+const once = (name: string, make: () => Run): Run => { if (!cache.has(name)) cache.set(name, make()); return cache.get(name)! }
+const files = (task: any, creators: any[], reviewDoc?: unknown): Record<string, string> => ({
+  'task.json': JSON.stringify(task),
+  'creators.json': JSON.stringify(creators),
+  ...(reviewDoc === undefined ? {} : { 'agent-review.json': typeof reviewDoc === 'string' ? reviewDoc : JSON.stringify(reviewDoc, null, 2) }),
+})
+
+/** 文档里那个最小任务目录，原样：只用来取一份真的 meta.json 给 renderHtml 当第二个参数。 */
+const runBase = (): Run => once('base', () => startRender(files(taskJson(), [legacyRow()])))
+const baseMeta = (): any => {
+  const run = runBase()
+  if (run.status !== 0 || !run.has('meta.json')) throw new Error(`接线：照 output-format.md 的最小任务目录起 render 没成（退出 ${run.status}），拿不到 meta.json：\n${run.stderr}`)
+  return JSON.parse(run.read('meta.json'))
+}
+/** 有已证实的产品事实；评审带两条在信里的、一条信里已经没有的。 */
+const E1_CHECK = { unsupported: [C1, C_GONE, C2] }
+const runListed = (): Run => once('listed', () => {
+  const cal = calibration()
+  return startRender(files(taskJson({ brand_calibration: cal }), [legacyRow()],
+    document({ [KEY]: review({ product_check: E1_CHECK, brand_calibration_version: cal.version }) })))
+})
+/** 任务里没有校准（一条已证实的产品事实都没有）；评审核过、没找到。 */
+const runNoFacts = (): Run => once('nofacts', () => startRender(files(taskJson(), [legacyRow()],
+  document({ [KEY]: review({ product_check: { unsupported: [] } }) }))))
+/** 有产品事实；正本那条评审没带 product_check，旧名单上却留着一份上次的投影。 */
+const runNotChecked = (): Run => once('notchecked', () => {
+  const cal = calibration()
+  return startRender(files(taskJson({ brand_calibration: cal }), [legacyRow({ outreach_draft: DRAFT, product_check: CHECK })],
+    document({ [KEY]: review({ brand_calibration_version: cal.version }) })))
+})
+/** 正本里 product_check 写坏：第二项多出一个不认得的键。 */
+const BAD_REVIEW_TEXT = JSON.stringify(document({ [KEY]: review({ product_check: { unsupported: [C1, { draft: 'ships free', why: 'no basis', note: 'x' }] } }) }), null, 2)
+const runRejected = (): Run => once('rejected', () => startRender(files(taskJson(), [legacyRow()], BAD_REVIEW_TEXT)))
+
+const page = (creators: any[], options?: unknown): string => REPORT.renderHtml(creators, baseMeta(), options)
+const REVIEW_MODE = { mode: 'review', filters: 'dual', facts: FACTS }
+return { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, tmpdir, join, isDeepStrictEqual, inflateRawSync, ROOT, PC, REVIEW, PROJ, PIPE, REPORT, ROWS, CSV, XLSX, BC, show, okPc, eqPc, tmp, lockedDir, startRender, parseCsv, xlsxText, LABEL, DOC_TAIL, NOT_CHECKED, NONE_FOUND, GONE, NO_FACTS, decode, untag, lineElements, bodyOf, bodies, onlyBody, afterNoFacts, reEsc, entryRe, partsOf, expectEntries, KEY, DRAFT, FACTS, WHY_TOKEN, C1, C2, C_GONE, CHECK, review, document, docWith, creator, card, BAD, GOOD, thrown, problemText, taskJson, calibration, legacyRow, cache, once, files, runBase, baseMeta, E1_CHECK, runListed, runNoFacts, runNotChecked, BAD_REVIEW_TEXT, runRejected, page, REVIEW_MODE }
+}
+await group('p2-product-check-isolated', async () => {
+suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）：没读过实现的会话照准入读物包写的那一份')
+// 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
+const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
+  try { await fn(); return true } catch (error) {
+    // 抛出来就是没过，不管带的话是不是空的；话只拿来打印
+    const why = String(error instanceof Error ? error.message : error)
+    console.log('    ' + (why || '（抛出时没带说明）').split('\n').join('\n    '))
+    return false
+  }
+}
+const temps: string[] = []
 try {
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, tmpdir, join, isDeepStrictEqual, inflateRawSync, ROOT, PC, REVIEW, PROJ, PIPE, REPORT, ROWS, CSV, XLSX, BC, show, okPc, eqPc, tmp, lockedDir, startRender, parseCsv, xlsxText, LABEL, DOC_TAIL, NOT_CHECKED, NONE_FOUND, GONE, NO_FACTS, decode, untag, lineElements, bodyOf, bodies, onlyBody, afterNoFacts, reEsc, entryRe, partsOf, expectEntries, KEY, DRAFT, FACTS, WHY_TOKEN, C1, C2, C_GONE, CHECK, review, document, docWith, creator, card, BAD, GOOD, thrown, problemText, taskJson, calibration, legacyRow, cache, once, files, runBase, baseMeta, E1_CHECK, runListed, runNoFacts, runNotChecked, BAD_REVIEW_TEXT, runRejected, page, REVIEW_MODE } = await productCheckIsolatedKit(temps)
 
-ok('入口：草稿里有对不上出处的说法时 render 照常以 0 结束、写出 report.html（只标不拦）', await passesP2c(() => {
-  const a = sceneA()
-  same(a.run.status, 0, `render 退出码，stderr：${a.run.stderr.slice(0, 800)}`)
-  must(fs.existsSync(a.file('report.html')), '应写出 report.html')
-  must(fs.existsSync(a.file('kol.csv')), '应写出 kol.csv')
-}))
-ok('入口：新评审 HTML 里有草稿的卡片出「出处对不上：」一行，没有草稿的卡片不出（两人里只出一行）', await passesP2c(() => {
-  const a = needA()
-  const rows = claimRows(a.html, 'unsourced')
-  same(rows.length, 1, '带 data-draft-claims="unsourced" 的行数')
-  must(a.html.includes(L_UNSOURCED), '页面里应有「出处对不上：」这几个字')
-}))
-ok('入口：「出处对不上」列出产品事实里找不到的数字与承诺词，找得到的不列；品牌偏好不算出处', await passesP2c(() => {
-  const a = needA()
-  const row = body(claimRows(a.html, 'unsourced')[0], L_UNSOURCED)
-  must(row.includes('40 dB'), `40 dB 应列出，实际 ${row}`)
-  must(row.includes('warranty'), `品牌偏好里的 warranty 不算出处，应列出，实际 ${row}`)
-  must(row.includes('Nov 20'), `没有标注的日期应列出，实际 ${row}`)
-  must(!row.includes('400ml'), `产品事实里有的 400ml 不应列出，实际 ${row}`)
-  must(!row.includes(NO_FACTS), `任务里有产品事实，不应写没有可对的，实际 ${row}`)
-  must(!row.includes(NOT_ENGLISH), `英文资料，不应写不是英文，实际 ${row}`)
-  must(!row.includes(UNMATCHED_BRACES), `花括号都配对，不应写没配对，实际 ${row}`)
-}))
-ok('入口：占位符里的字不列（{shipping time}、{name} 不出现在列出的条目里）', await passesP2c(() => {
-  const a = needA()
-  const row = body(claimRows(a.html, 'unsourced')[0], L_UNSOURCED)
-  must(!row.includes('shipping time'), `占位符里的字不应列出，实际 ${row}`)
-}))
-ok('入口：只在该账号作品文字（recent_posts[].desc）里找得到的另列一行「只在博主作品里有：」，不列在出处对不上', await passesP2c(() => {
-  const a = needA()
-  const posts = claimRows(a.html, 'posts-only')
-  same(posts.length, 1, '带 data-draft-claims="posts-only" 的行数')
-  must(posts[0].includes('3-ingredient'), `应列出 3-ingredient，实际 ${posts[0]}`)
-  must(a.html.includes(L_POSTS), '页面里应有「只在博主作品里有：」这几个字')
-  const row = body(claimRows(a.html, 'unsourced')[0], L_UNSOURCED)
-  must(!row.includes('3-ingredient'), `3-ingredient 不应列在出处对不上，实际 ${row}`)
-}))
-ok('入口：没有标成约时间、联系方式的登记时不出「只在发件人自己的话里：」那一行', await passesP2c(() => {
-  const a = needA()
-  same(claimRows(a.html, 'sender-only').length, 0, '带 data-draft-claims="sender-only" 的行数')
-  must(!a.html.includes(L_SENDER), '页面里不应有「只在发件人自己的话里：」')
-}))
-ok('入口：只标不拦，草稿一个字节不改（creators.json、agent-review.json、kol.csv 里逐字仍在，占位符原样）', await passesP2c(() => {
-  const a = needA()
-  const list: any[] = readJson(a.file('creators.json'))
-  const alice = list.find(c => c.handle === 'alice')
-  must(alice, 'creators.json 里应有 alice')
-  same(alice.outreach_draft, DRAFT_A, 'creators.json 里的草稿')
-  const doc = readJson(a.file('agent-review.json'))
-  const drafts = Object.values(doc.reviews as Record<string, any>).map(r => r.outreach_draft).filter(d => d !== undefined)
-  same(drafts, [DRAFT_A], 'agent-review.json 里的草稿')
-  const csv = fs.readFileSync(a.file('kol.csv'), 'utf8')
-  must(csv.includes(DRAFT_A), 'kol.csv 里草稿逐字仍在（这封草稿没有引号、不以公式字符开头）')
-  for (const line of DRAFT_A.split('\n').filter(l => l.trim() !== '')) {
-    must(a.html.includes(line), `report.html 里草稿这一行应原样在：${line}`)
-  }
-}))
-ok('入口：评审 CSV 没有这几列（表头里没有出处对不上这几行的字）', await passesP2c(() => {
-  const a = needA()
-  const header = fs.readFileSync(a.file('kol.csv'), 'utf8').split('\n')[0]
-  must(!header.includes('draft_claims') && !header.includes('出处对不上') && !header.includes('unsourced'), `表头不应有这一列，实际 ${header}`)
-}))
-ok('入口：默认模式的旧 HTML 不出这几行（不传选项、传空选项都一样）', await passesP2c(async () => {
-  const m = await modesA()
-  for (const [name, html] of [['不传选项', m.legacy], ['空选项', m.legacyEmpty]] as const) {
-    must(html.includes('Hi Alice,'), `${name}：这份 HTML 里应有那封草稿，不然这条断言什么都没核到`)
-    must(!html.includes('data-draft-claims'), `${name}：不应有 data-draft-claims`)
-    must(!html.includes(L_UNSOURCED), `${name}：不应有「出处对不上：」`)
-    must(!html.includes(L_POSTS), `${name}：不应有「只在博主作品里有：」`)
-    must(!html.includes(L_SENDER), `${name}：不应有「只在发件人自己的话里：」`)
-  }
-}))
-ok('入口：只开评审模式（不带双筛选）也出这几行，内容与带双筛选时相同', await passesP2c(async () => {
-  const m = await modesA()
-  const only = claimRows(m.reviewOnly, 'unsourced')
-  same(only.length, 1, '只开评审模式：出处对不上的行数')
-  same(claimRows(m.reviewOnly, 'posts-only').length, 1, '只开评审模式：只在博主作品里有的行数')
-  same(only, claimRows(m.dual, 'unsourced'), '两种评审视图的「出处对不上」')
-  same(claimRows(m.reviewOnly, 'posts-only'), claimRows(m.dual, 'posts-only'), '两种评审视图的「只在博主作品里有」')
-}))
-ok('入口：生产 render 写的 report.html 那几行与公开 renderHtml（评审＋双筛选、带产品事实）出的相同：render 把已证实的产品事实交给了报告', await passesP2c(async () => {
-  const m = await modesA()
-  same(claimRows(m.a.html, 'unsourced'), claimRows(m.dual, 'unsourced'), '出处对不上')
-  same(claimRows(m.a.html, 'posts-only'), claimRows(m.dual, 'posts-only'), '只在博主作品里有')
-}))
-ok('入口：评审模式没给产品事实（facts 缺席）时，说法全列出来，前面写明没有可对的', await passesP2c(async () => {
-  const m = await modesA()
-  const rows = claimRows(m.reviewNoFacts, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  const row = body(rows[0], L_UNSOURCED)
-  must(row.startsWith(NO_FACTS), `应以「${NO_FACTS}」开头，实际 ${row}`)
-  must(row.includes('400ml'), `没有可对的时 400ml 也列出，实际 ${row}`)
-}))
-ok('入口：没有草稿或草稿只有空白的卡片不出这几行，render 照常以 0 结束', await passesP2c(() => {
-  const b = sceneB()
-  same(b.run.status, 0, `render 退出码，stderr：${b.run.stderr.slice(0, 800)}`)
-  must(b.html.length > 0, '应写出 report.html')
-  for (const which of ['unsourced', 'posts-only', 'sender-only'] as const) {
-    same(claimRows(b.html, which).length, 0, `带 data-draft-claims="${which}" 的行数`)
-  }
-  must(!b.html.includes(L_UNSOURCED), '页面里不应有「出处对不上：」')
-}))
-ok('入口：任务里一条已证实的产品事实都没有时，「出处对不上」前面写明「任务里没有已证实的产品事实可对」', await passesP2c(() => {
-  const c = sceneC()
-  same(c.run.status, 0, `render 退出码，stderr：${c.run.stderr.slice(0, 800)}`)
-  const rows = claimRows(c.html, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  const row = body(rows[0], L_UNSOURCED)
-  must(row.startsWith(NO_FACTS), `应以「${NO_FACTS}」开头，实际 ${row}`)
-  must(row.includes('400ml') && row.includes('40 dB'), `说法全列出来，实际 ${row}`)
-  const posts = claimRows(c.html, 'posts-only')
-  must(posts.length === 1 && posts[0].includes('3-ingredient'), `只在作品里有的仍另列，实际 ${show(posts)}`)
-}))
-ok('入口：产品资料含中日韩文字时前面写明不是英文；草稿里有没配对的花括号时末尾写明；草稿不改、render 不失败', await passesP2c(() => {
-  const d = sceneD()
-  same(d.run.status, 0, `render 退出码，stderr：${d.run.stderr.slice(0, 800)}`)
-  const rows = claimRows(d.html, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  const row = body(rows[0], L_UNSOURCED)
-  must(row.startsWith(NOT_ENGLISH), `应以「${NOT_ENGLISH}」开头，实际 ${row}`)
-  const at = row.indexOf(UNMATCHED_BRACES)
-  must(at >= 0, `应写明「${UNMATCHED_BRACES}」，实际 ${row}`)
-  must(row.indexOf('warranty') >= 0 && row.indexOf('warranty') < at, `没配对的说明在列出的条目后面，实际 ${row}`)
-  const alice = (readJson(path.join(d.dir, 'creators.json')) as any[]).find(c => c.handle === 'alice')
-  same(alice?.outreach_draft, DRAFT_D, '草稿一个字节不改')
-}))
-ok('入口：都找得到时「出处对不上」写「无」，另两行不出', await passesP2c(() => {
-  const e = sceneE()
-  same(e.run.status, 0, `render 退出码，stderr：${e.run.stderr.slice(0, 800)}`)
-  const rows = claimRows(e.html, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  const row = body(rows[0], L_UNSOURCED)
-  must(row.startsWith('无'), `应写「无」，实际 ${row}`)
-  must(!row.includes('400ml'), `找得到的不列，实际 ${row}`)
-  same(claimRows(e.html, 'posts-only').length, 0, '只在博主作品里有的行数')
-  same(claimRows(e.html, 'sender-only').length, 0, '只在发件人自己的话里的行数')
-}))
-ok('入口：正本里只有没带 purpose 的 self 登记时一个都不挪：日期、钟点、电话照列在「出处对不上」，不出发件人那一行', await passesP2c(() => {
-  const p = sceneP()
-  same(p.first.status, 0, `第一次 render 退出码，stderr：${p.first.stderr.slice(0, 800)}`)
-  same(p.plainRun?.status, 0, `登记后 render 退出码，stderr：${p.plainRun?.stderr.slice(0, 800)}`)
-  const rows = claimRows(p.plainHtml!, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  const row = body(rows[0], L_UNSOURCED)
-  must(row.includes('Nov 20') && row.includes('3:30pm') && row.includes('415 555 0199'), `三类都照列，实际 ${row}`)
-  same(claimRows(p.plainHtml!, 'sender-only').length, 0, '只在发件人自己的话里的行数')
-}))
-ok('入口：正本 draft_sources 带 purpose 时，登记里的日期、钟点、电话另列一行「只在发件人自己的话里：」，不再列在出处对不上', await passesP2c(() => {
-  const p = sceneP()
-  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
-  const sender = claimRows(p.purposeHtml!, 'sender-only')
-  same(sender.length, 1, '带 data-draft-claims="sender-only" 的行数')
-  must(p.purposeHtml!.includes(L_SENDER), '页面里应有「只在发件人自己的话里：」这几个字')
-  const s = body(sender[0], L_SENDER)
-  must(s.includes('Nov 20') && s.includes('3:30pm') && s.includes('415 555 0199'), `三类都列在这一行，实际 ${s}`)
-  const row = body(claimRows(p.purposeHtml!, 'unsourced')[0], L_UNSOURCED)
-  must(!row.includes('Nov 20') && !row.includes('3:30pm') && !row.includes('415 555 0199'), `挪走的不再列在出处对不上，实际 ${row}`)
-}))
-ok('入口：三类之外的（40 dB）标了 purpose 也照列在「出处对不上」，不进发件人那一行', await passesP2c(() => {
-  const p = sceneP()
-  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
-  const row = body(claimRows(p.purposeHtml!, 'unsourced')[0], L_UNSOURCED)
-  must(row.includes('40 dB'), `40 dB 照列，实际 ${row}`)
-  const s = body(claimRows(p.purposeHtml!, 'sender-only')[0], L_SENDER)
-  must(!s.includes('40 dB'), `40 dB 不进发件人那一行，实际 ${s}`)
-}))
-ok('入口：登记前后草稿一个字节不改，带 purpose 的登记原样投影到名单', await passesP2c(() => {
-  const p = sceneP()
-  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
-  const alice = (readJson(p.file('creators.json')) as any[]).find(c => c.handle === 'alice')
-  same(alice?.outreach_draft, DRAFT_P, 'creators.json 里的草稿')
-  same(alice?.draft_sources, WITH_PURPOSE, 'creators.json 里投影的 draft_sources')
-  const doc = readJson(p.file('agent-review.json'))
-  const drafts = Object.values(doc.reviews as Record<string, any>).map(r => r.outreach_draft).filter(d => d !== undefined)
-  same(drafts, [DRAFT_P], 'agent-review.json 里的草稿')
-}))
-ok('入口：只开评审模式（不带双筛选）时，带 purpose 的登记同样出「只在发件人自己的话里：」；默认模式不出', await passesP2c(async () => {
-  const p = sceneP()
-  same(p.purposeRun?.status, 0, `带 purpose 后 render 退出码，stderr：${p.purposeRun?.stderr.slice(0, 800)}`)
-  const report: any = await import('./lib/report.js')
-  const creators = () => readJson(p.file('creators.json'))
-  const meta = () => readJson(p.file('meta.json'))
-  const only: string = report.renderHtml(creators(), meta(), { mode: 'review', facts: [FACT_A] })
-  same(claimRows(only, 'sender-only'), claimRows(p.purposeHtml!, 'sender-only'), '只开评审模式与生产报告的发件人那一行')
-  same(claimRows(only, 'sender-only').length, 1, '只开评审模式：发件人那一行的行数')
-  const legacy: string = report.renderHtml(creators(), meta())
-  must(!legacy.includes('data-draft-claims') && !legacy.includes(L_SENDER), '默认模式不出这几行')
-}))
-ok('〔二轮〕报告取值在输出处转义：「出处对不上」那一行带的草稿原字里的 < 与 & 不原样进页面（c37）', await passesP2c(async () => {
-  const html = await htmlX()
-  const rows = claimRows(html, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  must(rows[0].includes('FDA approved'), `认证那一句应列出，实际 ${rows[0]}`)
-  must(rows[0].includes('<zq9>') || rows[0].includes('& great'), `还原转义后，那一行里应看得到草稿里的 < 或 &，实际 ${rows[0]}`)
-  must(!html.includes('<zq9>'), '页面里不应有没转义的 <zq9>')
-  must(!html.includes('& great'), '页面里不应有没转义的 &')
-}))
-ok('〔二轮〕报告取值在输出处转义：「只在博主作品里有」那一行带的前后文里的 < 不原样进页面（c38）', await passesP2c(async () => {
-  const html = await htmlX()
-  const rows = claimRows(html, 'posts-only')
-  same(rows.length, 1, '只在博主作品里有的行数')
-  must(rows[0].includes('3-ingredient'), `应列出 3-ingredient，实际 ${rows[0]}`)
-  must(!html.includes('<zq9>'), '页面里不应有没转义的 <zq9>')
-}))
-ok('〔二轮〕报告取值在输出处转义：「只在发件人自己的话里」那一行带的前后文里的 < 不原样进页面（c-own15）', await passesP2c(async () => {
-  const html = await htmlX()
-  const rows = claimRows(html, 'sender-only')
-  same(rows.length, 1, '只在发件人自己的话里的行数')
-  must(rows[0].includes('Nov 20'), `应列出 Nov 20，实际 ${rows[0]}`)
-  must(!html.includes('<zq9>'), '页面里不应有没转义的 <zq9>')
-}))
-ok('〔二轮〕只标不拦：作品记录缺文案字段时评审页照常生成，「出处对不上」照出（c131）', await passesP2c(async () => {
-  const html = await reviewHtmlWith({ recent_posts: [{ id: 'tiktok:1' }, { desc: 'my 3 ingredient smoothie series' }] })
-  const rows = claimRows(html, 'unsourced')
-  same(rows.length, 1, '出处对不上的行数')
-  must(body(rows[0], L_UNSOURCED).includes('40 dB'), `40 dB 照列，实际 ${rows[0]}`)
-  const posts = claimRows(html, 'posts-only')
-  must(posts.length === 1 && posts[0].includes('3-ingredient'), `有文案的那条作品照用，实际 ${show(posts)}`)
+
+// ═════════════════════════════ P2.i · 库级 ═════════════════════════════
+
+ok('P2.i 合规的 product_check（空数组、一条、多条）校验不报问题', await passesPc(() => {
+  for (const g of GOOD) eqPc(PC.productCheckProblems(g.value, 'reviews.alice.product_check'), [], `合规写法「${g.label}」不该报问题`)
 }))
 
-criterion('P2.b', 'P2.c', 'P2.e', 'U12')
-} finally { for (const d of tmpDirs) rmSync(d, { recursive: true, force: true }) }
+ok('P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题', await passesPc(() => {
+  for (const b of BAD) {
+    const problems = PC.productCheckProblems(b.value, 'reviews.alice.product_check')
+    okPc(Array.isArray(problems) && problems.length > 0, `「${b.label}」应报出问题，实际：${show(problems)}`)
+  }
+}))
+
+ok('P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）', await passesPc(() => {
+  for (const b of BAD) {
+    if (!b.key) continue
+    const text = PC.productCheckProblems(b.value, 'reviews.alice.product_check').join('\n')
+    okPc(text.includes(b.key), `「${b.label}」的问题里应点到键 ${b.key}，实际：${text}`)
+  }
+}))
+
+ok('P2.i 形状不合时报的问题带上它在正本里的位置（传进去的 at）〔假设〕', await passesPc(() => {
+  const at = 'reviews.somewhere-unique.product_check'
+  for (const b of BAD) {
+    const text = PC.productCheckProblems(b.value, at).join('\n')
+    okPc(text.includes(at), `「${b.label}」的问题里应带位置 ${at}，实际：${text}`)
+  }
+}))
+
+ok('P2.i 形状不合时报的问题点到是第几项：坏在第一项与坏在第三项，报出的项号不同且各自对得上〔假设〕', await passesPc(() => {
+  const good = { draft: 'a claim', why: 'no basis' }
+  const bad = { draft: 'a claim', why: '' }
+  const at = 'reviews.alice.product_check'
+  const first = PC.productCheckProblems({ unsupported: [bad, good, good] }, at).join('\n')
+  const third = PC.productCheckProblems({ unsupported: [good, good, bad] }, at).join('\n')
+  okPc(first !== third, `坏在第一项与坏在第三项，报出来应不一样，实际都是：${first}`)
+  // 需求没说项号从 0 数还是从 1 数：第一项认 0 或 1，第三项认 2 或 3，且不许串。
+  okPc(/[01]/.test(first) && !/[23]/.test(first), `坏在第一项，报的项号应是 0 或 1，实际：${first}`)
+  okPc(/[23]/.test(third) && !/[01]/.test(third), `坏在第三项，报的项号应是 2 或 3，实际：${third}`)
+}))
+
+ok('P2.i 一份里有两项各坏一处时两处都报出来，不是只报头一处〔假设〕', await passesPc(() => {
+  const problems = PC.productCheckProblems({ unsupported: [{ draft: '', why: 'no basis' }, { draft: 'a claim', why: '' }] }, 'reviews.alice.product_check')
+  const text = problems.join('\n')
+  okPc(text.includes('draft') && text.includes('why'), `两项各坏一处（draft 空、why 空）应都点到，实际：${text}`)
+}))
+
+ok('P2.i 评审可以不带 product_check：不带的正本照常写进去', await passesPc(() => {
+  const dir = lockedDir('absent-ok')
+  REVIEW.writeAgentReviewDocument(dir, document({ [KEY]: review() }))
+  const read = REVIEW.readAgentReviewDocument(dir)
+  eqPc(read.status, 'present', '写进去以后应读得到正本')
+  okPc(!('product_check' in read.document.reviews[KEY]) || read.document.reviews[KEY].product_check === undefined, '没写 product_check 的评审读回来不该多出这一项')
+}))
+
+ok('P2.i 写正本时 product_check 形状不合就拒绝，并指出是哪条评审（平台:账号）', await passesPc(() => {
+  for (const b of BAD) {
+    const dir = lockedDir('reject')
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(b.value)))
+    okPc(e, `「${b.label}」写正本应被拒绝，实际写进去了`)
+    okPc(problemText(e).includes(KEY), `「${b.label}」被拒时应指出是哪条评审（${KEY}），实际：${problemText(e)}`)
+  }
+}))
+
+ok('P2.i 写正本被拒时指出是哪个键', await passesPc(() => {
+  for (const b of BAD) {
+    if (!b.key) continue
+    const dir = lockedDir('reject-key')
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(b.value)))
+    okPc(e, `「${b.label}」写正本应被拒绝`)
+    okPc(problemText(e).includes(b.key), `「${b.label}」被拒时应点到键 ${b.key}，实际：${problemText(e)}`)
+  }
+}))
+
+ok('P2.i 写正本被拒时指出是第几项：坏在第三项时报出的项号是 2 或 3，不报成第一项〔假设〕', await passesPc(() => {
+  const good = { draft: 'a claim', why: 'no basis' }
+  const dir = lockedDir('reject-item')
+  // 这份正本里别处不带数字，免得把时间、分数里的数字认成项号。
+  const doc = { version: 1, updated_at: 'T', reviews: { [KEY]: { account_keys: [KEY], product_check: { unsupported: [good, good, { draft: 'a claim', why: '' }] } } }, rounds: [] }
+  const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, doc))
+  okPc(e, '第三项 why 为空的正本应被拒绝')
+  const lines = problemText(e).split('\n').filter((l) => l.includes('why'))
+  okPc(lines.length > 0, `被拒时应有一句点到 why，实际：${problemText(e)}`)
+  okPc(lines.some((l) => /[23]/.test(l)), `点到 why 的那句应带项号 2 或 3，实际：${lines.join(' / ')}`)
+}))
+
+ok('P2.i 写正本被拒时已有的 agent-review.json 保持原字节（同 D21.i）', await passesPc(() => {
+  const dir = lockedDir('reject-bytes')
+  REVIEW.writeAgentReviewDocument(dir, docWith(CHECK))
+  const file = join(dir, 'agent-review.json')
+  okPc(existsSync(file), '评审正本应存在 agent-review.json 里')
+  const before = readFileSync(file)
+  for (const b of BAD) {
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(b.value)))
+    okPc(e, `「${b.label}」写正本应被拒绝`)
+    okPc(readFileSync(file).equals(before), `「${b.label}」被拒以后 agent-review.json 的字节变了`)
+  }
+}))
+
+ok('P2.i 被拒不是因为别的字段：同一份评审换成合规的 product_check 就写得进去', await passesPc(() => {
+  for (const g of GOOD) {
+    const dir = lockedDir('accept')
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(g.value)))
+    okPc(!e, `合规写法「${g.label}」应写得进去，实际被拒：${e ? problemText(e) : ''}`)
+  }
+}))
+
+ok('P2.i 读盘上的正本时 product_check 形状不合也拒绝，指出是哪条评审、哪个键，不当成没核读进来', await passesPc(() => {
+  for (const b of BAD) {
+    const dir = tmp('read-reject')
+    writeFileSync(join(dir, 'agent-review.json'), JSON.stringify(docWith(b.value), null, 2))
+    const e = thrown(() => REVIEW.readAgentReviewDocument(dir))
+    okPc(e, `「${b.label}」的正本应拒绝读取，实际读进来了`)
+    okPc(problemText(e).includes(KEY), `「${b.label}」拒读时应指出是哪条评审（${KEY}），实际：${problemText(e)}`)
+    if (b.key) okPc(problemText(e).includes(b.key), `「${b.label}」拒读时应点到键 ${b.key}，实际：${problemText(e)}`)
+  }
+}))
+
+ok('P2.i 合规的 product_check 读写往返不丢：每条的 draft、why 与先后都在', await passesPc(() => {
+  const dir = lockedDir('roundtrip')
+  const three = { unsupported: [C2, C_GONE, C1] }
+  REVIEW.writeAgentReviewDocument(dir, docWith(three))
+  const read = REVIEW.readAgentReviewDocument(dir)
+  eqPc(read.status, 'present', '写进去以后应读得到正本')
+  eqPc(read.document.reviews[KEY].product_check, three, '读回来的 product_check 应与写进去的一样')
+  eqPc(JSON.parse(readFileSync(join(dir, 'agent-review.json'), 'utf8')).reviews[KEY].product_check, three, '盘上 agent-review.json 里的 product_check 应与写进去的一样')
+}))
+
+ok('P2.i 核过、没找到的空数组读写往返后仍是空数组，不被当成没写而丢掉', await passesPc(() => {
+  const dir = lockedDir('roundtrip-empty')
+  REVIEW.writeAgentReviewDocument(dir, docWith({ unsupported: [] }))
+  eqPc(REVIEW.readAgentReviewDocument(dir).document.reviews[KEY].product_check, { unsupported: [] }, '读回来应仍是 { unsupported: [] }')
+}))
+
+ok('P2.i 一份正本里两条评审各带各的 product_check，往返后各归各、不串', await passesPc(() => {
+  const dir = lockedDir('roundtrip-two')
+  const other = 'instagram:bob'
+  const doc = document({ [KEY]: review({ product_check: { unsupported: [C1] } }), [other]: review({ product_check: { unsupported: [] } }, other) })
+  REVIEW.writeAgentReviewDocument(dir, doc)
+  const back = REVIEW.readAgentReviewDocument(dir).document
+  eqPc(back.reviews[KEY].product_check, { unsupported: [C1] }, `${KEY} 的 product_check 往返后应不变`)
+  eqPc(back.reviews[other].product_check, { unsupported: [] }, `${other} 的 product_check 往返后应不变`)
+}))
+
+ok('P2.i 投影到名单时 product_check 原样带上', await passesPc(() => {
+  const three = { unsupported: [C2, C_GONE, C1] }
+  const out = PROJ.projectAgentReviews(docWith(three), [creator()])
+  eqPc(out.length, 1, '投影后名单人数不变')
+  eqPc(out[0].product_check, three, '投影出的那条应带上与正本一样的 product_check')
+}))
+
+ok('P2.i 投影到名单时核过、没找到的空数组也带上，不与没核混成一种', await passesPc(() => {
+  const out = PROJ.projectAgentReviews(docWith({ unsupported: [] }), [creator()])
+  eqPc(out[0].product_check, { unsupported: [] }, '投影出的那条应带 { unsupported: [] }')
+}))
+
+ok('P2.i 正本删掉 product_check 后，旧名单上留着的那份在投影里也消失', await passesPc(() => {
+  const stale = creator({ outreach_draft: DRAFT, product_check: CHECK })
+  const out = PROJ.projectAgentReviews(document({ [KEY]: review() }), [stale])
+  okPc(out[0].product_check === undefined, `正本没有 product_check，投影里不该还有，实际：${show(out[0].product_check)}`)
+  eqPc(out[0].outreach_draft, DRAFT, '正本里还在的草稿照旧投影出来')
+}))
+
+ok('P2.i 正本里整条评审都没有时，旧名单上留着的 product_check 在投影里也消失', await passesPc(() => {
+  const stale = creator({ outreach_draft: DRAFT, product_check: CHECK })
+  const out = PROJ.projectAgentReviews(document({}), [stale])
+  okPc(out[0].product_check === undefined, `正本没有这条评审，投影里不该还有 product_check，实际：${show(out[0].product_check)}`)
+}))
+
+ok('P2.i 投影只带给评审对应的那个账号，没评的另一个账号不沾上', await passesPc(() => {
+  const bob = creator({ handle: 'bob', nickname: 'Bob', profile_url: 'https://www.tiktok.com/@bob' })
+  const out = PROJ.projectAgentReviews(docWith(CHECK), [creator(), bob])
+  const byHandle = (h: string): any => out.find((c: any) => c.handle === h)
+  eqPc(byHandle('alice').product_check, CHECK, 'alice 应带上她那条评审的 product_check')
+  okPc(byHandle('bob').product_check === undefined, `bob 没有评审，不该有 product_check，实际：${show(byHandle('bob').product_check)}`)
+}))
+
+ok('P2.i 投影不改传进去的名单与正本', await passesPc(() => {
+  const doc = docWith(CHECK)
+  const list = [creator({ product_check: { unsupported: [C_GONE] } })]
+  const before = JSON.stringify([doc, list])
+  PROJ.projectAgentReviews(doc, list)
+  eqPc(JSON.stringify([doc, list]), before, '投影之后传进去的正本与名单应一字不变')
+}))
+
+ok('P2.i 改投影出去的 product_check 不会反过来改了正本〔假设〕', await passesPc(() => {
+  const doc = docWith({ unsupported: [{ ...C1 }, { ...C2 }] })
+  const out = PROJ.projectAgentReviews(doc, [creator()])
+  out[0].product_check.unsupported[0].why = '改过'
+  out[0].product_check.unsupported.push({ draft: 'x', why: 'y' })
+  eqPc(doc.reviews[KEY].product_check, { unsupported: [C1, C2] }, '正本里的 product_check 应不受名单上那份的改动影响')
+}))
+
+ok('P2.i 旧名单当种子时 product_check 跟草稿一起清掉', await passesPc(() => {
+  const seeds = PIPE.rawSeedFromLegacy([creator({ outreach_draft: DRAFT, product_check: CHECK })])
+  eqPc(seeds.length, 1, '种子里这个人还在')
+  eqPc(seeds[0].handle, 'alice', '种子里这个人的账号不变')
+  okPc(seeds[0].outreach_draft === undefined, '种子里草稿应已清掉')
+  okPc(seeds[0].product_check === undefined, `种子里 product_check 应跟草稿一起清掉，实际：${show(seeds[0].product_check)}`)
+}))
+
+ok('P2.i 旧名单当种子时，核过没找到的空数组与形状坏了的 product_check 同样清掉', await passesPc(() => {
+  const seeds = PIPE.rawSeedFromLegacy([
+    creator({ outreach_draft: DRAFT, product_check: { unsupported: [] } }),
+    creator({ handle: 'bob', outreach_draft: DRAFT, product_check: 'broken' }),
+  ])
+  for (const s of seeds) okPc(s.product_check === undefined, `种子 ${s.handle} 的 product_check 应清掉，实际：${show(s.product_check)}`)
+}))
+
+ok('P2.i 缺着读作「没核」：有草稿、没带 product_check 时结果是「没核」这两个字', await passesPc(() => {
+  eqPc(PC.NOT_CHECKED, NOT_CHECKED, '「没核」的写法')
+  eqPc(PC.productCheckEntries(DRAFT, undefined), NOT_CHECKED, '没带 product_check 应读作「没核」')
+}))
+
+ok('P2.i 核过、没找到（空数组）不读作「没核」：两者分得开', await passesPc(() => {
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [] })
+  okPc(Array.isArray(got) && got.length === 0, `空数组应读作核过、一条都没有，实际：${show(got)}`)
+}))
+
+// ═════════════════════════════ P2.j · 库级：这一行要列什么 ═════════════════════════════
+
+ok('P2.j 四句固定的话与需求原文一字不差：没核、无、信里已经没有这段、任务里没有已证实的产品事实可对', await passesPc(() => {
+  eqPc(PC.NOT_CHECKED, NOT_CHECKED, '没核')
+  eqPc(PC.NONE_FOUND, NONE_FOUND, '无')
+  eqPc(PC.GONE, GONE, '信里已经没有这段')
+  eqPc(PC.NO_FACTS, NO_FACTS, '任务里没有已证实的产品事实可对')
+}))
+
+ok('P2.j 名单里 product_check 形状不合 P2.i 的也算「没核」，不抛错', await passesPc(() => {
+  for (const b of BAD) {
+    let got: unknown
+    const e = thrown(() => { got = PC.productCheckEntries(DRAFT, b.value) })
+    okPc(!e, `「${b.label}」不该抛错（只标不拦），实际：${String(e)}`)
+    eqPc(got, NOT_CHECKED, `「${b.label}」应读作「没核」`)
+  }
+}))
+
+ok('P2.j 按 unsupported 的顺序逐条列，不按在信里出现的先后重排', await passesPc(() => {
+  // 信里先出现 C1、后出现 C2；这里故意倒着记，中间夹一条信里没有的。
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [C2, C_GONE, C1] })
+  okPc(Array.isArray(got), `应得到逐条的结果，实际：${show(got)}`)
+  eqPc(got.map((x: any) => x.draft), [C2.draft, C_GONE.draft, C1.draft], '各条 draft 的先后应同 unsupported')
+  eqPc(got.map((x: any) => x.why), [C2.why, C_GONE.why, C1.why], '各条理由原样、先后应同 unsupported')
+}))
+
+ok('P2.j 某条的 draft 在草稿里找得到时不标、找不到时标出来', await passesPc(() => {
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [C1, C_GONE, C2] })
+  eqPc(got.map((x: any) => x.inLetter), [true, false, true], '在信里的两条算在、信里没有的那条算不在')
+}))
+
+ok('P2.j 比对口径：只差一个数字的不算在信里（不是登记了什么都算找得到）', await passesPc(() => {
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [{ draft: 'keeps water cold for 72 hours', why: 'w' }] })
+  eqPc(got[0].inLetter, false, '信里写的是 48 hours，记的是 72 hours，应算找不到')
+}))
+
+ok('P2.j 比对口径同 P2.f：不分大小写', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nOur bottle Keeps Water COLD all day.'
+  eqPc(PC.productCheckEntries(letter, { unsupported: [{ draft: 'keeps water cold all day', why: 'w' }] })[0].inLetter, true, '大小写不同应算找得到')
+  eqPc(PC.productCheckEntries('our bottle keeps water cold all day.', { unsupported: [{ draft: 'Keeps Water COLD', why: 'w' }] })[0].inLetter, true, '记的那段是大写、信里是小写也应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：空白合并（换行、制表符、连着几个空格都当一个空格）', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nIt keeps water cold for\n  48\thours   straight.'
+  eqPc(PC.productCheckEntries(letter, { unsupported: [{ draft: 'cold for 48 hours straight', why: 'w' }] })[0].inLetter, true, '信里那段跨了行、多了空白，应算找得到')
+  eqPc(PC.productCheckEntries('It keeps water cold for 48 hours.', { unsupported: [{ draft: 'cold  for\n48 hours', why: 'w' }] })[0].inLetter, true, '记的那段多了空白也应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：弯双引号与直双引号算同一个', await passesPc(() => {
+  eqPc(PC.productCheckEntries('Subject: Hi\n\nIt has our \u201Cleak-proof\u201D lid.', { unsupported: [{ draft: 'our "leak-proof" lid', why: 'w' }] })[0].inLetter, true, '信里弯双引号、记的直双引号，应算找得到')
+  eqPc(PC.productCheckEntries('It has our "leak-proof" lid.', { unsupported: [{ draft: 'our \u201Cleak-proof\u201D lid', why: 'w' }] })[0].inLetter, true, '信里直双引号、记的弯双引号，应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：弯单引号（撇号）与直单引号算同一个', await passesPc(() => {
+  eqPc(PC.productCheckEntries('Subject: Hi\n\nAnd it\u2019s dishwasher safe.', { unsupported: [{ draft: "it's dishwasher safe", why: 'w' }] })[0].inLetter, true, '信里弯撇号、记的直撇号，应算找得到')
+  eqPc(PC.productCheckEntries("And it's dishwasher safe.", { unsupported: [{ draft: 'it\u2018s dishwasher safe', why: 'w' }] })[0].inLetter, true, '信里直撇号、记的弯单引号，应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：短破折号算连字符', await passesPc(() => {
+  eqPc(PC.productCheckEntries('Subject: Hi\n\nIt has a 24\u2013hour battery.', { unsupported: [{ draft: '24-hour battery', why: 'w' }] })[0].inLetter, true, '信里短破折号、记的连字符，应算找得到')
+  eqPc(PC.productCheckEntries('It has a 24-hour battery.', { unsupported: [{ draft: '24\u2013hour battery', why: 'w' }] })[0].inLetter, true, '信里连字符、记的短破折号，应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：长破折号算连字符', await passesPc(() => {
+  eqPc(PC.productCheckEntries('Subject: Hi\n\nIt has a 24\u2014hour battery.', { unsupported: [{ draft: '24-hour battery', why: 'w' }] })[0].inLetter, true, '信里长破折号、记的连字符，应算找得到')
+  eqPc(PC.productCheckEntries('It has a 24-hour battery.', { unsupported: [{ draft: '24\u2014hour battery', why: 'w' }] })[0].inLetter, true, '信里连字符、记的长破折号，应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：NFKC 统一（全角字母与半角字母算同一个）', await passesPc(() => {
+  eqPc(PC.productCheckEntries('Subject: Hi\n\nA \uFF22\uFF30\uFF21 free bottle.', { unsupported: [{ draft: 'BPA free bottle', why: 'w' }] })[0].inLetter, true, '信里全角 ＢＰＡ、记的半角 BPA，应算找得到')
+  eqPc(PC.productCheckEntries('A BPA free bottle.', { unsupported: [{ draft: '\uFF22\uFF30\uFF21 free', why: 'w' }] })[0].inLetter, true, '信里半角、记的全角，应算找得到')
+}))
+
+ok('P2.j 比对口径同 P2.f：NFKC 统一（半角假名加半角浊点与全角假名算同一个）', await passesPc(() => {
+  eqPc(PC.productCheckEntries('Subject: Hi\n\n\uFF76\uFF9E\uFF70\uFF84\uFF9E付きです。', { unsupported: [{ draft: 'ガード付き', why: 'w' }] })[0].inLetter, true, '信里半角 ｶﾞｰﾄﾞ、记的全角 ガード，应算找得到')
+}))
+
+ok('P2.j 没有草稿时不出这一行，带着 product_check 也不出', await passesPc(() => {
+  okPc(PC.productCheckEntries(undefined, CHECK) === undefined, '草稿缺席、带着核对结果，应不出这一行')
+  okPc(PC.productCheckEntries(undefined, undefined) === undefined, '草稿缺席、没核，应不出这一行（不写成「没核」）')
+}))
+
+ok('P2.j 草稿只有空白（空格、制表符、各种换行）时不出这一行', await passesPc(() => {
+  for (const blank of ['', ' ', '\n', ' \t\r\n \n', '\u2028\u2029']) {
+    okPc(PC.productCheckEntries(blank, CHECK) === undefined, `草稿是 ${show(blank)}、带着核对结果，应不出这一行`)
+    okPc(PC.productCheckEntries(blank, undefined) === undefined, `草稿是 ${show(blank)}、没核，应不出这一行`)
+  }
+}))
+
+ok('P2.j 草稿只有全角空格这类 Unicode 空白时也算只有空白，不出这一行〔假设〕', await passesPc(() => {
+  okPc(PC.productCheckEntries('\u3000\u3000', CHECK) === undefined, '草稿只有全角空格，应不出这一行')
+  okPc(PC.productCheckEntries('\u00A0 \u3000\n', undefined) === undefined, '草稿只有不换行空格与全角空格，应不出这一行')
+}))
+
+ok('P2.j 列这一行不改传进去的草稿与核对结果', await passesPc(() => {
+  const value = { unsupported: [{ ...C1 }, { ...C_GONE }] }
+  const before = JSON.stringify(value)
+  PC.productCheckEntries(DRAFT, value)
+  eqPc(JSON.stringify(value), before, '核对结果应一字不变')
+}))
+
+ok('P2.j 任务里已证实的产品事实：只取 kind=verified_product_fact 的原文、按原先后，品牌偏好不算', await passesPc(() => {
+  eqPc(PC.verifiedFacts(calibration()), FACTS, '应只得到两条已证实的产品事实原文，先后同任务里的')
+}))
+
+ok('P2.j 任务里一条已证实的产品事实都没有：校准缺席、sources 为空、只有品牌偏好，都是一条也没有', await passesPc(() => {
+  eqPc(PC.verifiedFacts(undefined), [], '校准缺席')
+  eqPc(PC.verifiedFacts({ sources: [] }), [], 'sources 为空')
+  eqPc(PC.verifiedFacts({ sources: [{ kind: 'brand_preference', detail: '偏好户外博主' }] }), [], '只有品牌偏好')
+}))
+
+// ═════════════════════════════ P2.j · 库级：报告 HTML ═════════════════════════════
+
+ok('P2.j 新评审 HTML：有草稿、评审没带 product_check 时这一行写「没核」', await passesPc(() => {
+  const html = page([card()], REVIEW_MODE)
+  okPc(html.includes(LABEL), '报告里应有「产品说法核对：」')
+  eqPc(onlyBody(html), NOT_CHECKED, '这一行应写「没核」')
+}))
+
+ok('P2.j 新评审 HTML：名单里 product_check 形状不合 P2.i 的也写「没核」，报告照常出（render 不因这一行失败）', await passesPc(() => {
+  for (const b of BAD) {
+    let html = ''
+    const e = thrown(() => { html = page([card({ product_check: b.value })], REVIEW_MODE) })
+    okPc(!e, `「${b.label}」不该让报告出不来，实际抛了：${String(e)}`)
+    eqPc(onlyBody(html), NOT_CHECKED, `「${b.label}」这一行应写「没核」`)
+  }
+}))
+
+ok('P2.j 新评审 HTML：unsupported 是空数组时这一行写「无」', await passesPc(() => {
+  eqPc(onlyBody(page([card({ product_check: { unsupported: [] } })], REVIEW_MODE)), NONE_FOUND, '这一行应写「无」')
+}))
+
+ok('P2.j 新评审 HTML：只有一条时列「信里那段」（理由），不带分隔的「；」', await passesPc(() => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [C1] } })], REVIEW_MODE))
+  expectEntries(body, [[C1.draft, C1.why, false]], '一条')
+}))
+
+ok('P2.j 新评审 HTML：多条时逐条列「信里那段」（理由），用「；」隔开，先后同 unsupported（不按信里先后）', await passesPc(() => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [C2, C1] } })], REVIEW_MODE))
+  expectEntries(body, [[C2.draft, C2.why, false], [C1.draft, C1.why, false]], '两条倒着记')
+}))
+
+ok('P2.j 新评审 HTML：某条的 draft 在草稿里找不到时，只在那一条后面注明「信里已经没有这段」', await passesPc(() => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [C1, C_GONE, C2] } })], REVIEW_MODE))
+  expectEntries(body, [[C1.draft, C1.why, false], [C_GONE.draft, C_GONE.why, true], [C2.draft, C2.why, false]], '中间一条信里已经没有')
+  eqPc(body.split(GONE).length - 1, 1, '「信里已经没有这段」应只出现一次')
+}))
+
+ok('P2.j 新评审 HTML：draft 都在信里时不出现「信里已经没有这段」', await passesPc(() => {
+  okPc(!onlyBody(page([card({ product_check: CHECK })], REVIEW_MODE)).includes(GONE), '两条都在信里，不该注明信里已经没有')
+}))
+
+ok('P2.j 新评审 HTML：找不找得到按 P2.f 的口径比（大小写、弯直引号、长短破折号、全角半角、空白都不计），写法不同的不注明「信里已经没有这段」', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nOur \u201CLeak\u2014Proof\u201D lid is \uFF22\uFF30\uFF21 free and it\u2019s cold for\n  48 hours.'
+  const noted = [
+    { draft: 'our "leak-proof" lid', why: '理由甲' },
+    { draft: 'bpa free', why: '理由乙' },
+    { draft: "IT'S COLD FOR 48 HOURS", why: '理由丙' },
+  ]
+  const body = onlyBody(page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE))
+  expectEntries(body, noted.map((n) => [n.draft, n.why, false] as [string, string, boolean]), '写法不同、其实都在信里')
+}))
+
+ok('P2.j 新评审 HTML：这一行照抄记下的 draft 与理由原文，不替它改成信里的写法', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nOur bottle Keeps Water COLD all day.'
+  const noted = { draft: 'keeps water cold all day', why: '资料里没说全天' }
+  const body = onlyBody(page([card({ outreach_draft: letter, product_check: { unsupported: [noted] } })], REVIEW_MODE))
+  expectEntries(body, [[noted.draft, noted.why, false]], '记的是小写')
+}))
+
+ok('P2.j 新评审 HTML：任务里有已证实的产品事实时，前面不写「任务里没有已证实的产品事实可对」', await passesPc(() => {
+  for (const pc of [undefined, { unsupported: [] }, CHECK]) {
+    const html = page([card(pc === undefined ? {} : { product_check: pc })], REVIEW_MODE)
+    okPc(!onlyBody(html).includes(NO_FACTS), `有产品事实、product_check 为 ${show(pc)} 时不该写没有产品事实可对`)
+  }
+}))
+
+ok('P2.j 新评审 HTML：任务里一条已证实的产品事实都没有（facts 缺席）时，这一行前面写明「任务里没有已证实的产品事实可对」，后面照旧列', await passesPc(() => {
+  const withFacts = onlyBody(page([card({ product_check: { unsupported: [C1, C_GONE] } })], REVIEW_MODE))
+  const body = onlyBody(page([card({ product_check: { unsupported: [C1, C_GONE] } })], { mode: 'review', filters: 'dual' }))
+  okPc(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eqPc(afterNoFacts(body), withFacts, '前面那句之后，应与有产品事实时列的一样')
+}))
+
+ok('P2.j 新评审 HTML：facts 是空数组与 facts 缺席一样，前面写明「任务里没有已证实的产品事实可对」', await passesPc(() => {
+  const body = onlyBody(page([card({ product_check: CHECK })], { mode: 'review', filters: 'dual', facts: [] }))
+  okPc(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+}))
+
+ok('P2.j 新评审 HTML：没有产品事实、又没核时，前面那句与「没核」都在', await passesPc(() => {
+  const body = onlyBody(page([card()], { mode: 'review', filters: 'dual' }))
+  okPc(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eqPc(afterNoFacts(body), NOT_CHECKED, '前面那句之后应是「没核」')
+}))
+
+ok('P2.j 新评审 HTML：没有产品事实、核过没找到时，前面那句与「无」都在', await passesPc(() => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [] } })], { mode: 'review', filters: 'dual' }))
+  okPc(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eqPc(afterNoFacts(body), NONE_FOUND, '前面那句之后应是「无」')
+}))
+
+ok('P2.j 没有草稿的卡片不出这一行，带着 product_check 也不出', await passesPc(() => {
+  const html = page([card({ outreach_draft: undefined, product_check: CHECK })], REVIEW_MODE)
+  eqPc(lineElements(html).length, 0, '没有草稿的卡片不该有这一行')
+  okPc(!html.includes(LABEL), '报告里不该出现「产品说法核对：」')
+}))
+
+ok('P2.j 草稿只有空白的卡片不出这一行', await passesPc(() => {
+  for (const blank of ['', '   ', ' \n\t\r\n ']) {
+    const html = page([card({ outreach_draft: blank, product_check: CHECK })], REVIEW_MODE)
+    eqPc(lineElements(html).length, 0, `草稿是 ${show(blank)} 的卡片不该有这一行`)
+    okPc(!html.includes(LABEL), `草稿是 ${show(blank)} 时报告里不该出现「产品说法核对：」`)
+  }
+}))
+
+ok('P2.j 默认模式的旧 HTML 不出这一行（不传选项、空选项、只给 facts、只给 filters 不给 mode）', await passesPc(() => {
+  const list = [card({ product_check: CHECK })]
+  for (const options of [undefined, {}, { facts: FACTS }, { filters: 'dual' }, { filters: 'dual', facts: FACTS }]) {
+    const html = page(list, options)
+    eqPc(lineElements(html).length, 0, `选项 ${show(options)} 是默认模式，不该有这一行`)
+    okPc(!html.includes(LABEL), `选项 ${show(options)} 时报告里不该出现「产品说法核对：」`)
+  }
+}))
+
+ok('P2.j 只开评审模式（mode:review、不带 filters）也出这一行，内容与带 filters 时一样', await passesPc(() => {
+  const list = [card({ product_check: { unsupported: [C1, C_GONE] } })]
+  const dual = onlyBody(page(list, REVIEW_MODE))
+  const single = onlyBody(page(list, { mode: 'review', facts: FACTS }))
+  eqPc(single, dual, '只开评审模式时这一行应与带 filters 时相同')
+  expectEntries(single, [[C1.draft, C1.why, false], [C_GONE.draft, C_GONE.why, true]], '只开评审模式')
+}))
+
+ok('P2.j 只开评审模式时没核、无两种写法也照出', await passesPc(() => {
+  eqPc(onlyBody(page([card()], { mode: 'review', facts: FACTS })), NOT_CHECKED, '只开评审模式、没核')
+  eqPc(onlyBody(page([card({ product_check: { unsupported: [] } })], { mode: 'review', facts: FACTS })), NONE_FOUND, '只开评审模式、核过没找到')
+}))
+
+ok('P2.j 一份报告里几张卡片各出各的：没核、无、逐条列各一行，没草稿的那张不出', await passesPc(() => {
+  const person = (handle: string, extra: Record<string, unknown>): any => card({ handle, nickname: handle, profile_url: `https://www.tiktok.com/@${handle}`, ...extra })
+  const html = page([
+    person('alice', {}),
+    person('bob', { product_check: { unsupported: [] } }),
+    person('carol', { product_check: { unsupported: [C2] } }),
+    person('dave', { outreach_draft: undefined, product_check: CHECK }),
+  ], REVIEW_MODE)
+  const all = bodies(html)
+  eqPc(all.length, 3, '四张卡片里三张有草稿，应出三行')
+  eqPc(all.filter((b) => b === NOT_CHECKED).length, 1, '应有一行「没核」')
+  eqPc(all.filter((b) => b === NONE_FOUND).length, 1, '应有一行「无」')
+  eqPc(all.filter((b) => entryRe(C2.draft, C2.why, false).test(b)).length, 1, '应有一行列出 carol 那一条')
+}))
+
+ok('P2.j 这一行在输出处转义：draft、理由里的 <、& 不变成网页标签（U12）', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nOur <b>bottle</b> & cup lasts 48 hours.'
+  const noted = [
+    { draft: '<b>bottle</b> & cup', why: '理由 <i>why</i> & <script>alert(1)</script>' },
+    { draft: '<u>gone</u> & <img src=x onerror=alert(1)>', why: '理由 <svg onload=alert(2)>' },
+  ]
+  const html = page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE)
+  for (const raw of ['<i>why</i>', '<script>alert(1)</script>', '<u>gone</u>', '<img src=x onerror=alert(1)>', '<svg onload=alert(2)>', '<b>bottle</b>']) {
+    okPc(!html.includes(raw), `报告里不该原样出现 ${raw}`)
+  }
+  const inner = lineElements(html)
+  eqPc(inner.length, 1, '应恰好出一行')
+  okPc(inner[0].includes('&lt;i&gt;why&lt;/i&gt; &amp; &lt;script&gt;'), `理由里的 < 与 & 应写成 &lt; 与 &amp;，实际这一行的原文：${inner[0]}`)
+  okPc(inner[0].includes('&lt;u&gt;gone&lt;/u&gt; &amp; &lt;img'), `draft 里的 < 与 & 应写成 &lt; 与 &amp;，实际这一行的原文：${inner[0]}`)
+}))
+
+ok('P2.j 这一行只转义一次：还原以后正是记下的 draft 与理由原文', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nOur <b>bottle</b> & cup lasts 48 hours.'
+  const noted = [
+    { draft: '<b>bottle</b> & cup', why: '理由 <i>why</i> & 已有的 &amp; 照原样' },
+    { draft: '<u>gone</u> & more', why: '理由 a<b' },
+  ]
+  const html = page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE)
+  okPc(!lineElements(html)[0].includes('&amp;lt;'), '不该转义两次（出现 &amp;lt;）')
+  expectEntries(onlyBody(html), [[noted[0].draft, noted[0].why, false], [noted[1].draft, noted[1].why, true]], '带尖括号与 & 的取值')
+}))
+
+ok('P2.j 这一行里取值的双引号、单引号也转义，不原样写出〔假设〕', await passesPc(() => {
+  const letter = 'Subject: Hi\n\nIt has a "smart" lid.'
+  const noted = [{ draft: 'a "smart" lid', why: `理由 "q" 与 'single'` }]
+  const html = page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE)
+  const inner = lineElements(html)
+  eqPc(inner.length, 1, '应恰好出一行')
+  okPc(!inner[0].includes('"q"') && !inner[0].includes("'single'"), `理由里的引号应转义，实际这一行的原文：${inner[0]}`)
+  okPc(!inner[0].includes('"smart"'), `draft 里的引号应转义，实际这一行的原文：${inner[0]}`)
+  expectEntries(onlyBody(html), [[noted[0].draft, noted[0].why, false]], '带引号的取值还原以后')
+}))
+
+ok('P2.j 只标不拦：出报告不改名单里的草稿与 product_check，一个字节不动', await passesPc(() => {
+  const list = [card({ product_check: { unsupported: [C1, C_GONE] } }), card({ handle: 'bob', profile_url: 'https://www.tiktok.com/@bob', product_check: 'broken' })]
+  const before = JSON.stringify(list)
+  page(list, REVIEW_MODE)
+  eqPc(JSON.stringify(list), before, '出报告以后传进去的名单应一字不变')
+  eqPc(list[0].outreach_draft, DRAFT, '草稿应还是原来那一封')
+}))
+
+ok('P2.j 只标不拦：列出了没依据的说法，报告里的草稿照旧整封都在，占位符 {price}、{warranty} 原样（P2.b）', await passesPc(() => {
+  const text = untag(page([card({ product_check: { unsupported: [C1, C2, C_GONE] } })], REVIEW_MODE))
+  for (const line of DRAFT.split('\n').filter((l) => l.trim() !== '')) okPc(text.includes(line), `报告里应还有草稿的这一行：${line}`)
+  okPc(text.includes('{price}') && text.includes('{warranty}'), '占位符应原样留着')
+}))
+
+// ═════════════════════════════ P2.j · 库级：不进 CSV、XLSX ═════════════════════════════
+
+ok('P2.j CSV、XLSX 不加列：旧表头与评审表头里都没有 product_check 这一列', await passesPc(() => {
+  for (const [name, headers] of [['HEADERS', ROWS.HEADERS], ['REVIEW_HEADERS', ROWS.REVIEW_HEADERS]] as Array<[string, string[]]>) {
+    okPc(!headers.some((h) => /product_check|产品说法/.test(h)), `${name} 里不该有产品说法核对的列，实际：${show(headers.filter((h) => /product_check|产品说法/.test(h)))}`)
+  }
+}))
+
+ok('P2.j CSV、XLSX 不加列：带着 product_check 的人，评审行与旧行的格数不变、格里没有核对的理由', await passesPc(() => {
+  const withCheck = card({ product_check: CHECK })
+  const without = card()
+  const reviewRow = ROWS.toReviewRow(withCheck), plainRow = ROWS.toRow(withCheck)
+  eqPc(reviewRow.length, ROWS.REVIEW_HEADERS.length, '评审行的格数应等于评审表头的列数')
+  eqPc(plainRow.length, ROWS.HEADERS.length, '旧行的格数应等于旧表头的列数')
+  eqPc(reviewRow, ROWS.toReviewRow(without), '带不带 product_check，评审行应一样')
+  eqPc(plainRow, ROWS.toRow(without), '带不带 product_check，旧行应一样')
+  okPc(!reviewRow.concat(plainRow).some((v: unknown) => String(v).includes(WHY_TOKEN)), '行里不该出现核对的理由')
+}))
+
+ok('P2.j 只标不拦：带着 product_check 的人，表格行里草稿那一格逐字是原草稿（P2.b）', await passesPc(() => {
+  const c = card({ product_check: { unsupported: [C1, C2, C_GONE] } })
+  eqPc(ROWS.toReviewRow(c)[ROWS.REVIEW_HEADERS.indexOf('outreach_draft')], DRAFT, '评审行的 outreach_draft 一格')
+  eqPc(ROWS.toRow(c)[ROWS.HEADERS.indexOf('outreach_draft')], DRAFT, '旧行的 outreach_draft 一格')
+}))
+
+ok('P2.j CSV、XLSX 不加列：分层工作表（评审模式与默认模式）每张的表头都没有这一列、行里没有核对的理由', await passesPc(() => {
+  const list = [card({ product_check: CHECK }), card({ handle: 'bob', profile_url: 'https://www.tiktok.com/@bob', tier: 'B', product_check: { unsupported: [] } })]
+  for (const options of [{ mode: 'review' }, undefined]) {
+    const sheets = ROWS.buildSheets(list, options)
+    okPc(sheets.length > 0, '应有工作表')
+    for (const s of sheets) {
+      okPc(!s.headers.some((h: string) => /product_check|产品说法/.test(h)), `工作表 ${s.name}（选项 ${show(options)}）不该有产品说法核对的列`)
+      okPc(!JSON.stringify(s.rows).includes(WHY_TOKEN), `工作表 ${s.name}（选项 ${show(options)}）的行里不该出现核对的理由`)
+      okPc(!JSON.stringify(s.rows).includes('unsupported'), `工作表 ${s.name}（选项 ${show(options)}）的行里不该出现 product_check 的内容`)
+    }
+  }
+}))
+
+ok('P2.j CSV、XLSX 不加列：经真的 CSV 写出再读回，没有这一列、没有核对的理由，草稿那一格原样', await passesPc(() => {
+  const list = [card({ product_check: CHECK })]
+  const file = join(tmp('csv'), 'kol.csv')
+  CSV.writeCsv(file, ROWS.REVIEW_HEADERS, ROWS.sortForReviewOutput(list).map(ROWS.toReviewRow))
+  const text = readFileSync(file, 'utf8')
+  okPc(!text.includes('product_check') && !text.includes(WHY_TOKEN) && !text.includes('产品说法核对'), 'CSV 里不该有产品说法核对的列或内容')
+  const rows = parseCsv(text)
+  eqPc(rows[0], ROWS.REVIEW_HEADERS, 'CSV 表头应就是评审表头')
+  eqPc(rows[1][rows[0].indexOf('outreach_draft')], DRAFT, 'CSV 里草稿那一格读回来应逐字是原草稿')
+}))
+
+ok('P2.j CSV、XLSX 不加列：经真的 XLSX 写出再解开，没有这一列、没有核对的理由，草稿的占位符还在', await passesPc(() => {
+  const list = [card({ product_check: CHECK })]
+  const file = join(tmp('xlsx'), 'kol.xlsx')
+  XLSX.writeXlsx(file, ROWS.buildSheets(list, { mode: 'review' }))
+  const text = xlsxText(readFileSync(file))
+  okPc(!text.includes('product_check') && !text.includes(WHY_TOKEN) && !text.includes('产品说法核对'), 'XLSX 里不该有产品说法核对的列或内容')
+  okPc(text.includes('It costs {price} and comes with a {warranty} warranty.'), 'XLSX 里草稿那一行连同占位符应原样在')
+}))
+  criterion('P2.i', 'P2.j')
+} finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
+})
+await group('p2-product-check-isolated-entry', async () => {
+suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）真起 render 的那一半：没读过实现的会话照准入读物包写的那一份')
+// 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
+const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
+  try { await fn(); return true } catch (error) {
+    // 抛出来就是没过，不管带的话是不是空的；话只拿来打印
+    const why = String(error instanceof Error ? error.message : error)
+    console.log('    ' + (why || '（抛出时没带说明）').split('\n').join('\n    '))
+    return false
+  }
+}
+const temps: string[] = []
+try {
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, tmpdir, join, isDeepStrictEqual, inflateRawSync, ROOT, PC, REVIEW, PROJ, PIPE, REPORT, ROWS, CSV, XLSX, BC, show, okPc, eqPc, tmp, lockedDir, startRender, parseCsv, xlsxText, LABEL, DOC_TAIL, NOT_CHECKED, NONE_FOUND, GONE, NO_FACTS, decode, untag, lineElements, bodyOf, bodies, onlyBody, afterNoFacts, reEsc, entryRe, partsOf, expectEntries, KEY, DRAFT, FACTS, WHY_TOKEN, C1, C2, C_GONE, CHECK, review, document, docWith, creator, card, BAD, GOOD, thrown, problemText, taskJson, calibration, legacyRow, cache, once, files, runBase, baseMeta, E1_CHECK, runListed, runNoFacts, runNotChecked, BAD_REVIEW_TEXT, runRejected, page, REVIEW_MODE } = await productCheckIsolatedKit(temps)
+
+
+// ═════════════════════════════ 入口级：真起 render ═════════════════════════════
+
+ok('入口 夹具自查：带产品事实的那份校准按公开的校验没有问题（有问题是夹具写错，不是被测代码错；不认领判据）', await passesPc(() => {
+  const task = taskJson({ brand_calibration: calibration() })
+  eqPc(BC.brandCalibrationProblems(task), [], '校准夹具应合规')
+  eqPc(BC.calibrationVersionProblems(task), [], '校准夹具的 version 应与内容对得上')
+}))
+
+ok('P2.j 入口：render 跑带 product_check 的任务目录，以 0 结束并写出 report.html（render 不因这一行失败）', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  okPc(run.has('report.html'), '应写出 report.html')
+}))
+
+ok('P2.j 入口：报告里出现「产品说法核对：」那一行，按正本里 unsupported 的顺序逐条列，信里已经没有的那条注明', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const html = run.read('report.html')
+  okPc(html.includes(LABEL), '报告里应有「产品说法核对：」')
+  expectEntries(onlyBody(html), [[C1.draft, C1.why, false], [C_GONE.draft, C_GONE.why, true], [C2.draft, C2.why, false]], '入口交出的报告')
+}))
+
+ok('P2.j 入口：任务里有已证实的产品事实时，render 把它们交给报告，这一行前面不写「任务里没有已证实的产品事实可对」', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  okPc(!onlyBody(run.read('report.html')).includes(NO_FACTS), '任务里有两条已证实的产品事实，不该写没有可对的')
+}))
+
+ok('P2.j 入口：只标不拦，交付表 kol.csv 里草稿那一格逐字是原草稿，占位符原样（P2.b）', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const rows = parseCsv(run.read('kol.csv'))
+  const at = rows[0].indexOf('outreach_draft')
+  okPc(at >= 0, 'kol.csv 应有 outreach_draft 一列')
+  eqPc(rows.length, 2, 'kol.csv 应是表头加一个人')
+  eqPc(rows[1][at], DRAFT, 'kol.csv 里草稿那一格应逐字是原草稿')
+}))
+
+ok('P2.j 入口：只标不拦，交付的 creators.json 与评审正本里的草稿都逐字是原草稿', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eqPc(JSON.parse(run.read('creators.json'))[0].outreach_draft, DRAFT, 'creators.json 里的草稿')
+  eqPc(JSON.parse(run.read('agent-review.json')).reviews[KEY].outreach_draft, DRAFT, 'agent-review.json 里的草稿')
+}))
+
+ok('P2.j 入口：kol.csv 没有这一列，也没有核对的理由', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const text = run.read('kol.csv')
+  const header = parseCsv(text)[0]
+  okPc(!header.some((h) => /product_check|产品说法/.test(h)), `kol.csv 表头不该有产品说法核对的列，实际：${show(header)}`)
+  okPc(!text.includes(WHY_TOKEN) && !text.includes(C_GONE.why), 'kol.csv 里不该出现核对的理由')
+}))
+
+ok('P2.j 入口：kol.xlsx 没有这一列，也没有核对的理由，草稿连同占位符还在', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const text = xlsxText(run.bytes('kol.xlsx'))
+  okPc(!text.includes('product_check') && !text.includes('产品说法核对'), 'kol.xlsx 里不该有产品说法核对的列')
+  okPc(!text.includes(WHY_TOKEN) && !text.includes(C_GONE.why), 'kol.xlsx 里不该出现核对的理由')
+  okPc(text.includes('It costs {price} and comes with a {warranty} warranty.'), 'kol.xlsx 里草稿那一行连同占位符应原样在')
+}))
+
+ok('P2.i 入口：render 交付的 creators.json 里，那个人带着与正本一样的 product_check（投影原样带上）', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eqPc(JSON.parse(run.read('creators.json'))[0].product_check, E1_CHECK, 'creators.json 里的 product_check')
+}))
+
+ok('P2.i 入口：render 之后评审正本里的 product_check 还在、没变（重复交付不丢）', await passesPc(() => {
+  const run = runListed()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eqPc(JSON.parse(run.read('agent-review.json')).reviews[KEY].product_check, E1_CHECK, 'agent-review.json 里的 product_check')
+}))
+
+ok('P2.j 入口：任务里一条已证实的产品事实都没有、评审核过没找到时，这一行是「任务里没有已证实的产品事实可对」加「无」，render 以 0 结束', await passesPc(() => {
+  const run = runNoFacts()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const body = onlyBody(run.read('report.html'))
+  okPc(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eqPc(afterNoFacts(body), NONE_FOUND, '前面那句之后应是「无」')
+}))
+
+ok('P2.j 入口：正本那条评审没带 product_check 时这一行写「没核」，旧名单上留着的那份不算数，render 以 0 结束', await passesPc(() => {
+  const run = runNotChecked()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eqPc(onlyBody(run.read('report.html')), NOT_CHECKED, '这一行应写「没核」')
+}))
+
+ok('P2.i 入口：正本没有 product_check 时，render 交付的 creators.json 里旧名单留着的那份也消失', await passesPc(() => {
+  const run = runNotChecked()
+  eqPc(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const first = JSON.parse(run.read('creators.json'))[0]
+  okPc(first.product_check === undefined, `creators.json 里不该还有 product_check，实际：${show(first.product_check)}`)
+  eqPc(first.outreach_draft, DRAFT, '正本里的草稿照旧在')
+}))
+
+ok('P2.i 入口：正本里 product_check 形状不合时 render 拒绝（不以 0 结束），stderr 指出是哪条评审、哪个键', await passesPc(() => {
+  const run = runRejected()
+  okPc(run.status !== 0 && run.status !== null, `render 应拒绝，实际退出 ${run.status}`)
+  okPc(run.stderr.includes(KEY), `stderr 应指出是哪条评审（${KEY}），实际：\n${run.stderr}`)
+  okPc(run.stderr.includes('note'), `stderr 应点到多出的键 note，实际：\n${run.stderr}`)
+}))
+
+ok('P2.i 入口：正本里 product_check 形状不合时 render 以 2（输入问题）结束〔假设〕', await passesPc(() => {
+  eqPc(runRejected().status, 2, 'render 的退出码')
+}))
+
+ok('P2.i 入口：render 拒绝之后 agent-review.json 保持原字节（同 D21.i）', await passesPc(() => {
+  const run = runRejected()
+  okPc(run.status !== 0, `render 应拒绝，实际退出 ${run.status}`)
+  eqPc(run.read('agent-review.json'), BAD_REVIEW_TEXT, 'agent-review.json 应一个字节都没动')
+}))
+
+ok('P2.i 入口：render 拒绝时不交出新的报告与名单表格（report.html、kol.csv、kol.xlsx 都不写）〔假设〕', await passesPc(() => {
+  const run = runRejected()
+  okPc(run.status !== 0, `render 应拒绝，实际退出 ${run.status}`)
+  for (const name of ['report.html', 'kol.csv', 'kol.xlsx']) okPc(!run.has(name), `被拒之后不该写出 ${name}`)
+}))
+  criterion('P2.i', 'P2.j')
+} finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
 })
 await group('d4-memory', () => {
 suite('D4', '记忆不可用分三档：不存在 / 读不出来 / 显式跳过')
@@ -28498,6 +27712,8 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
         // 关联账号没有样本：活跃与风险是盘上存着的那一份
         linked_account_assessment: { platform: 'tiktok', handle: 'anacam', followers: 54000, following: 80, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [] })) },
         previously_recommended: 'task-20260901', outreach_draft: 'Hi Ana, 想请你试试我们的旅行充电宝', ...agent, review_status: '已评',
+        // P2.j 那一行（ADR-290）：记下的那段与理由也是报告展示的取值
+        product_check: { unsupported: [{ draft: '旅行充电宝', why: '资料里没写容量' }] },
         effective_priority: '优先联系', effective_priority_account_key: 'instagram:ana.cam', manual_eligible: 'yes', manual_adopted: 'yes',
         manual_content_fit: 'high', manual_engagement: 'high', manual_comment_authenticity: 'medium', manual_reject_reason: '其他', manual_note: '  ',
         manual_round_id: 'round-001', manual_reviewed: true, linked_agent_review: { account_key: 'tiktok:anacam', ...agent },
