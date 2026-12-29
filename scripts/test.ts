@@ -249,6 +249,7 @@ const GROUPS: readonly Group[] = [
   { id: 'p2-sources-isolated', needs: [] },
   { id: 'p2-sources-isolated-entry', needs: [] },
   { id: 'p2-product-check-isolated', needs: [] },
+  { id: 'p2-product-check-isolated-entry', needs: [] },
   { id: 'd4-memory', needs: [] },
   { id: 'd4-task-lock', needs: [] },
   { id: 'd4-task-lock-race', needs: [] },
@@ -3604,17 +3605,10 @@ criterion('P2.f', 'P2.h')
 // （项目文件 redline-rewrite/p2ij-isolated/，哈希见 ADR-290 第九节）。搬入时只换了接线，由脚本做、不是手改：
 // 模块改用本文件的相对 import、node 内置模块改成动态 import、入口用仓库的 prebuiltCommand 起、经本文件的 spawnSync（ADR-219）、
 // 临时目录记下来组末删、写正本前不拿锁（同本文件别的组）、导出的 export 去掉、外面包一层函数。每条断言照原样是一段函数，外层逐条交给 ok 报红。
-await group('p2-product-check-isolated', async () => {
-suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）：没读过实现的会话照准入读物包写的那一份')
-// 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
-const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
-  let why = ''
-  try { await fn() } catch (error) { why = String(error instanceof Error ? error.message : error) }
-  if (why) console.log('    ' + why.split('\n').join('\n    '))
-  return why === ''
-}
-const temps: string[] = []
-try {
+// 读物包里两组共用的接线与素材（不含断言；断言各自就地写在下面两组里，名字是字面量，变异点名认得到）。
+// 真起 render 的那些断言单拆一组，免得只改判定函数的变异每条都要陪着起五次 render（ADR-131 拆组）。
+interface Run { status: number | null; stdout: string; stderr: string; dir: string; sandbox: string; read(name: string): string; bytes(name: string): Buffer; has(name: string): boolean }
+const productCheckIsolatedKit = async (temps: string[]) => {
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = await import('node:fs')
 const { tmpdir } = await import('node:os')
 const { join } = await import('node:path')
@@ -3659,7 +3653,7 @@ const lockedDir = (tag: string): string => {
  * 要换别的起法，设 RENDER_RUNNER 为一个 JSON 数组（命令与前置参数），后面会接上 `<入口路径> --dir <目录>`。
  * 当前目录设成一次性的沙盒：跨任务记忆 memory/creators.json 按进程当前目录找（output-format.md），不碰真的记忆。
  */
-interface Run { status: number | null; stdout: string; stderr: string; dir: string; sandbox: string; read(name: string): string; bytes(name: string): Buffer; has(name: string): boolean }
+
 const startRender = (files: Record<string, string>): Run => {
   const sandbox = tmp('entry')
   const dir = join(sandbox, 'output', 'demo')
@@ -3929,6 +3923,21 @@ const runRejected = (): Run => once('rejected', () => startRender(files(taskJson
 
 const page = (creators: any[], options?: unknown): string => REPORT.renderHtml(creators, baseMeta(), options)
 const REVIEW_MODE = { mode: 'review', filters: 'dual', facts: FACTS }
+return { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, tmpdir, join, isDeepStrictEqual, inflateRawSync, ROOT, PC, REVIEW, PROJ, PIPE, REPORT, ROWS, CSV, XLSX, BC, show, okPc, eqPc, tmp, lockedDir, startRender, parseCsv, xlsxText, LABEL, DOC_TAIL, NOT_CHECKED, NONE_FOUND, GONE, NO_FACTS, decode, untag, lineElements, bodyOf, bodies, onlyBody, afterNoFacts, reEsc, entryRe, partsOf, expectEntries, KEY, DRAFT, FACTS, WHY_TOKEN, C1, C2, C_GONE, CHECK, review, document, docWith, creator, card, BAD, GOOD, thrown, problemText, taskJson, calibration, legacyRow, cache, once, files, runBase, baseMeta, E1_CHECK, runListed, runNoFacts, runNotChecked, BAD_REVIEW_TEXT, runRejected, page, REVIEW_MODE }
+}
+await group('p2-product-check-isolated', async () => {
+suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）：没读过实现的会话照准入读物包写的那一份')
+// 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
+const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
+  let why = ''
+  try { await fn() } catch (error) { why = String(error instanceof Error ? error.message : error) }
+  if (why) console.log('    ' + why.split('\n').join('\n    '))
+  return why === ''
+}
+const temps: string[] = []
+try {
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, tmpdir, join, isDeepStrictEqual, inflateRawSync, ROOT, PC, REVIEW, PROJ, PIPE, REPORT, ROWS, CSV, XLSX, BC, show, okPc, eqPc, tmp, lockedDir, startRender, parseCsv, xlsxText, LABEL, DOC_TAIL, NOT_CHECKED, NONE_FOUND, GONE, NO_FACTS, decode, untag, lineElements, bodyOf, bodies, onlyBody, afterNoFacts, reEsc, entryRe, partsOf, expectEntries, KEY, DRAFT, FACTS, WHY_TOKEN, C1, C2, C_GONE, CHECK, review, document, docWith, creator, card, BAD, GOOD, thrown, problemText, taskJson, calibration, legacyRow, cache, once, files, runBase, baseMeta, E1_CHECK, runListed, runNoFacts, runNotChecked, BAD_REVIEW_TEXT, runRejected, page, REVIEW_MODE } = await productCheckIsolatedKit(temps)
+
 
 // ═════════════════════════════ P2.i · 库级 ═════════════════════════════
 
@@ -4510,6 +4519,22 @@ ok('P2.j CSV、XLSX 不加列：经真的 XLSX 写出再解开，没有这一列
   okPc(!text.includes('product_check') && !text.includes(WHY_TOKEN) && !text.includes('产品说法核对'), 'XLSX 里不该有产品说法核对的列或内容')
   okPc(text.includes('It costs {price} and comes with a {warranty} warranty.'), 'XLSX 里草稿那一行连同占位符应原样在')
 }))
+  criterion('P2.i', 'P2.j')
+} finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
+})
+await group('p2-product-check-isolated-entry', async () => {
+suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）真起 render 的那一半：没读过实现的会话照准入读物包写的那一份')
+// 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
+const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
+  let why = ''
+  try { await fn() } catch (error) { why = String(error instanceof Error ? error.message : error) }
+  if (why) console.log('    ' + why.split('\n').join('\n    '))
+  return why === ''
+}
+const temps: string[] = []
+try {
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, tmpdir, join, isDeepStrictEqual, inflateRawSync, ROOT, PC, REVIEW, PROJ, PIPE, REPORT, ROWS, CSV, XLSX, BC, show, okPc, eqPc, tmp, lockedDir, startRender, parseCsv, xlsxText, LABEL, DOC_TAIL, NOT_CHECKED, NONE_FOUND, GONE, NO_FACTS, decode, untag, lineElements, bodyOf, bodies, onlyBody, afterNoFacts, reEsc, entryRe, partsOf, expectEntries, KEY, DRAFT, FACTS, WHY_TOKEN, C1, C2, C_GONE, CHECK, review, document, docWith, creator, card, BAD, GOOD, thrown, problemText, taskJson, calibration, legacyRow, cache, once, files, runBase, baseMeta, E1_CHECK, runListed, runNoFacts, runNotChecked, BAD_REVIEW_TEXT, runRejected, page, REVIEW_MODE } = await productCheckIsolatedKit(temps)
+
 
 // ═════════════════════════════ 入口级：真起 render ═════════════════════════════
 
@@ -4630,7 +4655,6 @@ ok('P2.i 入口：render 拒绝时不交出新的报告与名单表格（report.
   okPc(run.status !== 0, `render 应拒绝，实际退出 ${run.status}`)
   for (const name of ['report.html', 'kol.csv', 'kol.xlsx']) okPc(!run.has(name), `被拒之后不该写出 ${name}`)
 }))
-
   criterion('P2.i', 'P2.j')
 } finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
 })

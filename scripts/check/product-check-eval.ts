@@ -28,6 +28,7 @@ export interface Score {
   byType: Record<string, { caught: number; missed: number }>
   missed: Array<{ id: string; quote: string }>
   tooWide: Array<{ id: string; draft: string }>
+  // 字段不入断言：多报那一栏的明细是给跑抽查的人看的（哪封信、标了哪段、是不是落在标好的真话上）；条数与落在真话上的条数由「抽查打分」那几条断言按计数核
   extra: Array<{ id: string; draft: string; onTrap: boolean }>
 }
 
