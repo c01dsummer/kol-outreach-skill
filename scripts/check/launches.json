@@ -319,7 +319,7 @@
     {"config":"[\"test\",[\"p1-search-counts\"]]","launches":0,"maxPaid":null,"running":7,"stopping":0},
     {"config":"[\"test\",[\"p1n-render-entry\"]]","launches":5,"maxPaid":null,"running":3,"stopping":0},
     {"config":"[\"test\",[\"p2-draft-claims\",\"p2c-isolated\"]]","launches":1,"maxPaid":null,"running":48,"stopping":0},
-    {"config":"[\"test\",[\"p2-draft-claims\"]]","launches":1,"maxPaid":null,"running":46,"stopping":0},
+    {"config":"[\"test\",[\"p2-draft-claims\"]]","launches":1,"maxPaid":null,"running":47,"stopping":0},
     {"config":"[\"test\",[\"p2-draft-sources\",\"p2-sources-isolated\"]]","launches":1,"maxPaid":null,"running":48,"stopping":0},
     {"config":"[\"test\",[\"p2-draft-sources\",\"p2-sources-isolated-entry\"]]","launches":5,"maxPaid":null,"running":4,"stopping":0},
     {"config":"[\"test\",[\"p2-draft-sources\",\"p2c-isolated\"]]","launches":1,"maxPaid":null,"running":14,"stopping":0},
