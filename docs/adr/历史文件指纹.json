@@ -8,8 +8,8 @@
     "sha256": "1130b50dde448665ecaf36771bfa9bc22660850ef82f2cf02c1f5beb5fc84cea"
   },
   "ADR-132-独立自检按依赖族拆进程，与变异共用编译缓存.md": {
-    "bytes": 117158,
-    "sha256": "e5e81ec85dfb0d8caba0af4adc86a92a593fffc1956bef40a268634c7e6b8383"
+    "bytes": 120710,
+    "sha256": "9ecc61edf631272ba88a4bd9164d6c75d09bea2f376039c75d462a3856510d59"
   },
   "ADR-145-变异的入口启动数设上限：每条自检变异-50-次，每种需求测试配置.md": {
     "bytes": 374713,

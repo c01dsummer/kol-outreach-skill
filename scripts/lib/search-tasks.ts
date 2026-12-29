@@ -1,4 +1,5 @@
 import { DIMENSIONS, PLATFORMS, textProblem } from './types.js'
+import type { SearchTask } from './types.js'
 import { taskOrdinal } from './task-label.js'
 
 // 读到的值按 JSON 写法写出；字段缺席时写「缺席」，不写成 undefined 或空白
@@ -43,6 +44,48 @@ export function taskListProblems(tasks: unknown): string[] {
     }
     if (!(PLATFORMS as readonly unknown[]).includes(platform)) {
       out.push(`${at} 的 platform 只能是 ${quoted(PLATFORMS)} 之一（区分大小写），这里${seen(platform)}`)
+    }
+  }
+  return out
+}
+
+/**
+ * 任务对象上认得的字段（D16.r，ADR-288）：三个必填字段与两个可选的路线字段，和类型 `SearchTask` 的字段是同一批。
+ * 下面那行类型断言让两边由编译器核：`SearchTask` 加了字段而这里没加，或这里多写了一个类型里没有的，类型检查就红。
+ */
+export const TASK_FIELDS = ['keyword', 'dimension', 'platform', 'ig_route', 'as_hashtag'] as const
+type SameFields<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+const taskFieldsMatchType: SameFields<typeof TASK_FIELDS[number], keyof SearchTask> = true
+void taskFieldsMatchType
+
+/**
+ * 任务对象上有哪些认不得的字段（D16.r，ADR-288）。**合规时交回空数组。**
+ *
+ * `tasks` 是从任务配置或 task.json 里读出来的原样值，所以收 `unknown`。列表本身不是数组、某一项不是对象，
+ * 不在这里判（交回空数组或跳过那一项，交给 `taskListProblems`）。
+ *
+ * 对每个对象项的每个自有键，不在 `TASK_FIELDS` 里的各交回一句：写明「任务 N」（从 1 数，同任务标签）、
+ * 键名（按 JSON 写法，带引号）。**不写读到的值**：要改的是键名，值帮不上忙；写值还得管 JSON 写不出的值
+ * （嵌得极深、1e400 这类超出范围的数），评审连着两轮挑在这里，改成不写（ADR-288「同一处连着两轮：改设计」）。
+ * 按原键名比较：区分大小写、不修剪空白；
+ * 不按相近程度猜成哪个合法字段。**不改动传入的值。**
+ *
+ * 调用方是 collect（新建与续跑）与 probe：与 `taskListProblems`、`igRouteProblems`、`asHashtagProblems`
+ * 的问题一起报，同一道退出码 2，在建目录、预留与请求之前。render、enrich 不调它（ADR-288 第二节）。
+ */
+export function unknownTaskFieldProblems(tasks: unknown): string[] {
+  if (!Array.isArray(tasks)) return []
+  // 用数组的 includes 比，不拿对象当查找表：`__proto__`、`toString` 这类原型链上的名字在查找表里会被当成认得的
+  const known: readonly string[] = TASK_FIELDS
+  const out: string[] = []
+  // entries() 连稀疏数组的空位也走到（读成 undefined，不是对象，跳过），序号不会错位
+  for (const [index, item] of tasks.entries()) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    for (const key of Object.keys(item)) {
+      if (known.includes(key)) continue
+      // 一句只说这一处，不带合法字段的名单：每句重复一遍名单，probe 把各句连成一行时更难读（合法的五个写在 README 与 SKILL.md）
+      out.push(`任务 ${taskOrdinal(index)} 有认不得的字段 ${JSON.stringify(key)}`
+        + '，拼错了就改成认得的字段名，本不该有的就删掉')
     }
   }
   return out
