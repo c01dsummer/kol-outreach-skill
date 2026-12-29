@@ -148,7 +148,7 @@ import { linkCrossPlatform, mergeCrossPlatform } from './lib/identity.js'
 import { scoreCreator, tierOf, passesFollowerGate } from './lib/score.js'
 import { formatDiscoverySources, mergeDiscoverySources } from './lib/discovery.js'
 import { asHashtagProblems, hashtagKeyword, igRouteProblems } from './lib/ig-route.js'
-import { taskListProblems } from './lib/search-tasks.js'
+import { taskListProblems, unknownTaskFieldProblems } from './lib/search-tasks.js'
 import { duplicateProgressProblems, resumeProgressProblems } from './lib/resume-progress.js'
 import { countSoFar, freshProgress } from './lib/progress-format.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
@@ -278,6 +278,7 @@ const GROUPS: readonly Group[] = [
   { id: 'd15-as-hashtag', needs: [] },
   { id: 'd15-hashtag', needs: [] },
   { id: 'd16-tasks', needs: [] },
+  { id: 'd16-unknown-fields', needs: [] },
   { id: 'd17-config', needs: [] },
   { id: 'd19-resume', needs: [] },
   { id: 'd27-p3-entry', needs: ['d19-resume'] },
@@ -10968,6 +10969,260 @@ suite('D16', '任务列表按必填字段校验')
     [true, [false, true, true, true, true, true, true, false], []])
   eq('任务列表校验：本组每一次调用前后，传入的值连键带值都没变', rewritten, [])
   criterion('D16.i')
+}
+
+})
+await group('d16-unknown-fields', () => {
+suite('D16', '任务对象上只认五个字段')
+{
+  // 独立上下文先于实现写成：只读 D16.r 的原文、`unknownTaskFieldProblems` 的签名说明与测试基础设施，没有读函数体。
+  // 后来 D16.r 改成报错不写读到的值（ADR-288「同一处连着两轮：改设计」）：作者把「写着读到的值」那几处改成「不写值」，
+  // 值那一节换成一条「什么值都不写进报错」，别的断言原样留着。
+  // 预期一律写成字面量，不拿产品常量（TASK_FIELDS）当预期 —— 那张表写错了，测试得红。
+  // 照 d16-tasks：调用包一层，抛出变成一个显眼的值再比，一次抛出不拖垮后面的断言
+  const attempt = <T>(run: () => T): T | string => {
+    try { return run() } catch (e) { return `抛出：${e instanceof Error ? e.message : String(e)}` }
+  }
+  // 传入值的「形状照」：键、键序与取值都拍进去；键名按 JSON 写法，空串键与带空白的键也看得见
+  const shape = (v: unknown): unknown =>
+    v !== null && typeof v === 'object'
+      ? [Array.isArray(v) ? '数组' : '对象', Object.keys(v).map(k => [k, shape((v as Record<string, unknown>)[k])])]
+      : [typeof v, v === undefined ? '（undefined）' : v]
+  // 「不改动传入的值」的属性形式：本组每一次调用前后各拍一张，对不上就记下，组末一条断言一起比
+  const rewritten: string[] = []
+  const problems = (tasks: unknown): string[] | string => {
+    const before = JSON.stringify(shape(tasks))
+    const got = attempt(() => unknownTaskFieldProblems(tasks))
+    const after = JSON.stringify(shape(tasks))
+    if (after !== before) rewritten.push(`${before} → ${after}`)
+    return got
+  }
+  const tt = (keyword: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
+    ({ keyword, dimension: 'category', platform: 'tiktok', ...over })
+  const ig = (keyword: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
+    ({ keyword, dimension: 'scene', platform: 'instagram', ...over })
+  /** 这句话点名的是不是第 n 个任务：从 1 数、同任务标签「任务 N」；「任务 1」不算点名「任务 11」 */
+  const names = (msg: unknown, n: number): boolean =>
+    typeof msg === 'string' && new RegExp(`任务\\s*${n}(?!\\d)`).test(msg)
+  const namedCount = (got: string[] | string, n: number): number | string =>
+    Array.isArray(got) ? got.filter(s => names(s, n)).length : got
+  /** 每个序号各被几句点名：一眼看得出少报、多报与报错了位置 */
+  const tally = (got: string[] | string, upTo: number): (number | string)[] =>
+    Array.from({ length: upTo }, (_, i) => namedCount(got, i + 1))
+  /** 字段名按 JSON 写法：带引号 —— 句子里要是列着认得的名字，ig_route 含着 ig_rout，不带引号的子串判定会被它凑上 */
+  const q = (key: string): string => JSON.stringify(key)
+  /** word 在 s 里出现了几次 */
+  const occurrences = (s: string, word: string) => s.split(word).length - 1
+  /** 写的是这一个字段，不是整个任务：JSON 的「"键":」写法只会从整个对象里来 */
+  const dumpsWhole = (s: string): boolean => /"(keyword|dimension|platform)":/.test(s) || s.includes('plainword')
+  /** 同一句里：点名第 n 个任务、写着带引号的字段名、不写读到的值（text 是那个值的 JSON 写法），且不是把整个任务抄了进去 */
+  const pointsAt = (got: string[] | string, n: number, key: string, text: string): boolean =>
+    Array.isArray(got) && got.some(s => names(s, n) && s.includes(q(key)) && !s.replace(q(key), '').includes(text)
+      && !dumpsWhole(s))
+  const count = (got: string[] | string): number | string => (Array.isArray(got) ? got.length : got)
+  const missList = (rows: readonly (readonly [string, string[] | string, ...unknown[]])[],
+    pass: (got: string[], row: readonly unknown[]) => boolean) =>
+    rows.filter(row => { const got = row[1]; return !(Array.isArray(got) && pass(got, row)) })
+      .map(([name, got]) => `${name} → ${JSON.stringify(got)}`)
+
+  // ── 合规：只有那五个字段（或其中几个）的任务，一句都不交回 ──
+  // 认得的字段取值对不对不归这里判（签名说明：那是 taskListProblems、igRouteProblems、asHashtagProblems 的事）
+  const fine: [string, unknown][] = [
+    ['五个字段都写了', [{ keyword: 'selfcare', dimension: 'scene', platform: 'instagram', ig_route: 'hashtag', as_hashtag: true }]],
+    ['只有三个必填字段', [tt('selfcare'), ig('skincare')]],
+    ['必填字段加 ig_route', [ig('selfcare', { ig_route: 'reels' })]],
+    ['必填字段加 as_hashtag', [ig('#selfcare', { as_hashtag: false })]],
+    ['两个完全相同的任务', [tt('selfcare'), tt('selfcare')]],
+    ['五个字段换了书写顺序', [{ as_hashtag: true, ig_route: 'hashtag', platform: 'instagram', dimension: 'scene', keyword: 'selfcare' }]],
+    ['空对象（没有键）', [{}]],
+    ['认得的字段取值不合规', [{ keyword: 7, dimension: 'Scene', platform: 'TikTok', ig_route: 'Hashtag', as_hashtag: 'yes' }]],
+    ['认得的字段取值是 null', [{ keyword: null, dimension: null, platform: null, ig_route: null, as_hashtag: null }]],
+    ['空数组', []],
+  ]
+  eq('认不得的字段：只写了五个认得的字段（或其中几个）的任务列表交回空数组',
+    fine.map(([name, tasks]) => [name, problems(tasks)]).filter(([, got]) => JSON.stringify(got) !== '[]'), [])
+
+  // ── 列表不是数组、某一项不是对象：不归这里报（D16.r「不是对象的项只照 D16.b 指出」，签名说明）──
+  const notHere: [string, unknown][] = [
+    ['tasks 缺席', undefined], ['tasks 是 null', null], ['tasks 是字符串', 'ig_rout'], ['tasks 是数字', 7],
+    ['tasks 是布尔', true], ['tasks 是空对象', {}],
+    // 把单个任务当成了列表：它带着认不得的字段，可列表本身不是数组
+    ['tasks 是单个带多余字段的任务对象', tt('selfcare', { ig_rout: 'hashtag' })],
+    // 按下标与 length 走一遍，会把里面那一项当成任务查
+    ['tasks 是类数组对象', { 0: tt('selfcare', { ig_rout: 'hashtag' }), length: 1 }],
+    ['项是 null', [null]], ['项是数组', [['ig_rout', 'hashtag']]], ['项是字符串', ['ig_rout']],
+    ['项是数字', [7]], ['项是布尔', [false]],
+    // typeof 是 object、键也列得出来 —— 可它是数组，不是任务对象
+    ['项是挂着多余键的数组', [Object.assign([], { ig_rout: 'hashtag' })]],
+    ['不是对象的项与合规任务相间', [null, tt('selfcare'), [], 'not-a-task', ig('skincare'), 23]],
+  ]
+  eq('认不得的字段：列表不是数组、或某一项不是对象时，这个函数一句都不交回',
+    notHere.map(([name, tasks]) => [name, problems(tasks)]).filter(([, got]) => JSON.stringify(got) !== '[]'), [])
+  // 不是对象的项只是被跳过，不拖累后面的对象项，也不占掉它的序号
+  const afterJunk = problems([null, 'not-a-task', ig('selfcare', { ig_rout: 'hashtag' }), [], tt('plainword')])
+  eq('认不得的字段：不是对象的项被跳过，后面带多余字段的任务仍按自己的位置点名',
+    [count(afterJunk), tally(afterJunk, 5), pointsAt(afterJunk, 3, 'ig_rout', '"hashtag"')],
+    [1, [0, 0, 1, 0, 0], true])
+
+  // ── 拼错的字段名：ig_rout ──
+  // 坏的放在第 2 个，前面垫一个合规任务：按 0 数的写法会写成「任务 1」
+  const typo = problems([tt('plainword'), ig('selfcare', { ig_rout: 'hashtag' })])
+  eq('认不得的字段：拼错的 ig_rout 恰好一句，点名第 2 个任务（从 1 数），前面合规的任务不被点名',
+    [count(typo), tally(typo, 2)], [1, [0, 1]])
+  ok('认不得的字段：点名 ig_rout 的那一句里写着带引号的字段名 "ig_rout"，不写读到的值 "hashtag"',
+    pointsAt(typo, 2, 'ig_rout', '"hashtag"'))
+  // 拼错的名字旁边还写着正确的 ig_route：两个都在，只报拼错的那个，不把它并进 ig_route
+  const typoBeside = problems([tt('plainword'), ig('selfcare', { ig_route: 'reels', ig_rout: 'hashtag' })])
+  eq('认不得的字段：ig_rout 与 ig_route 同在一个任务上时只指出 ig_rout 一处',
+    [count(typoBeside), tally(typoBeside, 2), pointsAt(typoBeside, 2, 'ig_rout', '"hashtag"')], [1, [0, 1], true])
+  // 拼错了必填字段：这里只说多出来的那个键；必填字段缺席由 taskListProblems 报
+  const platfrom = problems([tt('plainword'), { keyword: 'selfcare', dimension: 'scene', platfrom: 'instagram' }])
+  eq('认不得的字段：platform 拼成 platfrom 时指出 "platfrom" 一处，不写读到的值',
+    [count(platfrom), tally(platfrom, 2), pointsAt(platfrom, 2, 'platfrom', '"instagram"')], [1, [0, 1], true])
+
+  // ── 按原字段名比较：区分大小写、不修剪空白 ──
+  const exact: [string, Record<string, unknown>, string, string][] = [
+    ['Platform（任务上另有 platform）', tt('selfcare', { Platform: 'instagram' }), 'Platform', '"instagram"'],
+    ['Keyword', ig('selfcare', { Keyword: 'skincare' }), 'Keyword', '"skincare"'],
+    ['DIMENSION', tt('selfcare', { DIMENSION: 'audience' }), 'DIMENSION', '"audience"'],
+    ['IG_ROUTE', ig('selfcare', { IG_ROUTE: 'hashtag' }), 'IG_ROUTE', '"hashtag"'],
+    ['As_Hashtag', ig('selfcare', { As_Hashtag: true }), 'As_Hashtag', 'true'],
+    ['前面带空格的 platform', tt('selfcare', { ' platform': 'instagram' }), ' platform', '"instagram"'],
+    ['后面带空格的 platform', tt('selfcare', { 'platform ': 'instagram' }), 'platform ', '"instagram"'],
+    ['后面带制表符的 keyword', tt('selfcare', { 'keyword\t': 'skincare' }), 'keyword\t', '"skincare"'],
+    ['全角空格开头的 ig_route', ig('selfcare', { '　ig_route': 'hashtag' }), '　ig_route', '"hashtag"'],
+  ]
+  const exactGot = exact.map(([name, task, key, text]) => [name, problems([tt('plainword'), task]), key, text] as const)
+  eq('认不得的字段：大小写不同的字段名（Platform、Keyword、DIMENSION、IG_ROUTE、As_Hashtag）各被指出，不当成同名的合法字段',
+    missList(exactGot.slice(0, 5), (got, row) => got.length === 1 && pointsAt(got, 2, row[2] as string, row[3] as string)
+      && namedCount(got, 1) === 0), [])
+  eq('认不得的字段：带首尾空白的字段名（" platform"、"platform "）各被指出，不修剪成合法字段',
+    missList(exactGot.slice(5), (got, row) => got.length === 1 && pointsAt(got, 2, row[2] as string, row[3] as string)
+      && namedCount(got, 1) === 0), [])
+  // 字段名按 JSON 写法：带空白的名字连引号带空白原样写出，用户才看得见多了一个空格
+  const spaced = exactGot[5][1], spacedTrail = exactGot[6][1]
+  ok('认不得的字段：带空格的字段名连引号带空格原样写出，" platform" 与 "platform " 两句不一样',
+    Array.isArray(spaced) && Array.isArray(spacedTrail) && spaced.length === 1 && spacedTrail.length === 1
+      && spaced[0].includes('" platform"') && spacedTrail[0].includes('"platform "') && spaced[0] !== spacedTrail[0])
+
+  // ── 空串字段名：按 JSON 写法写成 "" 才看得见 ──
+  // 拿同一处、字段名是 extra 的那一句当底：这一句里的 "" 比底那一句多，多出来的只能是字段名那一格
+  const emptyKey = problems([tt('plainword'), tt('selfcare', { '': 4711 })])
+  const emptyBase = problems([tt('plainword'), tt('selfcare', { extra: 4711 })])
+  eq('认不得的字段：空串字段名恰好一句，点名第 2 个任务，不写读到的值',
+    [count(emptyKey), tally(emptyKey, 2), Array.isArray(emptyKey) && emptyKey.some(s => names(s, 2) && !s.includes('4711'))],
+    [1, [0, 1], true])
+  ok('认不得的字段：空串字段名写成带引号的 ""，不是空着不写',
+    Array.isArray(emptyKey) && Array.isArray(emptyBase) && emptyKey.length === 1 && emptyBase.length === 1
+      && occurrences(emptyKey[0], '""') > occurrences(emptyBase[0], '""'))
+
+  // ── 需要转义的字段名与原型链上的名字 ──
+  // 读到的值取 71、83 这类序号里不会出现的数：取 1、2 时「任务 2」那几个字就把值那一格凑上了（复核第一轮）
+  const escaped = problems([tt('plainword'), tt('selfcare', { 'say "hi"': 71, 'line\nbreak': 83 })])
+  eq('认不得的字段：带引号或换行的字段名按 JSON 写法转义后写出，各一句',
+    [count(escaped), pointsAt(escaped, 2, 'say "hi"', '71'), pointsAt(escaped, 2, 'line\nbreak', '83')], [2, true, true])
+  // JSON.parse 会把 "__proto__" 读成一个自有键；拿对象当查找表判「认不认得」的写法会把这几个名字当成认得的
+  const protoTask = JSON.parse('{"keyword":"selfcare","dimension":"scene","platform":"instagram",'
+    + '"__proto__":"hashtag","constructor":"reels","toString":4711,"hasOwnProperty":false}') as unknown
+  const proto = problems([tt('plainword'), protoTask])
+  eq('认不得的字段：__proto__、constructor、toString、hasOwnProperty 这些原型链上的名字写成字段时照样各指出一处',
+    [count(proto), tally(proto, 2), pointsAt(proto, 2, '__proto__', '"hashtag"'), pointsAt(proto, 2, 'constructor', '"reels"'),
+      pointsAt(proto, 2, 'toString', '4711'), pointsAt(proto, 2, 'hasOwnProperty', 'false')],
+    [4, [0, 4], true, true, true, true])
+
+  // ── 同一个任务几个认不得的字段：各一句，各写各的字段名 ──
+  const several = problems([tt('plainword'),
+    ig('selfcare', { ig_rout: 'hashtag', Platform: 'tiktok', ' platform': 'instagram', note: null, limit: 4711 })])
+  const severalWant: [string, string][] = [['ig_rout', '"hashtag"'], ['Platform', '"tiktok"'], [' platform', '"instagram"'],
+    ['note', 'null'], ['limit', '4711']]
+  eq('认不得的字段：同一个任务有五个认不得的字段就恰好五句、句句不同，都点名这个任务',
+    [count(several), tally(several, 2), Array.isArray(several) ? new Set(several).size : several], [5, [0, 5], 5])
+  eq('认不得的字段：同一个任务的每个认不得的字段，各有一句写着它自己的字段名，不写读到的值',
+    severalWant.filter(([key, text]) => !pointsAt(several, 2, key, text)).map(([key]) => key), [])
+  // 一句只说一个字段：带引号的字段名各只在自己那一句里出现
+  eq('认不得的字段：每个字段名只出现在自己那一句里，一句不把几个字段混在一起说',
+    severalWant.map(([key]) => (Array.isArray(several) ? several.filter(s => s.includes(q(key))).length : several)),
+    [1, 1, 1, 1, 1])
+  // 字段名与读到的值是同一个字符串：只写字段名那一格，带引号的那个词只出现一次
+  const twin = problems([tt('plainword'), tt('selfcare', { remark: 'remark' })])
+  ok('认不得的字段：字段名与读到的值是同一个字符串时只写字段名（带引号的词出现一次）',
+    Array.isArray(twin) && twin.length === 1 && names(twin[0], 2) && occurrences(twin[0], '"remark"') === 1)
+
+  // ── 好坏相间，一直到两位数的序号：每个坏任务都报，合规的不点名 ──
+  // 第 5、11 个是同一个对象（JSON.parse 不会产出同一个引用，可按值找序号的写法在内容相同时一样错：第 2、12 个内容相同）；
+  // 只看前几个的写法漏掉第 11、12 个；从 0 数的写法把第 11 个写成「任务 10」；「任务 1」不能被「任务 11」「任务 12」凑上
+  const shared = ig('shared', { region: 'US' })
+  const mixed = problems([
+    tt('plainword'),                              // 1
+    tt('selfcare', { ig_rout: 'hashtag' }),       // 2
+    ig('skincare'),                               // 3
+    tt('beta'),                                   // 4
+    shared,                                       // 5
+    ig('gamma', { ig_route: 'hashtag' }),         // 6
+    tt('delta'),                                  // 7
+    ig('#epsilon', { as_hashtag: true }),         // 8
+    tt('zeta'),                                   // 9
+    ig('eta'),                                    // 10
+    shared,                                       // 11
+    tt('selfcare', { ig_rout: 'hashtag' }),       // 12
+    tt('theta'),                                  // 13
+  ])
+  eq('认不得的字段：十三个任务好坏相间时，第 2、5、11、12 个各被点名一句，合规的九个一个都不点名',
+    [count(mixed), tally(mixed, 13)], [4, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0]])
+  eq('认不得的字段：两位数序号的任务（第 11、12 个）那一句里写着自己的字段名，不写读到的值',
+    [pointsAt(mixed, 2, 'ig_rout', '"hashtag"'), pointsAt(mixed, 5, 'region', '"US"'),
+      pointsAt(mixed, 11, 'region', '"US"'), pointsAt(mixed, 12, 'ig_rout', '"hashtag"')],
+    [true, true, true, true])
+  // 每一项都坏、且第 1 个就坏：不因为前面没有合规任务而少数一位
+  const allBad = problems([tt('alpha', { one: 61 }), ig('beta', { two: 62, three: 63 }), tt('gamma', { four: 64 })])
+  eq('认不得的字段：每个任务都带多余字段时逐个点名，第 1 个任务写成「任务 1」',
+    [count(allBad), tally(allBad, 3), pointsAt(allBad, 1, 'one', '61'), pointsAt(allBad, 2, 'two', '62'),
+      pointsAt(allBad, 2, 'three', '63'), pointsAt(allBad, 3, 'four', '64')],
+    [4, [1, 2, 1], true, true, true, true])
+
+  // ── 读到的值不写进报错：不管是什么类型、嵌得多深、是不是 JSON 写得出的数，都恰好一句，只点名任务与字段 ──
+  let deep: unknown = 0
+  for (let i = 0; i < 200_000; i++) deep = [deep]
+  // 每个值都取一个句子里本来不会有的写法：照 JSON 写出来就能在句子里认出它
+  const values: [string, unknown, string][] = [
+    ['字符串', 'selfcare-value', 'selfcare-value'],
+    ['数字', 4711, '4711'],
+    ['小数', 0.25, '0.25'],
+    ['true', true, 'true'],
+    ['null', null, 'null'],
+    ['对象', { inner: 'x9' }, 'inner'],
+    ['数组', ['x8', 97], 'x8'],
+    ['嵌到二十万层的数组', deep, '[['],
+    ['超出范围的数（1e400 读进来是 Infinity）', JSON.parse('1e400'), 'null'],
+    ['数组里的 -1e400', [JSON.parse('-1e400')], 'null'],
+  ]
+  // 嵌得极深的那个直接调：形状照会先栈溢出
+  const valueGot = values.map(([name, value, text]) =>
+    [name, attempt(() => unknownTaskFieldProblems([tt('plainword'), tt('second', { extra: value })])), text] as const)
+  eq('认不得的字段：读到的值不管是什么（字符串、数、布尔、null、对象、数组、嵌得极深、超出范围的数），都恰好一句、点名第 2 个任务与 "extra"，不写这个值、不抛出',
+    missList(valueGot, (got, row) => got.length === 1 && names(got[0], 2) && !names(got[0], 1) && got[0].includes('"extra"')
+      && !got[0].includes(row[2] as string) && !dumpsWhole(got[0])), [])
+
+  // ── 不删掉它接着跑、不当成名字相近的字段：传入值原样留着 ──
+  const kept = [tt('plainword'), ig('selfcare', { ig_rout: 'hashtag', Platform: 'tiktok', ' platform': 'x', '': 0 })]
+  const keptRefs = [...kept], keptJson = JSON.stringify(kept)
+  const keptGot = problems(kept)
+  eq('认不得的字段：校验之后认不得的字段还在原处，没被删掉、改名或并进名字相近的字段',
+    [count(keptGot), kept.length, kept.every((t, i) => t === keptRefs[i]), JSON.stringify(kept) === keptJson,
+      Object.keys(kept[1]), Object.hasOwn(kept[1], 'ig_route'), kept[1].platform],
+    [4, 2, true, true, ['keyword', 'dimension', 'platform', 'ig_rout', 'Platform', ' platform', ''], false, 'instagram'])
+  // 冻住之后任何改写都会抛出：照常交回同一份结果，说明它没想改
+  const deepFreeze = (v: unknown): unknown => {
+    if (v !== null && typeof v === 'object') { for (const x of Object.values(v)) deepFreeze(x); Object.freeze(v) }
+    return v
+  }
+  const frozen = problems(deepFreeze([tt('plainword'),
+    ig('selfcare', { ig_rout: 'hashtag', Platform: 'tiktok', ' platform': 'x', '': 0 })]))
+  const frozenFine = problems(deepFreeze([tt('plainword'), ig('selfcare', { ig_route: 'hashtag', as_hashtag: true })]))
+  eq('认不得的字段：冻住的任务列表照常校验，不因为想改它而抛出',
+    [JSON.stringify(frozen) === JSON.stringify(keptGot), count(frozen), frozenFine], [true, 4, []])
+  eq('认不得的字段：本组每一次调用前后，传入的值连键带值都没变', rewritten, [])
+  criterion('D16.r')
 }
 
 })
@@ -34436,12 +34691,14 @@ harness('读变异目录不许绕开读取函数：文件名只许写在读取�
 
 await group('d19-config-known-gap', () => {
 // 用 harness 不用 suite：它钉的是 D19 不要求的行为（一个接受了的缺口），不该把 D19 记成被这一组覆盖
-harness('已知缺口：collect --config 新建任务时，未列出键上读不出精确值的数字照今天写成 null、0')
+harness('已知缺口：collect --config 新建任务时，brand_calibration 未列出键上读不出精确值的数字照今天写成 null、0')
 {
   // ADR-190 末尾那张（原 ADR-138 第 76 行）：需求所有者 2026-10-11 定为不修，接受为已知缺口 —— collect --config 新建任务时重建了根，只与配置共用
   // tasks 与 brand_calibration 两个 holder，那里未列出键上读不出精确值的数字（1e400、1e-400）写成 null、0，写出时不报错也不提示。
   // 这两条断言**正面钉住**这个缺口，期望照那张欠条的原文写，不照运行结果抄，也不认领任何判据。
   // 哪天它们红了，就是新建任务怎么拼根变了：回去读那张欠条，定这个缺口是不是已经还了，不要把期望改回去了事
+  // 任务条目那一半已经走不到了：任务上带未列出的键，新建时整份拒绝（D16.r–v，ADR-288），写不进 task.json。
+  // 那一组因此在 ADR-288 那条改动上红过一次；这里只留 brand_calibration 那一半照旧钉着，任务条目只写五个认得的字段
   const root = mkdtempSync(join(tmpdir(), 'kol-d19-gap-'))
   try {
     const cwd = join(root, 'cwd')
@@ -34449,7 +34706,7 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
     writeFileSync(join(cwd, 'memory', 'creators.json'), JSON.stringify({ version: 1, updated_at: '2026-01-01T00:00:00.000Z', creators: {} }, null, 2) + '\n')
     const unlisted = '"zq_huge":1e400,"zq_tiny":1e-400'
     writeFileSync(join(cwd, 'config.json'), '{"product":"d19gap","market":"US","target_count":1,"budget_usd":1,'
-      + `"tasks":[{"keyword":"local","dimension":"category","platform":"tiktok",${unlisted}}],`
+      + '"tasks":[{"keyword":"local","dimension":"category","platform":"tiktok"}],'
       + '"brand_calibration":{"version":"hand-v1","target_creator_types":[],"tone_aesthetic":[],"natural_scenarios":[],'
       + `"negative_signals":[],"sources":[],${unlisted}}}\n`)
     const fakeFetch = pathToFileURL(join(process.cwd(), 'scripts', 'check', 'fake-fetch.ts')).href
@@ -34463,17 +34720,17 @@ harness('已知缺口：collect --config 新建任务时，未列出键上读不
     const file = made.length === 1 ? join(cwd, 'output', made[0], 'task.json') : ''
     const text = file && existsSync(file) ? rf(file, 'utf8') : ''
     // 目标 1 人、假供应商一页就够，所以照常以「达标」那个退出码 4 收尾（ADR-193）—— 写出时不报错、不拒绝
-    eq('已知缺口：collect --config 带着未列出键上的 1e400、1e-400 照常以达标（4）结束、建了一个任务目录，stderr 不提这两个键',
+    eq('已知缺口：collect --config 带着 brand_calibration 未列出键上的 1e400、1e-400 照常以达标（4）结束、建了一个任务目录，stderr 不提这两个键',
       [r.status, made.length, /zq_huge|zq_tiny/.test(r.stderr ?? '')], [4, 1, false])
-    // 两个 holder 各自解析出来逐个比（键整个丢掉时是 undefined，严格比 null 会红）；
+    // 解析出来逐个比（键整个丢掉时是 undefined，严格比 null 会红）；
     // 再按盘上原文数：1e-400 原样留着时解析出来也是 0，只有看原文才分得出
     let saved: { tasks?: Record<string, unknown>[], brand_calibration?: Record<string, unknown> } = {}
     try { saved = JSON.parse(text) } catch { /* 读不出来就让下面那条红 */ }
-    const holders = [saved.tasks?.[0], saved.brand_calibration]
-    eq('已知缺口：新建的 task.json 里，任务条目与 brand_calibration 未列出键上的 1e400 写成 null、1e-400 写成 0，原文不在',
+    const holders = [saved.brand_calibration]
+    eq('已知缺口：新建的 task.json 里，brand_calibration 未列出键上的 1e400 写成 null、1e-400 写成 0，原文不在',
       [holders.map(h => [h !== undefined && Object.hasOwn(h, 'zq_huge') ? h.zq_huge : 'missing', h !== undefined && Object.hasOwn(h, 'zq_tiny') ? h.zq_tiny : 'missing']),
         (text.match(/1e-?400/g) ?? []).length],
-      [[[null, 0], [null, 0]], 0])
+      [[[null, 0]], 0])
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 })

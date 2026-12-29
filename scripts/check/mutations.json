@@ -12476,6 +12476,176 @@
       ]
     },
     {
+      "id": "M-D16-at",
+      "req": "D16.r",
+      "why": "任务对象上的多余字段一律放过 —— 拼成 ig_rout 的任务照常付费、静默走缺省的 Reels",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "  const known: readonly string[] = TASK_FIELDS\n",
+      "replace": "  const known: readonly string[] = TASK_FIELDS\n  if (known.length) return []\n",
+      "by": "test",
+      "kills": ["认不得的字段：拼错的 ig_rout 恰好一句，点名第 2 个任务（从 1 数），前面合规的任务不被点名"]
+    },
+    {
+      "id": "M-D16-au",
+      "req": "D16.r",
+      "why": "字段名不分大小写 —— Platform 写在已有 platform 的任务上被当成同一个字段放过",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "      if (known.includes(key)) continue",
+      "replace": "      if (known.includes(key.toLowerCase())) continue",
+      "by": "test",
+      "kills": ["认不得的字段：大小写不同的字段名（Platform、Keyword、DIMENSION、IG_ROUTE、As_Hashtag）各被指出，不当成同名的合法字段"]
+    },
+    {
+      "id": "M-D16-av",
+      "req": "D16.r",
+      "why": "字段名先修剪首尾空白再比 —— \" platform\" 被当成 platform 放过",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "      if (known.includes(key)) continue",
+      "replace": "      if (known.includes(key.trim())) continue",
+      "by": "test",
+      "kills": ["认不得的字段：带首尾空白的字段名（\" platform\"、\"platform \"）各被指出，不修剪成合法字段"]
+    },
+    {
+      "id": "M-D16-aw",
+      "req": "D16.r",
+      "why": "原型链上的名字（__proto__、constructor）写成字段时被当成认得的放过",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "      if (known.includes(key)) continue",
+      "replace": "      if (key in { keyword: 1, dimension: 1, platform: 1, ig_route: 1, as_hashtag: 1 }) continue",
+      "by": "test",
+      "kills": ["认不得的字段：__proto__、constructor、toString、hasOwnProperty 这些原型链上的名字写成字段时照样各指出一处"]
+    },
+    {
+      "id": "M-D16-ax",
+      "req": "D16.r",
+      "why": "一个任务只报第一个认不得的字段 —— 同一个任务上另几个拼错的字段要等改完一个再跑一次才看得见",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "        + '，拼错了就改成认得的字段名，本不该有的就删掉')\n",
+      "replace": "        + '，拼错了就改成认得的字段名，本不该有的就删掉')\n      break\n",
+      "by": "test",
+      "kills": ["认不得的字段：同一个任务有五个认不得的字段就恰好五句、句句不同，都点名这个任务"]
+    },
+    {
+      "id": "M-D16-ay",
+      "req": "D16.r",
+      "why": "只报第一个带认不得字段的任务 —— 后面的坏任务要一个个改完再跑才看得见",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue\n",
+      "replace": "    if (out.length) break\n    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue\n",
+      "by": "test",
+      "kills": ["认不得的字段：十三个任务好坏相间时，第 2、5、11、12 个各被点名一句，合规的九个一个都不点名"]
+    },
+    {
+      "id": "M-D16-az",
+      "req": "D16.r",
+      "why": "字段名不按 JSON 写法写出 —— 空串字段名在报错里什么都看不见，带空白的字段名看不出空白",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "有认不得的字段 ${JSON.stringify(key)}`",
+      "replace": "有认不得的字段 ${key}`",
+      "by": "test",
+      "kills": ["认不得的字段：空串字段名写成带引号的 \"\"，不是空着不写"]
+    },
+    {
+      "id": "M-D16-bb",
+      "req": "D16.r",
+      "why": "任务序号从 0 数 —— 报错里的「任务 N」与任务标签对不上，人改错任务",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "taskOrdinal(index)",
+      "replace": "String(index)",
+      "by": "test",
+      "kills": ["认不得的字段：每个任务都带多余字段时逐个点名，第 1 个任务写成「任务 1」"]
+    },
+    {
+      "id": "M-D16-bc",
+      "req": "D16.r",
+      "why": "校验时顺手删掉认不得的字段 —— 拼错的键从此不见，人不知道自己写错了什么",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "      if (known.includes(key)) continue\n",
+      "replace": "      if (known.includes(key)) continue\n      delete (item as Record<string, unknown>)[key]\n",
+      "by": "test",
+      "kills": ["认不得的字段：本组每一次调用前后，传入的值连键带值都没变"]
+    },
+    {
+      "id": "M-D16-bm",
+      "req": "D16.r",
+      "why": "报错里带出读到的值 —— 值嵌得极深时写它就崩，超出范围的数写成 null 与真写了 null 分不开",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "有认不得的字段 ${JSON.stringify(key)}`",
+      "replace": "有认不得的字段 ${JSON.stringify(key)}（读到的值是 ${JSON.stringify((item as Record<string, unknown>)[key])}）`",
+      "by": "test",
+      "kills": ["认不得的字段：读到的值不管是什么（字符串、数、布尔、null、对象、数组、嵌得极深、超出范围的数），都恰好一句、点名第 2 个任务与 \"extra\"，不写这个值、不抛出"]
+    },
+    {
+      "id": "M-D16-bd",
+      "req": "D16.s",
+      "why": "collect 不查认不得的字段 —— 新建、续跑、改额续跑都带着拼错的键开抓、花钱",
+      "file": "scripts/collect.ts",
+      "find": "for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "replace": "void unknownTaskFieldProblems",
+      "by": "selfcheck",
+      "kills": ["任务字段：collect 新建遇到认不得的字段整份拒绝，退出2、零请求、不建任务目录", "任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留", "任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留"]
+    },
+    {
+      "id": "M-D16-be",
+      "req": "D16.s",
+      "why": "collect 只在新建时查认不得的字段 —— 旧任务目录的 task.json 上带着拼错的键，续跑时照样花钱",
+      "file": "scripts/collect.ts",
+      "find": "for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "replace": "if (!resume) for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "by": "selfcheck",
+      "kills": ["任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留", "任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留"]
+    },
+    {
+      "id": "M-D16-bf",
+      "req": "D16.t",
+      "why": "collect 的任务列表另有问题时不报认不得的字段 —— 人改完缺席的字段再跑一次，才发现拼错的键",
+      "file": "scripts/collect.ts",
+      "find": "for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "replace": "if (!badTasks.length) for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "by": "selfcheck",
+      "kills": ["任务字段：collect 新建把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 改额续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
+      "id": "M-D16-bg",
+      "req": "D16.u",
+      "why": "probe 不查认不得的字段 —— 带着拼错的键付费试探",
+      "file": "scripts/probe.ts",
+      "find": "for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)",
+      "replace": "void unknownTaskFieldProblems",
+      "by": "selfcheck",
+      "kills": ["任务字段：probe 遇到认不得的字段整份拒绝，退出2、零请求"]
+    },
+    {
+      "id": "M-D16-bh",
+      "req": "D16.v",
+      "why": "probe 的任务列表另有问题时不报认不得的字段 —— 人改完缺席的字段再跑一次，才发现拼错的键",
+      "file": "scripts/probe.ts",
+      "find": "for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)",
+      "replace": "if (!badTasks.length) for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)",
+      "by": "selfcheck",
+      "kills": ["任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
+      "id": "M-D16-bi",
+      "req": "D16.t",
+      "why": "collect 有认不得的字段时不再报 IG 路线与 as_hashtag 的问题 —— 人改完拼错的键再跑一次，才撞上路线写错",
+      "file": "scripts/collect.ts",
+      "find": "const badRoutes = [...igRouteProblems(state.tasks), ...asHashtagProblems(state.tasks)]",
+      "replace": "const badRoutes = unknownTaskFieldProblems(state.tasks).length ? [] : [...igRouteProblems(state.tasks), ...asHashtagProblems(state.tasks)]",
+      "by": "selfcheck",
+      "kills": ["任务字段：collect 新建把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 改额续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
+      "id": "M-D16-bj",
+      "req": "D16.v",
+      "why": "probe 有认不得的字段时不再报 IG 路线与 as_hashtag 的问题 —— 人改完拼错的键再跑一次，才撞上路线写错",
+      "file": "scripts/probe.ts",
+      "find": "const badRoutes = [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]",
+      "replace": "const badRoutes = unknownTaskFieldProblems(cfg.tasks).length ? [] : [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]",
+      "by": "selfcheck",
+      "kills": ["任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
       "id": "M-D17-a",
       "req": "D17.a",
       "why": "空白市场被当成合规字符串",
