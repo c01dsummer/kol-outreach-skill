@@ -6054,6 +6054,94 @@ group('task-list', ['task-list-collect-invalid', 'task-list-probe-invalid', 'tas
   if (completed.probe === scenarios.length) criterion('D16.l', 'D16.m', 'F3.c', 'F3.d')
 })
 
+// ---- D16.r–v：任务对象上认不得的字段，collect 三条路径与 probe 整份拒绝 ----
+// 独立上下文先于入口接线写成：只读 D16.r–v 的原文、签名说明、缝隙契约与测试基础设施，没有读入口或校验函数的函数体。
+// 借 task-list 那一套夹具（造目录、预留观测、按任务段比对），自己带两份坏输入、每份四条路径各起一次：
+// - extra-keys：三个必填字段都合规，只是多了认不得的字段 —— 只接了 D16.a–e 的入口会照常开跑；
+// - extra-keys-mixed：认不得的字段与 D16.a–e 的问题同在一份里 —— 两边都得写出来，不因为先撞上一边就不说另一边。
+// 字段名一律按 JSON 写法（带引号）比：句子里要是列着认得的名字，ig_route 含着 ig_rout，不带引号的子串会被它凑上。
+// 合规任务故意排在前头、续跑时坏任务都已经在 done 里（夹具照 good 之外的下标写 done）：只查待抓子集的入口漏掉它们。
+// 合规对照（预留观测确实接上、合规列表照常开跑）是 task-list-good，needs 边拉着它。
+const unknownFieldScenarios = () => {
+  const { good } = taskListFixture()
+  return [
+    { id: 'extra-keys', tasks: [good,
+      { keyword: 'task-fields-typo', dimension: 'scene', platform: 'instagram', ig_rout: 'hashtag' }, good,
+      { keyword: 'task-fields-case', dimension: 'category', platform: 'tiktok', Platform: 'instagram', ' platform': 4711 },
+    ], good: [1, 3], problems: [
+      { task: 2, field: '"ig_rout"', value: 'hashtag' },
+      { task: 4, field: '"Platform"', value: 'instagram' },
+      { task: 4, field: '" platform"', value: 4711 },
+    ] },
+    { id: 'extra-keys-mixed', tasks: [good,
+      // platform 拼成了 platfrom：多出一个认不得的字段（D16.r），platform 自己缺席（D16.e）
+      { keyword: 'task-fields-misspelt', dimension: 'scene', platfrom: 'instagram' }, good,
+      { keyword: '', dimension: 'category', platform: 'tiktok', note: null },
+    ], good: [1, 3], problems: [
+      { task: 2, field: '"platfrom"', value: 'instagram' },
+      { task: 2, field: 'platform' },
+      { task: 4, field: 'keyword', value: '' },
+      { task: 4, field: '"note"', value: null },
+    ] },
+  ]
+}
+const unknownFieldsCompleted = { new: 0, resume: 0, 'resume-budget': 0, probe: 0 }
+
+group('task-list-unknown-fields-collect', ['task-list-good'], () => {
+  const { modes, observe, taskDirs } = taskListFixture()
+  for (const mode of modes.filter(mode => mode !== 'probe')) for (const scenario of unknownFieldScenarios()) {
+    const observation = observe(mode, scenario)
+    if (observation === undefined) continue
+    const { f, r, reserveCalls, rejected, same, noPending, detail, diagnosis } = observation
+    if (mode === 'new') {
+      named('任务字段：collect 新建拒绝认不得的字段前从未调用预算预留',
+        r.status === 2 && reserveCalls.length === 0, detail)
+      named('任务字段：collect 新建遇到认不得的字段整份拒绝，退出2、零请求、不建任务目录',
+        rejected && taskDirs(f.cwd).length === 0 && same, detail)
+      named('任务字段：collect 新建报配置文件及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
+        diagnosis, detail)
+    } else if (mode === 'resume') {
+      named('任务字段：collect 续跑拒绝认不得的字段前从未调用预算预留',
+        r.status === 2 && reserveCalls.length === 0, detail)
+      named('任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留', rejected && noPending, detail)
+      named('任务字段：collect 续跑拒绝时 task.json 逐字不变', rejected && same, detail)
+      named('任务字段：collect 续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
+        diagnosis, detail)
+    } else if (mode === 'resume-budget') {
+      named('任务字段：collect 改额续跑拒绝认不得的字段前从未调用预算预留',
+        r.status === 2 && reserveCalls.length === 0, detail)
+      named('任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留', rejected && noPending, detail)
+      named('任务字段：collect 改额续跑拒绝时 task.json 逐字不变，新上限不落盘', rejected && same, detail)
+      named('任务字段：collect 改额续跑报 task.json 及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
+        diagnosis, detail)
+    }
+    unknownFieldsCompleted[mode]++
+  }
+})
+
+group('task-list-unknown-fields-probe', ['task-list-good'], () => {
+  const { modes, observe } = taskListFixture()
+  for (const mode of modes.filter(mode => mode === 'probe')) for (const scenario of unknownFieldScenarios()) {
+    const observation = observe(mode, scenario)
+    if (observation === undefined) continue
+    const { r, reserveCalls, rejected, same, detail, diagnosis } = observation
+    named('任务字段：probe 拒绝认不得的字段前从未调用预算预留',
+      r.status === 2 && reserveCalls.length === 0, detail)
+    named('任务字段：probe 遇到认不得的字段整份拒绝，退出2、零请求', rejected && same, detail)
+    named('任务字段：probe 报配置文件及每个认不得的字段（第几个任务、字段名、读到的值），必填字段问题一并报',
+      diagnosis, detail)
+    unknownFieldsCompleted[mode]++
+  }
+})
+
+// 完整入口：两组都把两份坏输入跑完才认领；子集只跑其中一组时不认领另一半。
+group('task-list-unknown-fields', ['task-list-unknown-fields-collect', 'task-list-unknown-fields-probe', 'task-list-good'], () => {
+  const total = unknownFieldScenarios().length
+  if (unknownFieldsCompleted.new === total && unknownFieldsCompleted.resume === total
+    && unknownFieldsCompleted['resume-budget'] === total) criterion('D16.s', 'D16.t')
+  if (unknownFieldsCompleted.probe === total) criterion('D16.u', 'D16.v')
+})
+
 // ---- D19.d–n、D27.b、D27.c、D27.e：坏的与写重复的续跑进度（resume-progress 拆成下面十五组，ADR-144）----
 // 照 ADR-131 按变异点名的用例拆：一条自检变异只在它点名的断言出结果之前付启动，组切得越贴近它实际要的用例，
 // 它被迫先跑的无关前缀就越短。断言、标签、失败文案与 kills 一个字不改；旧组名 resume-progress 保留为完整入口，
