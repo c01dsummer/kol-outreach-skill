@@ -1452,6 +1452,8 @@ suite('P2', '开发信草稿里对不上产品资料的数字与承诺词在评�
     ['单位后面带撇号（2 years\' warranty）单位照算；it\'s、don\'t 不当单位', "Backed by 2 years' warranty and 24 hours’ battery, 5 it's done.", ['1 year warranty', 'Charges in 2 hours', '24 colors', '5 modes'], [], ['2 years', '24 hours'], []],
     ['月份名、年月日写法的日期不比后面的词；不以数字结尾的一串也比单位', 'Preorders open March 15! Ends 2026-11-30 midnight. Sizes 100 200 300 (400) ml.',
       ['Opens March 15 in the US', 'Ends 2026-11-30 at noon', 'Sizes 100 200 300 (400) oz'], [], ['100 200 300 (400)'], []],
+    ['括号里单独一个数后面跟单位表里的词算带单位，列出来连括号一起：(400) ml 对不上 (400) oz', 'Cup size (400) ml here.', ['Cup size (400) oz.'], [], ['(400) ml'], []],
+    ['括号里的编号后面跟单位表以外的词不算单位：(1) Unbox、(2) above、(3) bottles 照旧是裸数', 'See (1) Unbox it, note (2) above, pack of (3) bottles.', ['It ships with 1 cable, 2 tips and 3 colors.'], [], [], []],
     ['链接里的日期不列', 'See https://brand.com/blog/2026-11-20/launch or brand.com/2026-11-21.', ['x'], [], [], []],
     ['兜底比的是到最后一个数字为止：px、-inch 这类后缀不进比对', 'A 6.1x2.8 inches screen, 3in1 design, 1920x1080px.', ['6.1x2.8-inch screen', '3in1-design', '1920x1080 display'], [], [], []],
     ['dilute to 1:10 照列', 'Dilute to 1:10.', ['x'], [], ['1:10'], []],

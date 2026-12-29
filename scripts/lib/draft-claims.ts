@@ -266,7 +266,9 @@ const DIGIT_GROUPS = new RegExp(`(?<![\\w.${CURRENCY_SIGNS}])\\+?\\(?\\d{1,5}\\)
 const groupKey = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ')
 /** 一个数后面的单位，按 NUMBER 的口径：%、度数、贴写、空格或连字符隔开（越过 +、plus、more 这几个词），虚词不算。 */
 function numberUnit(m: RegExpExecArray): string {
-  const [, , percent, degree, glued, spaced] = m
+  const [, , percent, degree, glued, word] = m
+  // 括号里单独一个数后面只认单位表里的词：(400) ml 带单位，(1) Unbox、(2) above 是编号，照旧算裸数。
+  const spaced = word !== undefined && m[0].startsWith(`${m[1]})`) && UNIT_ALIASES[word.toLowerCase()] === undefined ? undefined : word
   return percent !== undefined ? '%'
     : degree !== undefined ? `°${degree.replace(/[°\s]/g, '').toLowerCase()}`
       : glued !== undefined ? foldUnit(glued)
@@ -303,7 +305,7 @@ const PERCENT_WORDS = '%|percent\\b|per cent\\b|pct\\b'
 /**
  * 一个阿拉伯数后面可以跟单位：贴着写（400ml、1080p、4K）、空格或连字符隔开（400 ml、10-second）、度数（40°C）。
  * 负号只在前面不是字母、数字、点时才算数的一部分：「-20」是负数，「3-5 years」「COVID-19」里的不是。
- * 括号里单独一个数、后面隔空格跟单位的（(400) ml）照样算带单位，列出来连括号一起（ADR-286 第五节）。
+ * 括号里单独一个数、后面隔一个空格或连字符跟单位表里的词的（(400) ml、(400)-oz）照样算带单位，列出来连括号一起；表外的词（(1) Unbox）是编号，照旧算裸数（ADR-286 第五节）。
  */
 const NUMBER = new RegExp(`(?<![\\w.${CURRENCY_SIGNS}])(-?${DIGITS})(?:\\s?\\+|[\\s-]plus)?(?:(\\s?(?:${PERCENT_WORDS}))|(°\\s?[cf]\\b)|([a-z]+(?![\\w]))|(?:(?:(?<=\\(-?${DIGITS})\\))?[\\s-](?:(?:more|extra|additional|full|whole|total|or more|plus)\\s+)?([a-z]+(?!\\w|'(?!s\\b)[a-z])))?)(?!\\w|\\.\\d)`, 'gi')
 /** 兜底：前面各条都没认走、仍带数字的一串整串列（1920x1080、5V2A、6.1x2.8、20.11.2026），不带末尾标点；
