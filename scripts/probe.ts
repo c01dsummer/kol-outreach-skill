@@ -26,7 +26,8 @@ import { Budget, BudgetInputError, startBudget } from './lib/budget.js'
 import { CostError, parseUsdMicros } from './lib/cost-ledger.js'
 import { readCostDocument, readCostLimit, sourceDuplicates, stringifyCostJson, type CostState } from './lib/cost-json.js'
 import { extractEmail } from './lib/email.js'
-import type { SearchTask } from './lib/types.js'
+import { captionState } from './lib/post-caption.js'
+import type { RecentPost, SearchTask } from './lib/types.js'
 import { taskLabel } from './lib/task-label.js'
 import { asHashtagProblems, igRouteProblems } from './lib/ig-route.js'
 import { taskListProblems } from './lib/search-tasks.js'
@@ -55,6 +56,16 @@ const routeOf = (t: SearchTask): { ig_route?: SearchTask['ig_route'] } =>
  * 返回 0 会让用户读成「这批全是小号」，而事实是「这个平台的搜索结果不给粉丝数」——
  * 他会据此毙掉一个好关键词。
  */
+/**
+ * P1.s：没问过作品 →「（未查询）」；第一条作品来源说没写文案（`null`）→ 空串；文案没取到（缺席，
+ * 或旧版本那种分不清的空串）→「（文案未取到）」；有文案 → 前 120 字符。文案是哪一种只问 `captionState`（ADR-289）。
+ */
+const topPost = (posts: RecentPost[] | undefined): string => {
+  if (!posts?.length) return '（未查询）'
+  const state = captionState(posts[0].desc)
+  return state.kind === 'text' ? state.text.slice(0, 120) : state.kind === 'not_written' ? '' : '（文案未取到）'
+}
+
 const median = (xs: number[]): number | undefined => {
   if (!xs.length) return undefined
   const s = [...xs].sort((a, b) => a - b)
@@ -123,7 +134,7 @@ async function main() {
           discovery_sources: c.discovery_sources,
           followers: c.followers === undefined ? '未知' : c.followers,
           bio: c.bio === undefined ? '（未取到）' : c.bio === null ? '（没写简介）' : c.bio.slice(0, 120),
-          top_post: c.recent_posts?.length ? c.recent_posts[0].desc.slice(0, 120) : '（未查询）',
+          top_post: topPost(c.recent_posts),
         })),
       })
       console.error(`  ✓ ${label} → ${found.length} 人`)

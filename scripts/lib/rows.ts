@@ -1,4 +1,5 @@
 import type { AccountAssessmentSummary, AudienceRiskFlag, Creator, ManualMeasurement } from './types.js'
+import { captionState } from './post-caption.js'
 import { formatDiscoverySources } from './discovery.js'
 
 /** U1：列定义固定，顺序即 CSV 表头 */
@@ -66,7 +67,8 @@ const topGeo = (c: Creator): string => {
 }
 
 /**
- * P1.e：这一列只有三态 —— 没问过作品 →「未查询」，问到了、文案是空的 → 空白，有文案 → 文案。
+ * P1.e：没问过作品 →「未查询」；挑出的那条作品，来源说它没写文案（`null`）→ 空白，
+ * 文案没取到（缺席）、旧名单里分不清的空串、写坏了的 →「未知」，有文案 → 文案（P1.u；文案是哪一种只问 `captionState`，ADR-289）。
  *
  * 不走 `cell()`：空数组也得落到「未查询」。盘上的旧数据里空数组全是 IG 按账号名搜人那条
  * 兜底路径凭空写的，意思是没问过（见 `Creator.recent_posts`、ADR-102）。
@@ -81,12 +83,14 @@ const bestPost = (c: Creator): string => {
   // （真实 0 也在它前面）—— 不知道不等于 0（P1）。「没查到」按值认，不按类型认：
   // 供应商原样透传的 null、算坏了的 NaN 都不是一个播放数。同档之间保留原顺序（sort 是稳定的）
   const known = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
-  return [...posts].sort((a, b) => {
+  const desc: unknown = [...posts].sort((a, b) => {
     if (!known(a.plays) || !known(b.plays)) {
       return (known(a.plays) ? 0 : 1) - (known(b.plays) ? 0 : 1)
     }
     return b.plays - a.plays
   })[0].desc
+  const state = captionState(desc)
+  return state.kind === 'text' ? state.text : state.kind === 'not_written' ? '' : '未知'
 }
 
 const metricCell = <T>(m: ManualMeasurement<T> | undefined, format: (value: T) => unknown): unknown => {

@@ -15,6 +15,7 @@
  * 改写得准不准，机器判断不了 —— 报告把「信里这句」和「原文」并排放，交给人看。
  * **只标不拦**：结果只进评审 HTML，草稿一个字节不改（P2.b），也不让导出失败。
  */
+import { captionState, type CaptionState } from './post-caption.js'
 
 /** 能当出处的：博主自己写的文字、任务里已证实的产品事实、发件人自己的话。Agent 评审里记的观察与证据是 Agent 自己的话，不算。 */
 export const DRAFT_SOURCE_KINDS = ['bio', 'post', 'nickname', 'product', 'self'] as const
@@ -38,11 +39,11 @@ const PURPOSE_LABEL: Record<DraftSourcePurpose, string> = { schedule: '约时间
 
 /**
  * 对账要用到的资料：博主的简介、作品文案、昵称，和任务里已证实的产品事实原文。
- * 博主那几样类型写成 unknown：名单可能被手改坏，这一行只认字符串，别的一律当没查过，不让 render 因此失败（P2.g；
+ * 博主那几样类型写成 unknown：名单可能被手改坏，这一行只认字符串，别的一律当没查过，不让 render 因此失败（P2.h；
  * 需求所有者 2026-11-25 选「照需求原话改」，简介、作品文案、昵称不是文字时都算没查过，ADR-249）。
- * 唯一的例外是简介的 `null`：那是 P1 三态里的「查过、他没写」，按原文对不上算；昵称没有这一态，`null` 也算没查过。
- * 三态照名单原样传（P1）：`bio` 缺席是没查过简介，`null` 是查过、他没写；`posts` 缺席、空数组或没有一条文案是字符串，
- * 都是没查过他的作品文案（名单里 `recent_posts` 缺席或为空数组都是「没问过」，不是他没作品）。
+ * 例外是简介和作品文案的 `null`：那是 P1 三态里的「查过、他没写」（作品文案见 P1.t），按原文对不上算；昵称没有这一态，`null` 也算没查过。
+ * 三态照名单原样传（P1）：`bio` 缺席是没查过简介，`null` 是查过、他没写；`posts` 的每一条是名单里一条作品的文案，
+ * 是哪一种只问 `captionState`，算不算查过见 `POST_QUERIED`（P2.f）（名单里 `recent_posts` 缺席或为空数组都是「没问过」，不是他没作品）。
  * `facts` 缺席或空数组都是「任务里没有已证实的产品事实」：登记成产品事实的原文一律对不上。
  */
 export interface SourceText {
@@ -123,6 +124,11 @@ function lines(draft: string): Line[] {
   return out
 }
 
+/** 一条作品文案算不算「查过」（P2.f）：每一种都要表态，`CaptionState` 多一种这里编译不过。 */
+const POST_QUERIED: Record<CaptionState['kind'], boolean> = {
+  text: true, not_written: true, unclear: true, not_fetched: false, broken: false,
+}
+
 /** 登记的原文对不对得上：对得上、对不上（资料查过但里面没有这段），或没查过（那一样资料没取回来，无从对）。 */
 function quoteVerdict(source: DraftSource & { from: QuotedKind }, given: SourceText): 'matched' | 'quote_missing' | 'not_queried' {
   let fields: readonly string[]
@@ -134,8 +140,10 @@ function quoteVerdict(source: DraftSource & { from: QuotedKind }, given: SourceT
       fields = [bio]
     }
   } else if (source.from === 'post') {
-    fields = (given.posts ?? []).flatMap(post => { const desc = text(post); return desc === undefined ? [] : [desc] })
-    if (fields.length === 0) return 'not_queried'
+    const states = (given.posts ?? []).map(captionState)
+    fields = states.flatMap(state => state.kind === 'text' ? [state.text] : [])
+    // P2.f：有一条文案取回来了（有字、来源说没写的 null、旧名单分不清的空串）就算查过；都没取到或写坏了才是没查过
+    if (!states.some(state => POST_QUERIED[state.kind])) return 'not_queried'
   } else if (source.from === 'product') {
     fields = (given.facts ?? []).filter(fact => typeof fact === 'string')
   } else {

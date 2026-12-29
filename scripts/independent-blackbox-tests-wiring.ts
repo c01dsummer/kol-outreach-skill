@@ -113,7 +113,7 @@ const CREATOR: Table<Creator> = {
   account_assessment: 'opaque?', linked_account_assessment: 'opaque?', tier_adjustments: 'opaque?', previously_recommended: 'str?',
 }
 const POST: Table<RecentPost> = {
-  id: 'str?', desc: 'str', plays: 'num?', likes: 'num?', comments: 'num?', shares: 'num?', published_at: 'str?', is_pinned: 'bool?',
+  id: 'str?', desc: 'str|null?', plays: 'num?', likes: 'num?', comments: 'num?', shares: 'num?', published_at: 'str?', is_pinned: 'bool?',
 }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const among = <T extends string>(set: Record<T, true>) => (v: unknown) => typeof v === 'string' && Object.hasOwn(set, v)
