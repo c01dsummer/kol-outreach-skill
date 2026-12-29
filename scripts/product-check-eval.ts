@@ -8,7 +8,7 @@
  *   npx tsx scripts/product-check-eval.ts input <easy|hard>            打印给核对一方看的那份：产品事实与信，不带答案
  *   npx tsx scripts/product-check-eval.ts score <easy|hard> <结果.json> 照答案数：抓到几处、漏了哪几处、多报了哪几处
  *
- * 结果文件是数组，每封信一项 `{ id, unsupported: [{ draft, why }] }`，和评审正本里的 `product_check` 同形（P2.h）。
+ * 结果文件是数组，每封信一项 `{ id, unsupported: [{ draft, why }] }`，和评审正本里的 `product_check` 同形（P2.i）。
  * 一处埋的错算抓到：某条 `draft` 在信里的位置和那处错的原文有重叠。没和任何一处错重叠的算多报。
  */
 import { readFileSync } from 'node:fs'

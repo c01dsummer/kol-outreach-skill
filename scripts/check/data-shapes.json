@@ -591,7 +591,10 @@
                 "type": "string"
               },
               "desc": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "plays": {
                 "type": "number"
@@ -612,9 +615,6 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "desc"
-            ],
             "additionalProperties": false
           },
           "Fit": {

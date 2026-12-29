@@ -270,7 +270,7 @@ const renderFeedbackSummary = (summary: FeedbackSummary | undefined, rounds: rea
     <h2>冻结账号与原任务来源</h2>${sources}</section>`
 }
 
-/** `facts`：任务里已证实的产品事实原文；缺席或空数组都是「没有可对的」：「逐行出处」里登记成产品事实的一律对不上（P2.f），「产品说法核对」前面写明没有可对的（P2.i）。 */
+/** `facts`：任务里已证实的产品事实原文；缺席或空数组都是「没有可对的」：「逐行出处」里登记成产品事实的一律对不上（P2.f），「产品说法核对」前面写明没有可对的（P2.j）。 */
 export interface HtmlOutputOptions extends ReviewOutputOptions { filters?: 'dual'; facts?: readonly string[] }
 
 /**
@@ -310,7 +310,7 @@ export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOp
     return subject === undefined ? '' : html`
     <div class="bio" data-draft-subject="outreach_subject">主题：${subject}</div>`
   }
-  // P2.i：Agent 对照已证实的产品事实逐句核草稿，找不到依据的产品说法照列；没核的写明没核（ADR-290）。
+  // P2.j：Agent 对照已证实的产品事实逐句核草稿，找不到依据的产品说法照列；没核的写明没核（ADR-290）。
   // 只在评审模式出（U9.a），只标不拦，草稿原文不动（P2.b）。
   const checkLine = (c: Creator) => {
     const entries = options.mode === 'review' ? productCheckEntries(c.outreach_draft, c.product_check) : undefined

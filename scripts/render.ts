@@ -230,7 +230,7 @@ const meta = {
   // U7.d：各能力已测／不可用／没查过分开数，判定在 lib/capability-counts.ts（ADR-273），这里只接线
   capabilities: capabilityCounts(creators, enrichment?.accounts),
 }
-// P2.f、P2.i：任务里已证实的产品事实原文，「逐行出处」拿它对登记的原文，「产品说法核对」没有可对的时写明（ADR-290）
+// P2.f、P2.j：任务里已证实的产品事实原文，「逐行出处」拿它对登记的原文，「产品说法核对」没有可对的时写明（ADR-290）
 const facts = verifiedFacts(state.brand_calibration)
 // 报告先拼好再写：哪一格本该有值却缺了，报告不出、退 2、点名那一格，meta.json 与 report.html 都不动（P1.n，ADR-231）
 let page: string

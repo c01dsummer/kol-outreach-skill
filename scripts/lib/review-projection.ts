@@ -88,7 +88,7 @@ export function projectAgentReviews(
         const value = review[field]
         if (value !== undefined) (creator as unknown as Record<string, unknown>)[field] = value
       }
-      // P2.e、P2.h：出处登记、产品说法核对结果复制一份再投影，改名单上的不会反过来改了正本。
+      // P2.e、P2.i：出处登记、产品说法核对结果复制一份再投影，改名单上的不会反过来改了正本。
       for (const field of draftNoteFields) {
         if (review[field] !== undefined) (creator as unknown as Record<string, unknown>)[field] = structuredClone(review[field])
       }
