@@ -72,6 +72,19 @@ void taskFieldsMatchType
  * 的问题一起报，同一道退出码 2，在建目录、预留与请求之前。render、enrich 不调它（ADR-288 第二节）。
  */
 export function unknownTaskFieldProblems(tasks: unknown): string[] {
-  void tasks
-  return []
+  if (!Array.isArray(tasks)) return []
+  // 用数组的 includes 比，不拿对象当查找表：`__proto__`、`toString` 这类原型链上的名字在查找表里会被当成认得的
+  const known: readonly string[] = TASK_FIELDS
+  const out: string[] = []
+  // entries() 连稀疏数组的空位也走到（读成 undefined，不是对象，跳过），序号不会错位
+  for (const [index, item] of tasks.entries()) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    for (const key of Object.keys(item)) {
+      if (known.includes(key)) continue
+      const value = (item as Record<string, unknown>)[key]
+      out.push(`任务 ${taskOrdinal(index)} 有认不得的字段 ${JSON.stringify(key)}，读到的值是 ${JSON.stringify(value)}；`
+        + `任务只认 ${TASK_FIELDS.join('、')}（区分大小写）`)
+    }
+  }
+  return out
 }

@@ -29,7 +29,7 @@ import { extractEmail } from './lib/email.js'
 import type { SearchTask } from './lib/types.js'
 import { taskLabel } from './lib/task-label.js'
 import { asHashtagProblems, igRouteProblems } from './lib/ig-route.js'
-import { taskListProblems } from './lib/search-tasks.js'
+import { taskListProblems, unknownTaskFieldProblems } from './lib/search-tasks.js'
 import { configFieldProblems } from './lib/config-input.js'
 import { duplicateKeyProblems } from './lib/duplicate-keys.js'
 import { obsReady } from './lib/obs.js'
@@ -66,9 +66,11 @@ async function main() {
   let budget: Budget
   try {
     cfg = readCostDocument<ProbeConfig>(readFileSync(cfgPath, 'utf8'))
-    // D17.j/k、D16.l/m、D15.j/n：原市场、任务、路线与 as_hashtag 一起查，在开预算、发请求之前停下。
+    // D17.j/k、D16.l/m/u/v、D15.j/n：原市场、任务（含认不得的字段）、路线与 as_hashtag 一起查，在开预算、发请求之前停下。
     const badFields = configFieldProblems(cfg, 'probe')
     const badTasks = taskListProblems(cfg.tasks)
+    // D16.u/v：任务对象上认不得的字段与任务列表的问题一起报（ADR-288）
+    badTasks.push(...unknownTaskFieldProblems(cfg.tasks))
     const badRoutes = [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]
     // D28.c：配置里任一层写重复的键与原市场、任务、路线问题同一道报；配置不续跑，根上的进度键照别的键报（不跳过 D19.k 那几处）
     const taskProblems = [...duplicateKeyProblems(sourceDuplicates(cfg)), ...badFields, ...badTasks, ...badRoutes]

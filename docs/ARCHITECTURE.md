@@ -97,7 +97,7 @@
 | `scripts/probe.ts` | 入口 | F3 D28 P1 P3 | 每词每平台只抓一页，供 Agent 判读方向；拿不到粉丝数报「未知」而不是 0；配置任一层写重复的键与原市场、任务、路线问题同一道拒绝 |
 | `scripts/lib/discovery.ts` | 逻辑 | D15 | 实际观察来源的稳定并集与人读投影；不从任务配置或 profile 推断历史，不控制请求或评分 |
 | `scripts/lib/ig-route.ts` | 逻辑 | D15 | IG 路线配置的校验与话题请求词；collect 与 probe 共用这一份，在任何请求之前调用 |
-| `scripts/lib/search-tasks.ts` | 逻辑 | D16 P1 | 任务列表与三个必填字段的判定；不补、不改写 |
+| `scripts/lib/search-tasks.ts` | 逻辑 | D16 P1 | 任务列表与三个必填字段的判定，任务对象上认不得的字段；不补、不改写 |
 | `scripts/lib/progress-format.ts` | 逻辑 | D6 D19 P1 | `task.json` 四张进度表的两种记法：新建任务怎么写（每个任务一格，还没有记录写 `"none_yet"`）、一格算不算有记录、往上加从哪个数起，只此一份；用这几张表的地方不自己看键在不在（ADR-283） |
 | `scripts/lib/resume-progress.ts` | 逻辑 | D19 P1 | 恢复已有采集任务与 render 导出前按有效任务数只读校验原始进度，进度键写重复也拒；enrich 与 `calibration version` 写回前只用其中判重复的一半；缺表保留未知 |
 | `scripts/lib/duplicate-keys.ts` | 逻辑 | D27 D28 P1 P3 | task.json 与 collect --config、probe 读的配置任一层写重复的键逐处成问题：位置、次数与按先后的每一处原文；可跳过 D19.k 那几处，留给进度判据报；找不到原文判为无从核对；不改输入 |
@@ -569,6 +569,8 @@ probe 的成功与普通错误行照配置带出 `ig_route`：写了才有这个
 `dimension` 与 `platform` 按各自枚举原值匹配，不修剪、不补值。collect 新建、整份旧任务续跑（含改预算）与 probe
 都在任何预留、请求和任务写入之前拒绝坏列表；续跑不改原文件。任务问题与路线问题合并报告，带输入文件路径，
 不跳过坏项，也不只校验未完成项；collect 的进度行在此后才读取列表长度。
+任务对象上只认 `keyword`、`dimension`、`platform`、`ig_route`、`as_hashtag` 五个字段（`TASK_FIELDS`，与类型 `SearchTask` 由编译器核成同一批）：
+别的键（包括拼错的）由 `unknownTaskFieldProblems` 指出，与任务列表问题同一道拒绝，只在 collect 与 probe；render、enrich 不查（D16.r–v、ADR-288）。
 查询状态、计数及任务列表重排的既有边界不变。
 
 collect 恢复已有任务还要校验原始进度（D19、ADR-117）：`done` 为不重复且在任务范围内的安全整数数组；
