@@ -65,7 +65,7 @@
 1. **新目录**：「文档目录」是 `docs/`，「登记」就是在上面这张表加一行。不进仓库的，同一条改动里加进 `.gitignore`。变异 worker 的副本清单问 git —— 受跟踪的加上没被 git 忽略的，
    见 `scripts/check/jobs-rule.ts` 的 `workerCopyList`，没有另一份要同步的表；只有 `worker-output-contract` 夹具那份
    不问 git 的样本另有一张名字表 `SPECIMEN_SKIP`，管的是那份样本里装不装它。
-2. **运行产物**：「产物目录」是 `output/`，一样东西一个 `output/<名字>/`。决策记录引用时写本机路径与 SHA256。
+2. **运行产物**：「产物目录」是 `output/`，一样东西一个 `output/<名字>/`。决策记录要引用时，写本机路径与 SHA256。
    `memory/`（跨任务记忆）与 `.check-cache/`（检查链的缓存）是程序自己要留的数据，各有上表那一行，不归这一条。
    例外一处：`scripts/check/launches.json`（启动数摘要，ADR-145 第三十五节）是从一跑的启动数派生的当前树快照，
    由人在跑过 `npm run mutate` 的树上跑 `npm run launches -- --write` 写、随 PR 评审，进仓库；它取数的 `output/mutation-launches/launches.json` 照旧不进。
