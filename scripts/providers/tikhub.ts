@@ -133,7 +133,8 @@ export function isInstagramVideo(item: unknown): boolean {
  *   `discovery_sources` 恰好一条：平台、账号、**任务关键词原样**（开头有 `#` 也保留，只有请求参数去掉它）、
  *   任务维度、端点 `INSTAGRAM_HASHTAG_ENDPOINT`。
  * - 每条作品：`id` 按 D11.i（`instagram:` 前缀加原始 `id`；不可用时缺席），文案取 `caption_text`
- *   （话题页的文案字段；Reels 与 general 是 `caption.text`，这里不认），缺席时为空串；
+ *   （话题页的文案字段；Reels 与 general 是 `caption.text`，这里不认），按 `postDesc` 存：
+ *   空串记 `null`，缺席或不是字符串时不写这个键；
  *   `likes` 取 `like_count`，`null` 或缺席时缺席（赞数被隐藏不是 0）。
  * - **播放数只给 `isInstagramVideo` 判为视频的条目**（取 `play_count`，缺席时 `ig_play_count`）；
  *   图文、轮播等其余条目不写播放数 —— 该媒体类型的播放字段语义没确认过，不能当成真实的 0（P1）。
@@ -148,7 +149,7 @@ export function parseInstagramHashtagPage(raw: unknown, task: SearchTask): Searc
 
     const post: RecentPost = {
       id: searchPostId('instagram', item?.id),
-      desc: item?.caption_text ?? '',
+      ...postDesc(item?.caption_text),
       // 只有视频条目才写播放数：图文、轮播的播放字段语义没确认过，写进去就是把「不知道」当成数（P1）
       ...(isInstagramVideo(item) ? { plays: item?.play_count ?? item?.ig_play_count } : {}),
       likes: item?.like_count ?? undefined,
@@ -259,7 +260,7 @@ export class TikHub {
 
       const post: RecentPost = {
         id: searchPostId('tiktok', aw?.aweme_id),
-        desc: aw?.desc ?? '',
+        ...postDesc(aw?.desc),
         plays: aw?.statistics?.play_count,
         likes: aw?.statistics?.digg_count,
       }
@@ -349,7 +350,7 @@ export class TikHub {
 
       const post: RecentPost = {
         id: searchPostId('instagram', item?.id),
-        desc: item?.caption?.text ?? '',
+        ...postDesc(item?.caption?.text),
         // 图文与未知媒体仍留作内容线索，但播放字段未经证实；真实视频零值保留（D18）
         ...(isInstagramVideo(item) ? { plays: item?.play_count ?? item?.ig_play_count } : {}),
         // like_count 实测可能是 null（作者隐藏了赞数）—— null 是「不可见」不是 0
@@ -561,6 +562,16 @@ export class TikHub {
       ? this.recentTikTokPosts(handle)
       : this.recentInstagramPosts(handle)
   }
+}
+
+/**
+ * 搜索作品的文案（P1.t）：来源给了空字符串 → `null`（来源说这条作品没写文案）；来源没给、
+ * 或给的不是字符串 → 不写这个键（文案没取到）；有内容的原样存。**不往名单里存空串**：
+ * 名单里的空串只可能是旧版本写的，那时没取到和没写都存成空串，读的一侧当成分不清（ADR-289）。
+ */
+function postDesc(raw: unknown): { desc?: string | null } {
+  if (typeof raw !== 'string') return {}
+  return { desc: raw === '' ? null : raw }
 }
 
 /**

@@ -553,8 +553,8 @@ Agent 是编排者，它读 stdout 做决策。
 `npm run --silent calibration -- version --dir <dir>` 提供 D20.k–D20.u 的机械出口：缺子命令或子命令不认识、`--dir` 缺值、空白、重复、未知参数或位置参数在读写任务前以 2 拒绝并给用法，不建目录。读不到任务（不存在、是目录、坏 JSON、根不是对象）、结构不合 D20.a、或要写盘而 task.json 里有写重复的键（D19.n、D27.c）退出 2，stderr 点名 task.json 及每处问题，不给出哈希；保存失败退出 1 并带 task.json 及真实原因，两者均无成功 JSON，task.json 保持原字节。写入成功、合法 unchanged（零写入）或任务没有品牌校准（absent，零写入，stderr 说明）退出 0，只输出 `{file:absolute_path,status:'written'|'unchanged'|'absent',version?}`，absent 不带 version。保存经 `saveTask`：按规范化 JSON 比较其余内容不变、数组顺序保留（D20.q）；费用字段以外、读入后没被改动的数字今天照原文写回，`1e400` 这类读不出精确值的不再写成 `null`（ADR-138；判据只担保续跑进度五张表，见 D19.g —— 校准里的这类数字只靠实现，D20.q 不保证）；对象键的先后不保证。不发请求，不要求 key 或可付费费用账；不加锁，与同一任务的 collect、enrich、render 并发写 task.json 互不覆盖不保证（同 D4、ADR-66），由 Skill 要求串行（ADR-136）。
 
 `probe` 的 `sample[].top_post` 供 Agent 判断方向：作品字段缺席或空数组写 `（未查询）`，
-有作品则给第一条文案的前 120 字符，空串照留（P1.i）。它不是最高播放量，也不是主页近期样本；
-空串不能证明作者没写文案，适配层目前也会把未取到的文案归为空串（ADR-103）。
+有作品则看第一条：有文案给前 120 字符，来源说没写文案（`null`）给空串，文案没取到写 `（文案未取到）`（P1.s）。
+它不是最高播放量，也不是主页近期样本（ADR-103、ADR-289）。
 
 搜索任务身份（U8、ADR-106）：`meta.keywords[]` 与 `probe.results[]` 的成功/普通错误行
 由脚本写入原 `tasks` 零起始 `task_index`，Agent 只读。人读序号为下标加一；筛选不得重编号。
@@ -725,6 +725,7 @@ JSON 摘要、CSV/XLSX 与 HTML 都带出范围状态，使历史视频窗口与
 | 有值 | 查过，就是它 |
 | 名单上的粉丝数、作品数缺席，且名字列在 `invalid_from_provider` 里 | 查过，供应商给了值但不是有限非负整数（**已查询但未取得有效值**），交付里显示 `未知`；与没查过（显示 `未查询`）分开（P1.m，ADR-227） |
 | `recent_posts` 的空数组 | **例外：读作没查过**，与缺席同一态。今天没有生产者，全是盘上旧数据里 IG 那条兜底路径凭空写的（ADR-102） |
+| 一条作品的 `desc` | 缺席 = 文案没取到 · `null` = 来源给了空文案（这条没写）· 非空字符串 = 文案。**空字符串是例外：读作分不清**，今天没有生产者，全是旧版本把没取到和没写一起存成的空串；交付里与缺席一样显示 `未知`（P1.t，ADR-289） |
 | `task.json` 四张进度表的一格 | 数 = 有记录 · `"none_yet"` = 还没有记录 · **第 2 版里缺格 = 坏数据**；没有 `progress_version` 的旧目录里缺格 = 还没有记录、缺整张表 = 无从确认（ADR-283） |
 | `Measurement<T>` | `measured`（带 source / observed_at / sample_size / basis）· `unavailable`（带 reason）· **字段整个缺席 = 未查询** |
 | `meta.json` 的 `capabilities` | 每种能力分别统计 `measured` / `unavailable` / `unqueried`，三个数不合并 |

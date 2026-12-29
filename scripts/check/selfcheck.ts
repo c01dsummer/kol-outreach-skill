@@ -712,6 +712,7 @@ group('probe', [], () => {
     tasks: [
       { keyword: 'force-noparse', dimension: 'category', platform: 'instagram' },
       { keyword: 'force-probe-captions', dimension: 'scene', platform: 'instagram' },
+      { keyword: 'force-probe-nocaption', dimension: 'scene', platform: 'instagram' },
     ],
   }))
   const postsOut = run('probe 作品证据三态', [S('probe.ts'), '--config', postsCfg])
@@ -726,17 +727,21 @@ group('probe', [], () => {
     const empty = topPost('force-probe-captions', 'probeempty')
     const text = topPost('force-probe-captions', 'probetext')
     const long = topPost('force-probe-captions', 'probelong')
+    const notGiven = topPost('force-probe-nocaption', 'probenocaption')
     named('小样试探：未查询作品明确显示未查询', missing === '（未查询）',
       `top_post 应为「（未查询）」，实际 ${JSON.stringify(missing)}`)
-    named('小样试探：已取得作品的空文案仍为空串', empty === '',
+    named('小样试探：来源给了空文案时为空串', empty === '',
       `top_post 应为空串，实际 ${JSON.stringify(empty)}`)
+    named('小样试探：来源没给文案时写文案未取到，不是空串', notGiven === '（文案未取到）',
+      `top_post 应为「（文案未取到）」，实际 ${JSON.stringify(notGiven)}`)
     named('小样试探：有文案时保留第一条而非最高播放', text === 'First caption',
       `top_post 应为第一条文案，实际 ${JSON.stringify(text)}`)
     named('小样试探：文案仅保留前120字符', long === 'a'.repeat(119) + 'B',
       `top_post 应保留第120字符 B、去掉第121字符 C，实际 ${JSON.stringify(long)}`)
     // 入口只读实时搜索，不读盘上旧记录；当前 search 不产生 recent_posts: []。
     // 旧空数组的输出要求因此不能靠此入口的假 HTTP 响应走到，不伪造不可达的生产输入。
-    criterion('P1.i')
+    // 旧版本那种分不清的空串文案同理走不到（适配器不再写空串），由 P1.t 在交付表那一侧测
+    criterion('P1.s')
   }
 
   // F3.c／F3.d「配置读不出」那一类：文件不存在、文件在但不是合法 JSON。退出码 2 出自 ADR-108 退出契约表

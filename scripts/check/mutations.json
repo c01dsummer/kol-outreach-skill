@@ -6245,11 +6245,11 @@
     },
     {
       "id": "M-P1-z",
-      "req": "P1.i",
+      "req": "P1.s",
       "why": "小样试探把未查询作品输出为空串，与已取得作品但文案为空混在一起，方向判断看不到证据缺失",
       "file": "scripts/probe.ts",
-      "find": "          top_post: c.recent_posts?.length ? c.recent_posts[0].desc.slice(0, 120) : '（未查询）',",
-      "replace": "          top_post: c.recent_posts?.length ? c.recent_posts[0].desc.slice(0, 120) : '',",
+      "find": "  if (!posts?.length) return '（未查询）'",
+      "replace": "  if (!posts?.length) return ''",
       "by": "selfcheck",
       "kills": [
         "小样试探：未查询作品明确显示未查询"
@@ -9441,8 +9441,8 @@
       "req": "D11.h",
       "why": "把文案标识冒充作品标识，同一作品的识别依据变成另一类对象",
       "file": "scripts/providers/tikhub.ts",
-      "find": "id: searchPostId('instagram', item?.id),\n        desc: item?.caption?.text",
-      "replace": "id: searchPostId('instagram', item?.caption?.id),\n        desc: item?.caption?.text",
+      "find": "id: searchPostId('instagram', item?.id),\n        ...postDesc(item?.caption?.text),",
+      "replace": "id: searchPostId('instagram', item?.caption?.id),\n        ...postDesc(item?.caption?.text),",
       "by": "test",
       "kills": [
         "Instagram 搜索使用作品 id 而非文案 id"
@@ -10560,10 +10560,10 @@
     {
       "id": "M-D11-o",
       "req": "D11",
-      "why": "话题页作品的文案按 Reels 的字段去取 —— 话题页的文案字段是另一个名字，于是每条作品的文案都成了空串，内容匹配证据整批丢失",
+      "why": "话题页作品的文案按 Reels 的字段去取 —— 话题页的文案字段是另一个名字，于是每条作品的文案都成了没取到，内容匹配证据整批丢失",
       "file": "scripts/providers/tikhub.ts",
-      "find": "desc: item?.caption_text ?? '',",
-      "replace": "desc: item?.caption?.text ?? '',",
+      "find": "...postDesc(item?.caption_text),",
+      "replace": "...postDesc(item?.caption?.text),",
       "by": "test",
       "kills": [
         "话题入口：话题先到、Reels 后到的同一作品 id 只留话题那条，播放数随先到的路线"
@@ -11002,8 +11002,8 @@
       "req": "D11.h",
       "why": "话题页作品拿文案的标识冒充作品标识 —— 同一作品的识别依据变成另一类对象，跨路线同一作品认不出来",
       "file": "scripts/providers/tikhub.ts",
-      "find": "id: searchPostId('instagram', item?.id),\n      desc: item?.caption_text",
-      "replace": "id: searchPostId('instagram', item?.caption?.id),\n      desc: item?.caption_text",
+      "find": "id: searchPostId('instagram', item?.id),\n      ...postDesc(item?.caption_text),",
+      "replace": "id: searchPostId('instagram', item?.caption?.id),\n      ...postDesc(item?.caption_text),",
       "by": "test",
       "kills": [
         "话题入口：话题先到、Reels 后到的同一作品 id 只留话题那条，播放数随先到的路线"
@@ -36291,6 +36291,76 @@
       "by": "test",
       "kills": [
         "P1.r 搜索结果里简介是空字符串时记为未查询（缺席），不存空字符串"
+      ]
+    },
+    {
+      "id": "M-P1-bt",
+      "req": "P1.t",
+      "why": "来源给的空文案原样存成空串 —— 名单里的空串就又分不清是没写还是没取到，交付表只能印「未知」，明明平台说了这条没写",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  return { desc: raw === '' ? null : raw }",
+      "replace": "  return { desc: raw }",
+      "by": "test",
+      "kills": [
+        "P1.t TikTok 搜索作品文案是空字符串 → null",
+        "P1.t Reels 搜索作品文案是空字符串 → null",
+        "P1.t 话题页作品文案是空字符串 → null"
+      ]
+    },
+    {
+      "id": "M-P1-bu",
+      "req": "P1.t",
+      "why": "来源没给文案时照旧写成空串 —— 没取到的文案被存成和「没写」长得一样的值，这正是这张欠条要拆开的那件事",
+      "file": "scripts/providers/tikhub.ts",
+      "find": "  if (typeof raw !== 'string') return {}",
+      "replace": "  if (typeof raw !== 'string') return { desc: '' }",
+      "by": "test",
+      "kills": [
+        "P1.t TikTok 搜索作品没有文案字段 → 不写",
+        "P1.t TikTok 搜索作品文案不是字符串 → 不写",
+        "P1.t Reels 搜索作品 caption 是 null → 不写",
+        "P1.t Reels 搜索作品文案不是字符串 → 不写",
+        "P1.t 话题页作品文案不是字符串 → 不写",
+        "话题页只有 caption.text 的条目文案缺席（没取到）",
+        "话题页没有任何文案字段的条目文案缺席（没取到）"
+      ]
+    },
+    {
+      "id": "M-P1-bv",
+      "req": "P1.t",
+      "why": "交付表把没取到的文案印成空白 —— 和「平台说这条没写」落进同一个格子，运营又分不清了",
+      "file": "scripts/lib/rows.ts",
+      "find": "  return desc === null ? '' : '未知'",
+      "replace": "  return ''",
+      "by": "test",
+      "kills": [
+        "P1.t 挑出的那条文案没取到（缺席）→ 未知，不是空白",
+        "P1.t 旧名单里分不清的空串 → 未知，不是空白",
+        "P1.t 文案写坏成不是字符串 → 未知"
+      ]
+    },
+    {
+      "id": "M-P1-bw",
+      "req": "P1.t",
+      "why": "旧名单里的空串照旧印成空白 —— 那个空串当年可能是没取到，印成空白就是替它说了「这条没写」",
+      "file": "scripts/lib/rows.ts",
+      "find": "  if (typeof desc === 'string' && desc !== '') return desc",
+      "replace": "  if (typeof desc === 'string') return desc",
+      "by": "test",
+      "kills": [
+        "P1.t 旧名单里分不清的空串 → 未知，不是空白"
+      ]
+    },
+    {
+      "id": "M-P1-bx",
+      "req": "P1.s",
+      "why": "小样试探把没取到的文案印成空串 —— 和来源说没写混在一起，Agent 判方向时以为这条作品没写文案",
+      "file": "scripts/probe.ts",
+      "find": "  return desc === null ? '' : '（文案未取到）'",
+      "replace": "  return ''",
+      "by": "selfcheck",
+      "kills": [
+        "小样试探：来源没给文案时写文案未取到，不是空串"
       ]
     },
     {

@@ -7952,7 +7952,14 @@ suite('P1', '作品那一列：没问过作品不得显示成「文案是空的�
   const desc = (over: Partial<Creator>) => toRow(mk('instagram', 'x', over))[HEADERS.indexOf('best_post_desc')]
   eq('没问过作品 → 未查询', desc({ recent_posts: undefined }), '未查询')
   eq('盘上旧数据里的空数组也是没问过 → 未查询，不是空白', desc({ recent_posts: [] }), '未查询')
-  eq('问到了作品、文案是空的 → 空白', desc({ recent_posts: [{ desc: '' }] }), '')
+  // P1.t（ADR-289）：空白只留给「来源说这条没写文案」（null）；没取到（缺席）和旧名单里分不清的空串都是「未知」
+  criterion('P1.t')
+  eq('P1.t 来源说挑出的那条没写文案（null）→ 空白', desc({ recent_posts: [{ desc: null }] }), '')
+  eq('P1.t 挑出的那条文案没取到（缺席）→ 未知，不是空白', desc({ recent_posts: [{}] as unknown as Creator['recent_posts'] }), '未知')
+  eq('P1.t 旧名单里分不清的空串 → 未知，不是空白', desc({ recent_posts: [{ desc: '' }] }), '未知')
+  eq('P1.t 文案写坏成不是字符串 → 未知', desc({ recent_posts: [{ desc: 42 }] as unknown as Creator['recent_posts'] }), '未知')
+  eq('P1.t 看的是播放最高那条的文案，不是别的作品的',
+     desc({ recent_posts: [{ desc: 'low', plays: 1 }, { desc: null, plays: 9 }] }), '')
   eq('有文案 → 播放最高的那条的文案',
      desc({ recent_posts: [
        { desc: 'low', plays: 1 }, { desc: 'top', plays: 9 }, { desc: 'last', plays: 3 },
@@ -8435,8 +8442,9 @@ suite('D15', 'IG 话题页解析：只解析、不分派（ADR-112 第四节第 
   criterion('D11.i')
 
   probe('话题页文案取 caption_text，同条目里的 caption.text 不认', () => post('alice', 0).desc, '话题视频')
-  probe('话题页只有 caption.text 的条目文案为空串', () => post('carol', 0).desc, '')
-  probe('话题页没有任何文案字段的条目文案为空串', () => post('dave', 0).desc, '')
+  // P1.t：没给文案时不写这个字段（没取到），不再写成空串
+  probe('话题页只有 caption.text 的条目文案缺席（没取到）', () => 'desc' in post('carol', 0), false)
+  probe('话题页没有任何文案字段的条目文案缺席（没取到）', () => 'desc' in post('dave', 0), false)
 
   probe('话题页赞数取 like_count', () => post('alice', 0).likes, 50)
   // 0 不是 null 也不是缺席，是真实的值
@@ -21349,6 +21357,34 @@ suite('P1', '适配器的缺失、查过为空与真实值保持可区分')
     [(await stub({ data: { userInfo: { user: { nickname: 'n', signature: 'hi' }, stats: {} } } }).profileTikTok('x')).bio,
      (await stub({ data: { user: { full_name: 'n', biography: 'hi' } } }).profileInstagram('x')).bio,
      (await search({ signature: 'hi' })).bio], ['hi', 'hi', 'hi'])
+
+  // P1.t（ADR-289）：搜索作品文案三态。来源给了空字符串 → null（来源说这条没写）；没给或不是字符串 → 不写这个字段
+  //（没取到）；有内容原样。三条搜索路线各自取文案，各测一遍
+  criterion('P1.t')
+  type Post = RecentPost | undefined
+  const ttPost = async (aweme: Record<string, unknown>): Promise<Post> =>
+    (await stub({ data: { aweme_list: [{ author: { unique_id: 'u' }, statistics: {}, ...aweme }] } })
+      .search({ keyword: 'k', dimension: 'category', platform: 'tiktok' }, 'US', 0)).creators[0]?.recent_posts?.[0]
+  const reelsPost = async (item: Record<string, unknown>): Promise<Post> =>
+    (await stub({ data: { data: { items: [{ user: { username: 'u' }, ...item }] } } })
+      .search({ keyword: 'k', dimension: 'category', platform: 'instagram' }, 'US', 0)).creators[0]?.recent_posts?.[0]
+  const tagPost = (item: Record<string, unknown>): Post =>
+    parseInstagramHashtagPage({ data: { data: { items: [{ user: { username: 'u' }, ...item }] } } },
+      { keyword: '#k', dimension: 'category', platform: 'instagram' }).creators[0]?.recent_posts?.[0]
+  const isNull = (p: Post) => p !== undefined && p.desc === null
+  const isAbsent = (p: Post) => p !== undefined && !('desc' in p)
+  ok('P1.t TikTok 搜索作品文案是空字符串 → null', isNull(await ttPost({ desc: '' })))
+  ok('P1.t TikTok 搜索作品没有文案字段 → 不写', isAbsent(await ttPost({})))
+  ok('P1.t TikTok 搜索作品文案不是字符串 → 不写', isAbsent(await ttPost({ desc: 7 })))
+  ok('P1.t Reels 搜索作品文案是空字符串 → null', isNull(await reelsPost({ caption: { text: '' } })))
+  ok('P1.t Reels 搜索作品 caption 是 null → 不写', isAbsent(await reelsPost({ caption: null })))
+  ok('P1.t Reels 搜索作品文案不是字符串 → 不写', isAbsent(await reelsPost({ caption: { text: 7 } })))
+  ok('P1.t 话题页作品文案是空字符串 → null', isNull(tagPost({ caption_text: '' })))
+  ok('P1.t 话题页作品文案不是字符串 → 不写', isAbsent(tagPost({ caption_text: 7 })))
+  // 阳性对照：有内容的照原样记下
+  eq('P1.t 三条路线有文案时照原样记下',
+    [(await ttPost({ desc: 'hi' }))?.desc, (await reelsPost({ caption: { text: 'hi' } }))?.desc, tagPost({ caption_text: 'hi' })?.desc],
+    ['hi', 'hi', 'hi'])
 }
 })
 // ═══════════ P1.p：搜索结果拆读那一步，没给的粉丝数、作品数记未查询 ═══════════

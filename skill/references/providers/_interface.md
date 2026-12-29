@@ -45,7 +45,7 @@ interface Creator {
   // 它读起来是「问过了，他没作品」，而我们其实没问过（P1.e，ADR-102）
   recent_posts?: Array<{
     id?:    string  // D11：平台:原始作品 id；缺失不填占位，不使用用户或文案 id
-    desc:   string  // 空串也可能是来源字段未取到，当前无法与作者未写区分（ADR-102）
+    desc?:  string | null  // 缺席 = 来源没给文案（没取到）；null = 来源给了空文案（这条没写）；不写空串。旧名单里的空串分不清是哪一种（P1.t，ADR-289）
     plays?: number  // IG 搜索仅对有视频正信号的作品写入；图文/轮播/未知缺席，真实视频 0 保留（D18）
     likes?: number
   }>
