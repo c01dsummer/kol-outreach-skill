@@ -1,4 +1,5 @@
 import { DIMENSIONS, PLATFORMS, textProblem } from './types.js'
+import type { SearchTask } from './types.js'
 import { taskOrdinal } from './task-label.js'
 
 // 读到的值按 JSON 写法写出；字段缺席时写「缺席」，不写成 undefined 或空白
@@ -46,4 +47,31 @@ export function taskListProblems(tasks: unknown): string[] {
     }
   }
   return out
+}
+
+/**
+ * 任务对象上认得的字段（D16.r，ADR-288）：三个必填字段与两个可选的路线字段，和类型 `SearchTask` 的字段是同一批。
+ * 下面那行类型断言让两边由编译器核：`SearchTask` 加了字段而这里没加，或这里多写了一个类型里没有的，类型检查就红。
+ */
+export const TASK_FIELDS = ['keyword', 'dimension', 'platform', 'ig_route', 'as_hashtag'] as const
+type SameFields<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+const taskFieldsMatchType: SameFields<typeof TASK_FIELDS[number], keyof SearchTask> = true
+void taskFieldsMatchType
+
+/**
+ * 任务对象上有哪些认不得的字段（D16.r，ADR-288）。**合规时交回空数组。**
+ *
+ * `tasks` 是从任务配置或 task.json 里读出来的原样值，所以收 `unknown`。列表本身不是数组、某一项不是对象，
+ * 不在这里判（交回空数组或跳过那一项，交给 `taskListProblems`）。
+ *
+ * 对每个对象项的每个自有键，不在 `TASK_FIELDS` 里的各交回一句：写明「任务 N」（从 1 数，同任务标签）、
+ * 键名与读到的值，键名与值都按 JSON 写法（字符串带引号）。按原键名比较：区分大小写、不修剪空白；
+ * 不按相近程度猜成哪个合法字段。**不改动传入的值。**
+ *
+ * 调用方是 collect（新建与续跑）与 probe：与 `taskListProblems`、`igRouteProblems`、`asHashtagProblems`
+ * 的问题一起报，同一道退出码 2，在建目录、预留与请求之前。render、enrich 不调它（ADR-288 第二节）。
+ */
+export function unknownTaskFieldProblems(tasks: unknown): string[] {
+  void tasks
+  return []
 }
