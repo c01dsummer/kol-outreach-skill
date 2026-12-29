@@ -26362,6 +26362,8 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
         // 关联账号没有样本：活跃与风险是盘上存着的那一份
         linked_account_assessment: { platform: 'tiktok', handle: 'anacam', followers: 54000, following: 80, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [] })) },
         previously_recommended: 'task-20260901', outreach_draft: 'Hi Ana, 想请你试试我们的旅行充电宝', ...agent, review_status: '已评',
+        // P2.j 那一行（ADR-290）：记下的那段与理由也是报告展示的取值
+        product_check: { unsupported: [{ draft: '旅行充电宝', why: '资料里没写容量' }] },
         effective_priority: '优先联系', effective_priority_account_key: 'instagram:ana.cam', manual_eligible: 'yes', manual_adopted: 'yes',
         manual_content_fit: 'high', manual_engagement: 'high', manual_comment_authenticity: 'medium', manual_reject_reason: '其他', manual_note: '  ',
         manual_round_id: 'round-001', manual_reviewed: true, linked_agent_review: { account_key: 'tiktok:anacam', ...agent },
