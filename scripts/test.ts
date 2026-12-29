@@ -2457,15 +2457,16 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
   ]
   eq('P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一',
     crossCases.map(([name, draft, sources, , over]) => [name, one(draft, sources, over)]), crossCases.map(([name, , , want]) => [name, HEAD + lead(want) + TAIL]))
-  // 名单被手改坏（昵称不是字符串、作品文案是 null、简介是数字）时这一行照出，不让 render 失败（P2.g）。
+  // 名单被手改坏（昵称不是字符串、作品文案是数字、简介是数字）时这一行照出，不让 render 失败（P2.g）。
+  // ADR-289 改过：作品文案原先用 null 当坏值，null 现在是合法的「来源说这条没写」（P1.t），换成数字
   let crashed = '', badHtml = ''
   try {
-    badHtml = renderHtml([mk('tiktok', 'bad', { nickname: 7 as unknown as string, bio: 5 as unknown as string, recent_posts: [{ desc: null }] as unknown as Creator['recent_posts'], tier: 'A',
-      outreach_draft: 'Hi,\n\nYou rock. Your bio. Your post. Your name.', draft_sources: [{ draft: 'Your bio.', from: 'bio', quote: '5' }, { draft: 'Your post.', from: 'post', quote: 'null' }, { draft: 'Your name.', from: 'nickname', quote: '7' }], profile_url: 'https://example.com/bad' })], meta, { mode: 'review' })
+    badHtml = renderHtml([mk('tiktok', 'bad', { nickname: 7 as unknown as string, bio: 5 as unknown as string, recent_posts: [{ desc: 42 }] as unknown as Creator['recent_posts'], tier: 'A',
+      outreach_draft: 'Hi,\n\nYou rock. Your bio. Your post. Your name.', draft_sources: [{ draft: 'Your bio.', from: 'bio', quote: '5' }, { draft: 'Your post.', from: 'post', quote: '42' }, { draft: 'Your name.', from: 'nickname', quote: '7' }], profile_url: 'https://example.com/bad' })], meta, { mode: 'review' })
   } catch (error) { crashed = String(error) }
   // 不是字符串的资料不当字符串用，按没查过算（需求所有者 2026-11-25 选「照需求原话改」，ADR-249）：原文写成坏资料变成字符串后的样子（5、null、7）也对不了。
   eq('P2.g 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错', [crashed, lineOf(badHtml, 'bad')], ['', HEAD + '要看：' + ['「Hi,」（没登记出处）', '「You rock. Your bio. Your post. Your name.」（只登记了其中一段，没登记的：「You rock.」）',
-    '「Your bio.」← 简介原文「5」（对不了，没查过：他的简介没取回来）', '「Your post.」← 作品文案原文「null」（对不了，没查过：他的作品文案没取回来）', '「Your name.」← 昵称原文「7」（对不了，没查过：他的昵称没取回来）'].join('；') + TAIL])
+    '「Your bio.」← 简介原文「5」（对不了，没查过：他的简介没取回来）', '「Your post.」← 作品文案原文「42」（对不了，没查过：他的作品文案没取回来）', '「Your name.」← 昵称原文「7」（对不了，没查过：他的昵称没取回来）'].join('；') + TAIL])
   // 资料三态（P1）：简介查过没写（null）是「对不上」；简介没查过（缺席）、作品没查过（缺席或空数组）是「对不了，没查过」，不说成「没有」。
   const SRC3 = [{ draft: 'Hey Sam,', from: 'self' }, { draft: 'Your bio says hi.', from: 'bio', quote: 'hi' }, { draft: 'Your posts too.', from: 'post', quote: 'too' }, { draft: 'Sam Rivera here.', from: 'nickname', quote: 'sam rivera' }] as NonNullable<Creator['draft_sources']>
   const DRAFT3 = 'Hey Sam,\n\nYour bio says hi. Your posts too. Sam Rivera here.'
@@ -2475,6 +2476,8 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     mk('tiktok', 'bare', { nickname: 'Sam Rivera', bio: null, recent_posts: [], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/bare' }),
     mk('tiktok', 'unq', { nickname: 'Sam Rivera', bio: undefined, recent_posts: undefined, tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/unq' }),
     mk('tiktok', 'had', { nickname: 'Sam Rivera', bio: 'Sam here', recent_posts: [{ desc: 'leg day' }] as unknown as Creator['recent_posts'], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/had' }),
+    mk('tiktok', 'nulls', { nickname: 'Sam Rivera', bio: 'Sam here', recent_posts: [{ desc: null }, {}] as unknown as Creator['recent_posts'], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/nulls' }),
+    mk('tiktok', 'gone', { nickname: 'Sam Rivera', bio: 'Sam here', recent_posts: [{}, {}] as unknown as Creator['recent_posts'], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/gone' }),
   ], meta, { mode: 'review' })
   const NICK = `${BAR}对得上：「Sam Rivera here.」← 昵称原文「sam rivera」${BAR}${SELF}「Hey Sam,」`
   eq('P2.f 资料三态分开说：简介查过没写是对不上，简介或作品没查过是对不了、没查过，查过但没有这段是对不上；昵称照对',
@@ -2482,6 +2485,12 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
       HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（对不了，没查过：他的作品文案没取回来）'].join('；') + NICK + TAIL,
       HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（对不了，没查过：他的简介没取回来）', '「Your posts too.」← 作品文案原文「too」（对不了，没查过：他的作品文案没取回来）'].join('；') + NICK + TAIL,
       HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（原文对不上：他的作品文案里没有这段）'].join('；') + NICK + TAIL,
+    ])
+  // P2.f 与 P1.t（ADR-289）：作品文案是 null 是「来源说这条没写」—— 查过、里面没有，同简介的 null；作品都在、文案全没取到（缺席）才是没查过
+  eq('P2.f 逐行出处：作品文案有一条是 null（来源说没写）时算查过、标原文对不上；文案全没取到时标对不了、没查过',
+    ['nulls', 'gone'].map(h => lineOf(bare, h)), [
+      HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（原文对不上：他的作品文案里没有这段）'].join('；') + NICK + TAIL,
+      HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（对不了，没查过：他的作品文案没取回来）'].join('；') + NICK + TAIL,
     ])
   // 主题行只认第一个非空行（同 U13.a）；后面某行以 Subject: 开头只是正文，标签也要登记，下一行另算一行。
   const subj = renderHtml([mk('tiktok', 'subj', { nickname: 'Ana', tier: 'A', outreach_draft: 'Hi Ana,\n\nSubject: your kitchen\nis lovely.', draft_sources: [{ draft: 'Hi Ana,', from: 'self' }], profile_url: 'https://example.com/subj' })], meta, { mode: 'review' })
@@ -7952,13 +7961,13 @@ suite('P1', '作品那一列：没问过作品不得显示成「文案是空的�
   const desc = (over: Partial<Creator>) => toRow(mk('instagram', 'x', over))[HEADERS.indexOf('best_post_desc')]
   eq('没问过作品 → 未查询', desc({ recent_posts: undefined }), '未查询')
   eq('盘上旧数据里的空数组也是没问过 → 未查询，不是空白', desc({ recent_posts: [] }), '未查询')
-  // P1.t（ADR-289）：空白只留给「来源说这条没写文案」（null）；没取到（缺席）和旧名单里分不清的空串都是「未知」
-  criterion('P1.t')
-  eq('P1.t 来源说挑出的那条没写文案（null）→ 空白', desc({ recent_posts: [{ desc: null }] }), '')
-  eq('P1.t 挑出的那条文案没取到（缺席）→ 未知，不是空白', desc({ recent_posts: [{}] as unknown as Creator['recent_posts'] }), '未知')
-  eq('P1.t 旧名单里分不清的空串 → 未知，不是空白', desc({ recent_posts: [{ desc: '' }] }), '未知')
-  eq('P1.t 文案写坏成不是字符串 → 未知', desc({ recent_posts: [{ desc: 42 }] as unknown as Creator['recent_posts'] }), '未知')
-  eq('P1.t 看的是播放最高那条的文案，不是别的作品的',
+  // P1.u（ADR-289）：空白只留给「来源说这条没写文案」（null）；没取到（缺席）和旧名单里分不清的空串都是「未知」
+  criterion('P1.u')
+  eq('P1.u 来源说挑出的那条没写文案（null）→ 空白', desc({ recent_posts: [{ desc: null }] }), '')
+  eq('P1.u 挑出的那条文案没取到（缺席）→ 未知，不是空白', desc({ recent_posts: [{}] as unknown as Creator['recent_posts'] }), '未知')
+  eq('P1.u 旧名单里分不清的空串 → 未知，不是空白', desc({ recent_posts: [{ desc: '' }] }), '未知')
+  eq('P1.u 文案写坏成不是字符串 → 未知', desc({ recent_posts: [{ desc: 42 }] as unknown as Creator['recent_posts'] }), '未知')
+  eq('P1.u 看的是播放最高那条的文案，不是别的作品的',
      desc({ recent_posts: [{ desc: 'low', plays: 1 }, { desc: null, plays: 9 }] }), '')
   eq('有文案 → 播放最高的那条的文案',
      desc({ recent_posts: [

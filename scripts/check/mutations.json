@@ -24792,7 +24792,7 @@
       "req": "P2.f",
       "why": "作品没查过（缺席、空数组或没有一条文案是文字）时说成「他的作品文案里没有这段」",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "    if (fields.length === 0) return 'not_queried'",
+      "find": "    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'",
       "replace": "",
       "by": "test",
       "kills": [
@@ -36294,6 +36294,18 @@
       ]
     },
     {
+      "id": "M-P2-s87",
+      "req": "P2.f",
+      "why": "逐行出处把作品文案全是 null 的人说成「没查过」—— 来源明说这几条没写，查过、里面没有，却印成文案没取回来",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'",
+      "replace": "    if (fields.length === 0) return 'not_queried'",
+      "by": "test",
+      "kills": [
+        "P2.f 逐行出处：作品文案有一条是 null（来源说没写）时算查过、标原文对不上；文案全没取到时标对不了、没查过"
+      ]
+    },
+    {
       "id": "M-P1-bt",
       "req": "P1.t",
       "why": "来源给的空文案原样存成空串 —— 名单里的空串就又分不清是没写还是没取到，交付表只能印「未知」，明明平台说了这条没写",
@@ -36320,35 +36332,33 @@
         "P1.t TikTok 搜索作品文案不是字符串 → 不写",
         "P1.t Reels 搜索作品 caption 是 null → 不写",
         "P1.t Reels 搜索作品文案不是字符串 → 不写",
-        "P1.t 话题页作品文案不是字符串 → 不写",
-        "话题页只有 caption.text 的条目文案缺席（没取到）",
-        "话题页没有任何文案字段的条目文案缺席（没取到）"
+        "P1.t 话题页作品文案不是字符串 → 不写"
       ]
     },
     {
       "id": "M-P1-bv",
-      "req": "P1.t",
+      "req": "P1.u",
       "why": "交付表把没取到的文案印成空白 —— 和「平台说这条没写」落进同一个格子，运营又分不清了",
       "file": "scripts/lib/rows.ts",
       "find": "  return desc === null ? '' : '未知'",
       "replace": "  return ''",
       "by": "test",
       "kills": [
-        "P1.t 挑出的那条文案没取到（缺席）→ 未知，不是空白",
-        "P1.t 旧名单里分不清的空串 → 未知，不是空白",
-        "P1.t 文案写坏成不是字符串 → 未知"
+        "P1.u 挑出的那条文案没取到（缺席）→ 未知，不是空白",
+        "P1.u 旧名单里分不清的空串 → 未知，不是空白",
+        "P1.u 文案写坏成不是字符串 → 未知"
       ]
     },
     {
       "id": "M-P1-bw",
-      "req": "P1.t",
+      "req": "P1.u",
       "why": "旧名单里的空串照旧印成空白 —— 那个空串当年可能是没取到，印成空白就是替它说了「这条没写」",
       "file": "scripts/lib/rows.ts",
       "find": "  if (typeof desc === 'string' && desc !== '') return desc",
       "replace": "  if (typeof desc === 'string') return desc",
       "by": "test",
       "kills": [
-        "P1.t 旧名单里分不清的空串 → 未知，不是空白"
+        "P1.u 旧名单里分不清的空串 → 未知，不是空白"
       ]
     },
     {
@@ -41370,7 +41380,7 @@
       "req": "P2.g",
       "why": "作品文案一条是文字的都没有（文案都不是文字）时当成查过、没有这段，说成「原文对不上」，和昵称的算法不一样",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "    if (fields.length === 0) return 'not_queried'",
+      "find": "    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'",
       "replace": "    if (given.posts === undefined || given.posts.length === 0) return 'not_queried'",
       "by": "test",
       "kills": [

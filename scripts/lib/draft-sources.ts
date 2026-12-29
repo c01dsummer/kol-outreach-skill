@@ -40,9 +40,9 @@ const PURPOSE_LABEL: Record<DraftSourcePurpose, string> = { schedule: '约时间
  * 对账要用到的资料：博主的简介、作品文案、昵称，和任务里已证实的产品事实原文。
  * 博主那几样类型写成 unknown：名单可能被手改坏，这一行只认字符串，别的一律当没查过，不让 render 因此失败（P2.g；
  * 需求所有者 2026-11-25 选「照需求原话改」，简介、作品文案、昵称不是文字时都算没查过，ADR-249）。
- * 唯一的例外是简介的 `null`：那是 P1 三态里的「查过、他没写」，按原文对不上算；昵称没有这一态，`null` 也算没查过。
- * 三态照名单原样传（P1）：`bio` 缺席是没查过简介，`null` 是查过、他没写；`posts` 缺席、空数组或没有一条文案是字符串，
- * 都是没查过他的作品文案（名单里 `recent_posts` 缺席或为空数组都是「没问过」，不是他没作品）。
+ * 例外是简介和作品文案的 `null`：那是 P1 三态里的「查过、他没写」（作品文案见 P1.t），按原文对不上算；昵称没有这一态，`null` 也算没查过。
+ * 三态照名单原样传（P1）：`bio` 缺席是没查过简介，`null` 是查过、他没写；`posts` 缺席、空数组或没有一条文案是字符串或 `null`，
+ * 都是没查过他的作品文案（作品文案缺席是没取到，P1.t）；旧名单里的空串文案照旧当字符串，按原文对不上算（名单里 `recent_posts` 缺席或为空数组都是「没问过」，不是他没作品）。
  * `facts` 缺席或空数组都是「任务里没有已证实的产品事实」：登记成产品事实的原文一律对不上。
  */
 export interface SourceText {
@@ -135,7 +135,8 @@ function quoteVerdict(source: DraftSource & { from: QuotedKind }, given: SourceT
     }
   } else if (source.from === 'post') {
     fields = (given.posts ?? []).flatMap(post => { const desc = text(post); return desc === undefined ? [] : [desc] })
-    if (fields.length === 0) return 'not_queried'
+    // 作品文案是 null：来源说这条没写（P1.t），算查过、里面没有这段，同简介的 null
+    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'
   } else if (source.from === 'product') {
     fields = (given.facts ?? []).filter(fact => typeof fact === 'string')
   } else {
