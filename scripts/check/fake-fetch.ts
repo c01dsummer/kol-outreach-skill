@@ -341,7 +341,15 @@ const fakeFetch = async (input: RequestInfo | URL) => {
       status: 200, headers: { 'content-type': 'application/json' },
     })
   }
-  // P1.i：同一个真实 reels 响应形状里放空文案、普通文案和超长文案。
+  // P1.s：没给文案（caption 是 null）单独一个词。和上面三个人放一页的话，小样只取粉丝数居中的 3 个，会挤掉一个人
+  if (url.includes('force-probe-nocaption') && url.includes('search_reels')) {
+    record(200, url)
+    return new Response(JSON.stringify({ data: { data: { count: 1, items: [
+      { caption: null, play_count: 4,
+        user: { id: 'probe-nocaption', username: 'probenocaption', full_name: 'No caption' } },
+    ] } } }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  // P1.s：同一个真实 reels 响应形状里放空文案、普通文案和超长文案。
   // 普通文案账号的第二条播放更高，不能拿它替换小样试探承诺的第一条。
   if (url.includes('force-probe-captions') && url.includes('search_reels')) {
     record(200, url)

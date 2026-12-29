@@ -3,6 +3,7 @@ import type {
 } from './types.js'
 import { taskOrdinal } from './task-label.js'
 import { claimsLines } from './draft-claims.js'
+import { captionState } from './post-caption.js'
 import { draftSourceLine, senderOwnSpans } from './draft-sources.js'
 import { formatDiscoverySources } from './discovery.js'
 import { draftSubject, sampleScopeText, sortForReviewOutput, type ReviewOutputOptions } from './rows.js'
@@ -314,7 +315,7 @@ export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOp
   // 只在这位博主作品文字里找得到的另列一行。只在评审模式出（U9.a），只标不拦，草稿原文不动（P2.b，ADR-199、ADR-209）。
   const claimsLine = (c: Creator) => {
     const lines = options.mode === 'review'
-      ? claimsLines(c.outreach_draft, options.facts, (c.recent_posts ?? []).map(p => typeof p.desc === 'string' ? p.desc : ''),
+      ? claimsLines(c.outreach_draft, options.facts, (c.recent_posts ?? []).map(p => { const state = captionState(p.desc); return state.kind === 'text' ? state.text : '' }),
         c.outreach_draft === undefined ? undefined : senderOwnSpans(c.outreach_draft, c.draft_sources)) : undefined
     if (lines === undefined) return ''
     const posts = lines.postsOnly === undefined ? '' : html`

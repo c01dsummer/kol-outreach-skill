@@ -2348,10 +2348,10 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
       '「We make a portable 400ml blender.」← 产品事实原文「portable 400ML blender」',
     ].join('；') + BAR + SELF + ['「Hi Mei,」', '「that part stuck with me.」', '「Happy to send one over if it fits your kitchen.」', '「Best, {name}」'].join('；') + TAIL)
   eq('P2.f 有草稿、没有一个字要登记（只有标点）时写「无」', lineOf(review, 'plain'), `${HEAD}无${TAIL}`)
-  eq('P2.g 没草稿或草稿只有空白的卡片不出这一行', ['blank', 'nodraft'].map(h => lineOf(review, h)), [undefined, undefined])
-  ok('P2.g 只标不改：草稿原文逐字在 HTML 里，输入名单不变',
+  eq('P2.h 没草稿或草稿只有空白的卡片不出这一行', ['blank', 'nodraft'].map(h => lineOf(review, h)), [undefined, undefined])
+  ok('P2.h 只标不改：草稿原文逐字在 HTML 里，输入名单不变',
     review.includes(DRAFT.replace(/&/g, '&amp;').replace(/'/g, '&#39;')) && isDeepStrictEqual(people, before))
-  ok('P2.g 默认模式 HTML 不出这一行（U9.a）', !renderHtml(people, meta, { facts: FACTS }).includes('data-draft-sources'))
+  ok('P2.h 默认模式 HTML 不出这一行（U9.a）', !renderHtml(people, meta, { facts: FACTS }).includes('data-draft-sources'))
   const injected = renderHtml([mk('tiktok', 'inj', { tier: 'A', outreach_draft: 'We <b>rock</b>.', profile_url: 'https://example.com/inj' })], meta, { mode: 'review' })
   ok('P2.f 这一行在输出处转义', !injected.includes('<b>rock</b>') && injected.includes('「We &lt;b&gt;rock&lt;/b&gt;.」（没登记出处）'))
   // 产品事实：任务里一条都没有时，登记成产品事实的原文一律对不上；品牌偏好不算出处（render 只把已证实的那几条交进来）。
@@ -2458,15 +2458,16 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
   ]
   eq('P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一',
     crossCases.map(([name, draft, sources, , over]) => [name, one(draft, sources, over)]), crossCases.map(([name, , , want]) => [name, HEAD + lead(want) + TAIL]))
-  // 名单被手改坏（昵称不是字符串、作品文案是 null、简介是数字）时这一行照出，不让 render 失败（P2.g）。
+  // 名单被手改坏（昵称不是字符串、作品文案是数字、简介是数字）时这一行照出，不让 render 失败（P2.h）。
+  // ADR-289 改过：作品文案原先用 null 当坏值，null 现在是合法的「来源说这条没写」（P1.t），换成数字
   let crashed = '', badHtml = ''
   try {
-    badHtml = renderHtml([mk('tiktok', 'bad', { nickname: 7 as unknown as string, bio: 5 as unknown as string, recent_posts: [{ desc: null }] as unknown as Creator['recent_posts'], tier: 'A',
-      outreach_draft: 'Hi,\n\nYou rock. Your bio. Your post. Your name.', draft_sources: [{ draft: 'Your bio.', from: 'bio', quote: '5' }, { draft: 'Your post.', from: 'post', quote: 'null' }, { draft: 'Your name.', from: 'nickname', quote: '7' }], profile_url: 'https://example.com/bad' })], meta, { mode: 'review' })
+    badHtml = renderHtml([mk('tiktok', 'bad', { nickname: 7 as unknown as string, bio: 5 as unknown as string, recent_posts: [{ desc: 42 }] as unknown as Creator['recent_posts'], tier: 'A',
+      outreach_draft: 'Hi,\n\nYou rock. Your bio. Your post. Your name.', draft_sources: [{ draft: 'Your bio.', from: 'bio', quote: '5' }, { draft: 'Your post.', from: 'post', quote: '42' }, { draft: 'Your name.', from: 'nickname', quote: '7' }], profile_url: 'https://example.com/bad' })], meta, { mode: 'review' })
   } catch (error) { crashed = String(error) }
   // 不是字符串的资料不当字符串用，按没查过算（需求所有者 2026-11-25 选「照需求原话改」，ADR-249）：原文写成坏资料变成字符串后的样子（5、null、7）也对不了。
-  eq('P2.g 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错', [crashed, lineOf(badHtml, 'bad')], ['', HEAD + '要看：' + ['「Hi,」（没登记出处）', '「You rock. Your bio. Your post. Your name.」（只登记了其中一段，没登记的：「You rock.」）',
-    '「Your bio.」← 简介原文「5」（对不了，没查过：他的简介没取回来）', '「Your post.」← 作品文案原文「null」（对不了，没查过：他的作品文案没取回来）', '「Your name.」← 昵称原文「7」（对不了，没查过：他的昵称没取回来）'].join('；') + TAIL])
+  eq('P2.h 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错', [crashed, lineOf(badHtml, 'bad')], ['', HEAD + '要看：' + ['「Hi,」（没登记出处）', '「You rock. Your bio. Your post. Your name.」（只登记了其中一段，没登记的：「You rock.」）',
+    '「Your bio.」← 简介原文「5」（对不了，没查过：他的简介没取回来）', '「Your post.」← 作品文案原文「42」（对不了，没查过：他的作品文案没取回来）', '「Your name.」← 昵称原文「7」（对不了，没查过：他的昵称没取回来）'].join('；') + TAIL])
   // 资料三态（P1）：简介查过没写（null）是「对不上」；简介没查过（缺席）、作品没查过（缺席或空数组）是「对不了，没查过」，不说成「没有」。
   const SRC3 = [{ draft: 'Hey Sam,', from: 'self' }, { draft: 'Your bio says hi.', from: 'bio', quote: 'hi' }, { draft: 'Your posts too.', from: 'post', quote: 'too' }, { draft: 'Sam Rivera here.', from: 'nickname', quote: 'sam rivera' }] as NonNullable<Creator['draft_sources']>
   const DRAFT3 = 'Hey Sam,\n\nYour bio says hi. Your posts too. Sam Rivera here.'
@@ -2476,6 +2477,8 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     mk('tiktok', 'bare', { nickname: 'Sam Rivera', bio: null, recent_posts: [], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/bare' }),
     mk('tiktok', 'unq', { nickname: 'Sam Rivera', bio: undefined, recent_posts: undefined, tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/unq' }),
     mk('tiktok', 'had', { nickname: 'Sam Rivera', bio: 'Sam here', recent_posts: [{ desc: 'leg day' }] as unknown as Creator['recent_posts'], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/had' }),
+    mk('tiktok', 'nulls', { nickname: 'Sam Rivera', bio: 'Sam here', recent_posts: [{ desc: null }, {}] as unknown as Creator['recent_posts'], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/nulls' }),
+    mk('tiktok', 'gone', { nickname: 'Sam Rivera', bio: 'Sam here', recent_posts: [{}, {}] as unknown as Creator['recent_posts'], tier: 'A', outreach_draft: DRAFT3, draft_sources: SRC3, profile_url: 'https://example.com/gone' }),
   ], meta, { mode: 'review' })
   const NICK = `${BAR}对得上：「Sam Rivera here.」← 昵称原文「sam rivera」${BAR}${SELF}「Hey Sam,」`
   eq('P2.f 资料三态分开说：简介查过没写是对不上，简介或作品没查过是对不了、没查过，查过但没有这段是对不上；昵称照对',
@@ -2483,6 +2486,12 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
       HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（对不了，没查过：他的作品文案没取回来）'].join('；') + NICK + TAIL,
       HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（对不了，没查过：他的简介没取回来）', '「Your posts too.」← 作品文案原文「too」（对不了，没查过：他的作品文案没取回来）'].join('；') + NICK + TAIL,
       HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（原文对不上：他的作品文案里没有这段）'].join('；') + NICK + TAIL,
+    ])
+  // P2.f 与 P1.t（ADR-289）：作品文案是 null 是「来源说这条没写」—— 查过、里面没有，同简介的 null；作品都在、文案全没取到（缺席）才是没查过
+  eq('P2.f 逐行出处：作品文案有一条是 null（来源说没写）时算查过、标原文对不上；文案全没取到时标对不了、没查过',
+    ['nulls', 'gone'].map(h => lineOf(bare, h)), [
+      HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（原文对不上：他的作品文案里没有这段）'].join('；') + NICK + TAIL,
+      HEAD + '要看：' + ['「Your bio says hi.」← 简介原文「hi」（原文对不上：他的简介里没有这段）', '「Your posts too.」← 作品文案原文「too」（对不了，没查过：他的作品文案没取回来）'].join('；') + NICK + TAIL,
     ])
   // 主题行只认第一个非空行（同 U13.a）；后面某行以 Subject: 开头只是正文，标签也要登记，下一行另算一行。
   const subj = renderHtml([mk('tiktok', 'subj', { nickname: 'Ana', tier: 'A', outreach_draft: 'Hi Ana,\n\nSubject: your kitchen\nis lovely.', draft_sources: [{ draft: 'Hi Ana,', from: 'self' }], profile_url: 'https://example.com/subj' })], meta, { mode: 'review' })
@@ -2493,7 +2502,7 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     [lineOf(relabel, 'relabel'), lineOf(renderHtml([mk('tiktok', 'relabel', { nickname: 'Ana', tier: 'A', outreach_draft: 'Subject: Quick hello\n\nHi Ana,', draft_sources: [{ draft: 'Subject', from: 'self' }, { draft: 'Quick hello', from: 'self' }, { draft: 'Hi Ana,', from: 'self' }], profile_url: 'https://example.com/relabel' })], meta, { mode: 'review' }), 'relabel')],
     [`${HEAD}要看：无${BAR}${SELF}「Quick hello」；「Hi Ana,」；「Subject」${TAIL}`,
      `${HEAD}要看：「Subject」（登记了出处，但信里已经没有这段）${BAR}${SELF}「Quick hello」；「Hi Ana,」${TAIL}`])
-  criterion('P2.f', 'P2.g')
+  criterion('P2.f', 'P2.h')
   // P2.c 与 ADR-215：Agent 把约时间、联系方式那几个字单独登记成 self 并标上 purpose，里面的日期、钟点、电话不进「出处对不上」，另列一行；
   // 机器不猜哪个数字是约时间：没标 purpose 的 self 登记一个都不挪；标了的，价钱、百分比、承诺词这几类也照列。
   const CALL = 'Free for a quick call on 11/20/2026 at 3:30pm? Text me at 415 555 0199 for a 15-minute chat. I can do $40 off and free shipping, 20% too, even half off on the IPX7 one. It is FDA approved.'
@@ -2661,7 +2670,7 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     })()
     // kol.csv 开头有给 Excel 认编码的 BOM，表头比对前去掉它。
     const csvHead = csv.replace(/^\uFEFF/, '').split(/\r?\n/)[0].split(',')
-    eq('P2.g 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列',
+    eq('P2.h 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列',
       [r.status, line, csv.includes(DRAFT.replace(/"/g, '""')), csvHead.includes('draft_sources'), csvHead.includes('outreach_draft'), sheetsShown, sheetFiles],
       [0, '逐行出处：要看：「Quick one」（没登记出处）；「Hi Ana,」（没登记出处）；「Your sourdough series is lovely. You also climb.」（只登记了其中一段，没登记的：「You also climb.」）；「Best,」（没登记出处）；「{name}」（没登记出处）　｜　对得上：「Your sourdough series is lovely.」← 简介原文「sourdough series」（改写得准不准请对照原文自己看）', true, false, true,
         ['A级 直接发信 (1)', 'B级 先互动 (0)', 'C级 观察池 (0)'].map(name => ({ name, head: csvHead })), 'distinct'])
@@ -2672,6 +2681,8 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
 // 开发信出处三条的隔离重写（ADR-249）分两组：函数层一组不起进程，入口层一组真起 render 四次。
 // 分开是为了变异：点名函数层断言的变异只跑那一组，不必每条都陪着起四次 render（启动数上限，ADR-145）。
 // 来历见 ADR-249：断言、素材、期望值出自隔离会话，搬入时只换了接线（动态 import、起入口、临时目录、断言外壳），逐处写在那里。
+// ADR-289 改过两处，别的一字未改：断言名里退役的 P2.g 改成接替它的 P2.h；「作品文案全不是字符串时也按没查过算」那条的夹具
+// 原是 [42, null]，作品文案的 null 现在是合法的「来源说这条没写」、算查过（P1.t、P2.h），换成 [42, true]。
 // 每条断言照原样是一段函数：里面任一处不符就抛错，外层 passes 记下原因并交给 ok 报红。
 const p2IsolatedKit = async () => {
 const passes = (fn: () => unknown): boolean => {
@@ -2954,7 +2965,7 @@ const withSources = (key: string, sources: unknown): any => {
 return { passes, readFileSync, inspect, show, must, same, has, hasNot, inOrder, count, thrown, said, clone, temps, tempDir, runRender, unzip, LINE_ATTR, LINE_TAIL, rawLines, lineText, lineWith, SEG, entries, entryWith, FACT, POST, BIO, GOOD_DRAFT, GOOD_SOURCES, GOOD_GIVEN, BOB_BIO, BOB_DRAFT, BOB_SOURCES, BOB_GIVEN, ALL_KINDS, creatorBase, ALICE, BOB, DAVE, TASK, REVIEW_HEADERS_65, review, projection, ds, pipeline, rows, report, REVIEW_FILE, A, B, baseDoc, withSources }
 }
 await group('p2-sources-isolated', async () => {
-suite('P2', '开发信出处登记、逐行出处那一行与只标不拦（P2.e、P2.f、P2.g）：没读过实现的会话照准入读物包写的那一份')
+suite('P2', '开发信出处登记、逐行出处那一行与只标不拦（P2.e、P2.f、P2.h）：没读过实现的会话照准入读物包写的那一份')
 const { passes, readFileSync, show, must, same, has, hasNot, inOrder, count, thrown, said, clone, tempDir, SEG, entries, entryWith, FACT, POST, BIO, GOOD_DRAFT, GOOD_SOURCES, GOOD_GIVEN, BOB_DRAFT, BOB_SOURCES, BOB_GIVEN, ALL_KINDS, ALICE, BOB, DAVE, REVIEW_HEADERS_65, review, projection, ds, pipeline, rows, REVIEW_FILE, A, B, baseDoc, withSources, temps } = await p2IsolatedKit()
 try {
 // ═════════════════════════════ P2.e：正本里的 draft_sources ═════════════════════════════
@@ -3544,16 +3555,16 @@ ok('P2.f 覆盖：登记与信里只差大小写（登记 hi mei, 信里 Hi Mei,
   same(look(itemsOf('Hi Mei,', [{ draft: 'hi mei,', from: 'self' }])), [])
 }))
 
-// ═════════════════════════════ P2.g：不出这一行、不因坏字段失败（函数层）═════════════════════════════
-ok('P2.g 不出这一行：没有草稿（undefined）时逐条结果与那一行都是 undefined，哪怕带着登记', passes(() => {
+// ═════════════════════════════ P2.h：不出这一行、不因坏字段失败（函数层）═════════════════════════════
+ok('P2.h 不出这一行：没有草稿（undefined）时逐条结果与那一行都是 undefined，哪怕带着登记', passes(() => {
   same(ds.draftSourceItems(undefined, GOOD_SOURCES, GOOD_GIVEN), undefined, '逐条结果')
   same(ds.draftSourceLine(undefined, GOOD_SOURCES, GOOD_GIVEN), undefined, '那一行')
 }))
-ok('P2.g 不出这一行：草稿是空串时逐条结果与那一行都是 undefined（不是「无」）', passes(() => {
+ok('P2.h 不出这一行：草稿是空串时逐条结果与那一行都是 undefined（不是「无」）', passes(() => {
   same(ds.draftSourceItems('', GOOD_SOURCES, GOOD_GIVEN), undefined, '逐条结果')
   same(ds.draftSourceLine('', GOOD_SOURCES, GOOD_GIVEN), undefined, '那一行')
 }))
-ok('P2.g 不出这一行：草稿只有空格、制表符、各种换行时逐条结果与那一行都是 undefined，哪怕带着登记', passes(() => {
+ok('P2.h 不出这一行：草稿只有空格、制表符、各种换行时逐条结果与那一行都是 undefined，哪怕带着登记', passes(() => {
   same(ds.draftSourceItems('  \n\t \r\n   ', GOOD_SOURCES, GOOD_GIVEN), undefined, '逐条结果')
   same(ds.draftSourceLine('  \n\t \r\n   ', GOOD_SOURCES, GOOD_GIVEN), undefined, '那一行')
 }))
@@ -3564,32 +3575,32 @@ const BROKEN_SOURCES = [
   { draft: 'Second post.', from: 'post', quote: 'real caption' },
 ]
 const BROKEN_GIVEN = { nickname: 12345, bio: 777, posts: [42, null, { desc: 'real caption' }, undefined, 'a real caption here'] }
-ok('P2.g 坏字段不失败：昵称是数字、简介是数字、作品文案里混着数字、null、对象、undefined 时不抛错，照常出结果与那一行', passes(() => {
+ok('P2.h 坏字段不失败：昵称是数字、简介是数字、作品文案里混着数字、null、对象、undefined 时不抛错，照常出结果与那一行', passes(() => {
   const list = itemsOf('Hi Mei,\nAbout you.\nYour post.\nSecond post.', BROKEN_SOURCES, BROKEN_GIVEN)
   same(list.length, 4, '条数')
   same(typeof lineOf('Hi Mei,\nAbout you.\nYour post.\nSecond post.', BROKEN_SOURCES, BROKEN_GIVEN), 'string', '那一行的类型')
 }))
-ok('P2.g 坏字段当作没有：数字昵称 12345、数字简介 777、数字文案 42 不被当成字符串拿来对 —— 这三条都不是对得上；同一数组里是字符串的那条文案照常对得上', passes(() => {
+ok('P2.h 坏字段当作没有：数字昵称 12345、数字简介 777、数字文案 42 不被当成字符串拿来对 —— 这三条都不是对得上；同一数组里是字符串的那条文案照常对得上', passes(() => {
   const list = itemsOf('Hi Mei,\nAbout you.\nYour post.\nSecond post.', BROKEN_SOURCES, BROKEN_GIVEN)
   same(list.map((i) => i.status === 'matched'), [false, false, false, true])
 }))
-ok('P2.g 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算', passes(() => {
+ok('P2.h 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算', passes(() => {
   same(itemsOf('About you.', [{ draft: 'About you.', from: 'bio', quote: '777' }], { bio: 777 }).map((i) => i.status), ['not_queried'], '简介')
-  same(itemsOf('Your post.', [{ draft: 'Your post.', from: 'post', quote: '42' }], { posts: [42, null] }).map((i) => i.status), ['not_queried'], '作品')
+  same(itemsOf('Your post.', [{ draft: 'Your post.', from: 'post', quote: '42' }], { posts: [42, true] }).map((i) => i.status), ['not_queried'], '作品')
 }))
 
 // ── CSV、XLSX 不加列（函数层）──
-ok('P2.g 不加列：评审表表头 REVIEW_HEADERS 就是旧 43 列加 U9.k 的 22 列，共 65 列，没有出处那一列', passes(() => {
+ok('P2.h 不加列：评审表表头 REVIEW_HEADERS 就是旧 43 列加 U9.k 的 22 列，共 65 列，没有出处那一列', passes(() => {
   same([...rows.REVIEW_HEADERS], REVIEW_HEADERS_65)
 }))
-ok('P2.g 不加列：带着登记的人的评审行是 65 格，哪一格里都没有只在登记里出现的字（ZZ-GONE-MARKER、I run ultra marathons）', passes(() => {
+ok('P2.h 不加列：带着登记的人的评审行是 65 格，哪一格里都没有只在登记里出现的字（ZZ-GONE-MARKER、I run ultra marathons）', passes(() => {
   const row: unknown[] = rows.toReviewRow({ ...clone(BOB), tier: 'A', score: 60, draft_sources: clone(BOB_SOURCES) })
   same(row.length, 65, '格数')
   const text = row.map((v) => String(v)).join('\u0001')
   hasNot(text, 'ZZ-GONE-MARKER', '评审行')
   hasNot(text, 'I run ultra marathons', '评审行')
 }))
-ok('P2.g 不加列：评审模式的三张工作表（A、B、C 层各有人）表头各自都是这 65 列，每一行都是 65 格', passes(() => {
+ok('P2.h 不加列：评审模式的三张工作表（A、B、C 层各有人）表头各自都是这 65 列，每一行都是 65 格', passes(() => {
   const people = [
     { ...clone(ALICE), tier: 'A', score: 70, draft_sources: clone(GOOD_SOURCES) },
     { ...clone(BOB), tier: 'B', score: 60, draft_sources: clone(BOB_SOURCES) },
@@ -3603,11 +3614,11 @@ ok('P2.g 不加列：评审模式的三张工作表（A、B、C 层各有人）�
   hasNot(sheets.map((s) => s.rows.map((r: unknown[]) => r.map((v) => String(v)).join('\u0001')).join('\u0002')).join('\u0003'), 'ZZ-GONE-MARKER', '三张表的全部格子')
 }))
 
-criterion('P2.e', 'P2.f', 'P2.g')
+criterion('P2.e', 'P2.f', 'P2.h')
 } finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
 })
 await group('p2-sources-isolated-entry', async () => {
-suite('P2', '开发信出处那一行真起 render 看报告与表格（P2.f、P2.g）：没读过实现的会话照准入读物包写的那一份')
+suite('P2', '开发信出处那一行真起 render 看报告与表格（P2.f、P2.h）：没读过实现的会话照准入读物包写的那一份')
 const { passes, readFileSync, show, must, same, has, hasNot, inOrder, count, clone, tempDir, runRender, unzip, rawLines, lineWith, SEG, entries, entryWith, FACT, POST, GOOD_DRAFT, GOOD_SOURCES, BOB_DRAFT, BOB_SOURCES, ALICE, BOB, DAVE, TASK, REVIEW_HEADERS_65, review, report, REVIEW_FILE, A, B, temps } = await p2IsolatedKit()
 try {
 // ═════════════════════════════ 入口层：真跑 render ═════════════════════════════
@@ -3638,7 +3649,7 @@ let reviewBytes: Buffer = Buffer.alloc(0)
 let html2 = ''
 let creators2: any[] = []
 let meta2: any
-ok('P2.g 只标不拦（入口）：正本里 alice 全登记、bob 的登记有对不上、没查过、没登记、信里已没有的，render 照常以 0 结束并写出 report.html', passes(() => {
+ok('P2.h 只标不拦（入口）：正本里 alice 全登记、bob 的登记有对不上、没查过、没登记、信里已没有的，render 照常以 0 结束并写出 report.html', passes(() => {
   const doc = readJson(REVIEW_FILE)
   doc.reviews[A].draft_sources = clone(GOOD_SOURCES)
   doc.reviews[B].draft_sources = clone(BOB_SOURCES)
@@ -3656,14 +3667,14 @@ ok('P2.e 投影（入口）：render 交出的 creators.json 里 alice 原样带
   same(person(creators2, 'bob').draft_sources, clone(BOB_SOURCES), 'bob')
   same('draft_sources' in person(creators2, 'dave'), false, 'dave 带不带 draft_sources')
 }))
-ok('P2.g 草稿一个字节不改（入口）：render 之后 creators.json 与 agent-review.json 里 alice、bob 的草稿与写入的逐字相同', passes(() => {
+ok('P2.h 草稿一个字节不改（入口）：render 之后 creators.json 与 agent-review.json 里 alice、bob 的草稿与写入的逐字相同', passes(() => {
   same(person(creators2, 'alice').outreach_draft, GOOD_DRAFT, 'creators.json 里 alice 的草稿')
   same(person(creators2, 'bob').outreach_draft, BOB_DRAFT, 'creators.json 里 bob 的草稿')
   const doc = readJson(REVIEW_FILE)
   same(doc.reviews[A].outreach_draft, GOOD_DRAFT, '正本里 alice 的草稿')
   same(doc.reviews[B].outreach_draft, BOB_DRAFT, '正本里 bob 的草稿')
 }))
-ok('P2.g 草稿一个字节不改（入口）：kol.csv 里 alice、bob 两封草稿逐字都在（草稿里没有引号，转义只在外面包一层引号）', passes(() => {
+ok('P2.h 草稿一个字节不改（入口）：kol.csv 里 alice、bob 两封草稿逐字都在（草稿里没有引号，转义只在外面包一层引号）', passes(() => {
   const csv = readFileSync(at('kol.csv'), 'utf8')
   has(csv, GOOD_DRAFT, 'kol.csv')
   has(csv, BOB_DRAFT, 'kol.csv')
@@ -3716,7 +3727,7 @@ ok('P2.f 对得上与发件人自己的话（入口）：bob 那一行「对得�
   hasNot(entryWith(segments[2], 'Best, Yu'), '联系方式')
   hasNot(entryWith(segments[2], 'Best, Yu'), '约时间')
 }))
-ok('P2.g 不加列（入口）：kol.csv 的表头就是那 65 列，整份 CSV 里没有只在登记里出现的字（ZZ-GONE-MARKER、I run ultra marathons）也没有「逐行出处」', passes(() => {
+ok('P2.h 不加列（入口）：kol.csv 的表头就是那 65 列，整份 CSV 里没有只在登记里出现的字（ZZ-GONE-MARKER、I run ultra marathons）也没有「逐行出处」', passes(() => {
   const csv = readFileSync(at('kol.csv'), 'utf8').replace(/^﻿/, '')
   same(csv.slice(0, csv.indexOf('\n')).replace(/\r$/, '').split(','), REVIEW_HEADERS_65, '表头')
   hasNot(csv, 'ZZ-GONE-MARKER', 'kol.csv')
@@ -3724,7 +3735,7 @@ ok('P2.g 不加列（入口）：kol.csv 的表头就是那 65 列，整份 CSV 
   hasNot(csv, '逐行出处', 'kol.csv')
   hasNot(csv, 'draft_sources', 'kol.csv')
 }))
-ok('P2.g 不加列（入口）：kol.xlsx 的工作簿关系指向三张各不相同、确实存在的工作表，每一张第一行都是 65 格；整个工作簿里没有只在登记里出现的字', passes(() => {
+ok('P2.h 不加列（入口）：kol.xlsx 的工作簿关系指向三张各不相同、确实存在的工作表，每一张第一行都是 65 格；整个工作簿里没有只在登记里出现的字', passes(() => {
   const files = unzip(readFileSync(at('kol.xlsx')))
   const rels = files.get('xl/_rels/workbook.xml.rels')
   must(rels !== undefined, `找不到 xl/_rels/workbook.xml.rels，包里有: ${show([...files.keys()])}`)
@@ -3819,17 +3830,17 @@ ok('接线前提：拿入口写出的 meta.json 与 creators.json 直接调 rend
   same(rawLines(html).length, 2, '行数')
   must(lineWith(html, 'That part stuck with me.')!.startsWith('要看：无'), 'alice 那一行没以「要看：无」开头')
 }))
-ok('P2.g 默认模式不出这一行：不传选项的旧 HTML 里没有 data-draft-sources，也没有「逐行出处」这几个字', passes(() => {
+ok('P2.h 默认模式不出这一行：不传选项的旧 HTML 里没有 data-draft-sources，也没有「逐行出处」这几个字', passes(() => {
   const html = page(clone(creators2))
   hasNot(html, 'data-draft-sources', '默认模式 HTML')
   hasNot(html, '逐行出处', '默认模式 HTML')
 }))
-ok('P2.g 默认模式不出这一行：传空选项 {} 时同样没有 data-draft-sources 与「逐行出处」', passes(() => {
+ok('P2.h 默认模式不出这一行：传空选项 {} 时同样没有 data-draft-sources 与「逐行出处」', passes(() => {
   const html = page(clone(creators2), {})
   hasNot(html, 'data-draft-sources', '空选项 HTML')
   hasNot(html, '逐行出处', '空选项 HTML')
 }))
-ok('P2.g 默认模式不出这一行：只开双筛选、没开评审模式（filters: dual）时也没有 data-draft-sources 与「逐行出处」', passes(() => {
+ok('P2.h 默认模式不出这一行：只开双筛选、没开评审模式（filters: dual）时也没有 data-draft-sources 与「逐行出处」', passes(() => {
   const html = page(clone(creators2), { filters: 'dual', facts: FACTS })
   hasNot(html, 'data-draft-sources', '只开双筛选的 HTML')
   hasNot(html, '逐行出处', '只开双筛选的 HTML')
@@ -3837,23 +3848,23 @@ ok('P2.g 默认模式不出这一行：只开双筛选、没开评审模式（fi
 ok('P2.f 只开评审模式（mode: review，不开双筛选）也出这一行：两张有草稿的卡片各一行', passes(() => {
   same(rawLines(page(clone(creators2), { mode: 'review', facts: FACTS })).length, 2)
 }))
-ok('P2.g 没有草稿不出这一行：把 alice 的草稿拿掉（登记还留在名单上）后只剩 bob 那一行，登记里的字不出现在任何一行里', passes(() => {
+ok('P2.h 没有草稿不出这一行：把 alice 的草稿拿掉（登记还留在名单上）后只剩 bob 那一行，登记里的字不出现在任何一行里', passes(() => {
   const html = page(edited('alice', (c) => delete c.outreach_draft), REVIEW)
   same(rawLines(html).length, 1, '行数')
   same(lineWith(html, 'That part stuck with me.'), undefined, 'alice 那一行')
   must(lineWith(html, 'Totally unregistered line here.') !== undefined, 'bob 那一行不见了')
 }))
-ok('P2.g 草稿是空串不出这一行：alice 的草稿改成空串后只剩 bob 那一行', passes(() => {
+ok('P2.h 草稿是空串不出这一行：alice 的草稿改成空串后只剩 bob 那一行', passes(() => {
   const html = page(edited('alice', (c) => (c.outreach_draft = '')), REVIEW)
   same(rawLines(html).length, 1, '行数')
   same(lineWith(html, 'That part stuck with me.'), undefined, 'alice 那一行')
 }))
-ok('P2.g 草稿只有空白不出这一行：alice 的草稿改成只有空格、制表符与换行后只剩 bob 那一行（不多出一行「无」）', passes(() => {
+ok('P2.h 草稿只有空白不出这一行：alice 的草稿改成只有空格、制表符与换行后只剩 bob 那一行（不多出一行「无」）', passes(() => {
   const html = page(edited('alice', (c) => (c.outreach_draft = '  \n\t \r\n ')), REVIEW)
   same(rawLines(html).length, 1, '行数')
   same(lineWith(html, 'That part stuck with me.'), undefined, 'alice 那一行')
 }))
-ok('P2.g 都没草稿：两个人的草稿都拿掉后报告里一行「逐行出处」都没有', passes(() => {
+ok('P2.h 都没草稿：两个人的草稿都拿掉后报告里一行「逐行出处」都没有', passes(() => {
   const list = clone(creators2)
   for (const c of list) delete c.outreach_draft
   same(rawLines(page(list, REVIEW)).length, 0)
@@ -3927,13 +3938,13 @@ ok('P2.f 转义（renderHtml）：转义只做一次 —— 还原之后这一�
   has(line, 'See <script>alert(1)</script> now')
   has(line, '<i>recipes</i>')
 }))
-ok('P2.g 认不得的用途（renderHtml）：名单被手改出 purpose: banana 时这一行照出，行里没有 undefined，也没有 banana', passes(() => {
+ok('P2.h 认不得的用途（renderHtml）：名单被手改出 purpose: banana 时这一行照出，行里没有 undefined，也没有 banana', passes(() => {
   const line = lineWith(page(edited('bob', (c) => (c.draft_sources[2].purpose = 'banana')), REVIEW), 'Totally unregistered line here.')
   must(line !== undefined, 'bob 那一行不见了')
   hasNot(line!, 'undefined', 'bob 那一行')
   hasNot(line!, 'banana', 'bob 那一行')
 }))
-ok('P2.g 坏字段不失败（renderHtml）：alice 的昵称是数字、简介是数字、作品记录一条文案是数字一条没有文案字段时，renderHtml 不抛错，alice 那一行照出，原先靠作品文案对得上的两句不再对得上', passes(() => {
+ok('P2.h 坏字段不失败（renderHtml）：alice 的昵称是数字、简介是数字、作品记录一条文案是数字一条没有文案字段时，renderHtml 不抛错，alice 那一行照出，原先靠作品文案对得上的两句不再对得上', passes(() => {
   const html = page(
     edited('alice', (c) => {
       c.nickname = 12345
@@ -3948,7 +3959,7 @@ ok('P2.g 坏字段不失败（renderHtml）：alice 的昵称是数字、简介�
   must(segments[0].startsWith('要看：') && segments[0] !== '要看：无', `第一段: ${show(segments[0])}`)
   has(segments[0], 'Your 3-ingredient smoothie series shows the cleanup every time.', '要看段')
 }))
-ok('P2.g 草稿一个字节不改（renderHtml）：调完 renderHtml 之后传进去的名单上 alice、bob 的草稿与登记都没被改动', passes(() => {
+ok('P2.h 草稿一个字节不改（renderHtml）：调完 renderHtml 之后传进去的名单上 alice、bob 的草稿与登记都没被改动', passes(() => {
   const list = clone(creators2)
   page(list, REVIEW)
   same(person(list, 'alice').outreach_draft, GOOD_DRAFT, 'alice 的草稿')
@@ -3956,7 +3967,7 @@ ok('P2.g 草稿一个字节不改（renderHtml）：调完 renderHtml 之后传�
   same(person(list, 'alice').draft_sources, clone(GOOD_SOURCES), 'alice 的登记')
   same(person(list, 'bob').draft_sources, clone(BOB_SOURCES), 'bob 的登记')
 }))
-criterion('P2.f', 'P2.g')
+criterion('P2.f', 'P2.h')
 } finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
 })
 await group('d4-memory', () => {
@@ -7953,7 +7964,14 @@ suite('P1', '作品那一列：没问过作品不得显示成「文案是空的�
   const desc = (over: Partial<Creator>) => toRow(mk('instagram', 'x', over))[HEADERS.indexOf('best_post_desc')]
   eq('没问过作品 → 未查询', desc({ recent_posts: undefined }), '未查询')
   eq('盘上旧数据里的空数组也是没问过 → 未查询，不是空白', desc({ recent_posts: [] }), '未查询')
-  eq('问到了作品、文案是空的 → 空白', desc({ recent_posts: [{ desc: '' }] }), '')
+  // P1.u（ADR-289）：空白只留给「来源说这条没写文案」（null）；没取到（缺席）和旧名单里分不清的空串都是「未知」
+  criterion('P1.u')
+  eq('P1.u 来源说挑出的那条没写文案（null）→ 空白', desc({ recent_posts: [{ desc: null }] }), '')
+  eq('P1.u 挑出的那条文案没取到（缺席）→ 未知，不是空白', desc({ recent_posts: [{}] as unknown as Creator['recent_posts'] }), '未知')
+  eq('P1.u 旧名单里分不清的空串 → 未知，不是空白', desc({ recent_posts: [{ desc: '' }] }), '未知')
+  eq('P1.u 文案写坏成不是字符串 → 未知', desc({ recent_posts: [{ desc: 42 }] as unknown as Creator['recent_posts'] }), '未知')
+  eq('P1.u 看的是播放最高那条的文案，不是别的作品的',
+     desc({ recent_posts: [{ desc: 'low', plays: 1 }, { desc: null, plays: 9 }] }), '')
   eq('有文案 → 播放最高的那条的文案',
      desc({ recent_posts: [
        { desc: 'low', plays: 1 }, { desc: 'top', plays: 9 }, { desc: 'last', plays: 3 },
@@ -8436,8 +8454,9 @@ suite('D15', 'IG 话题页解析：只解析、不分派（ADR-112 第四节第 
   criterion('D11.i')
 
   probe('话题页文案取 caption_text，同条目里的 caption.text 不认', () => post('alice', 0).desc, '话题视频')
-  probe('话题页只有 caption.text 的条目文案为空串', () => post('carol', 0).desc, '')
-  probe('话题页没有任何文案字段的条目文案为空串', () => post('dave', 0).desc, '')
+  // P1.t：没给文案时不写这个字段（没取到），不再写成空串
+  probe('话题页只有 caption.text 的条目文案缺席（没取到）', () => 'desc' in post('carol', 0), false)
+  probe('话题页没有任何文案字段的条目文案缺席（没取到）', () => 'desc' in post('dave', 0), false)
 
   probe('话题页赞数取 like_count', () => post('alice', 0).likes, 50)
   // 0 不是 null 也不是缺席，是真实的值
@@ -21604,6 +21623,34 @@ suite('P1', '适配器的缺失、查过为空与真实值保持可区分')
     [(await stub({ data: { userInfo: { user: { nickname: 'n', signature: 'hi' }, stats: {} } } }).profileTikTok('x')).bio,
      (await stub({ data: { user: { full_name: 'n', biography: 'hi' } } }).profileInstagram('x')).bio,
      (await search({ signature: 'hi' })).bio], ['hi', 'hi', 'hi'])
+
+  // P1.t（ADR-289）：搜索作品文案三态。来源给了空字符串 → null（来源说这条没写）；没给或不是字符串 → 不写这个字段
+  //（没取到）；有内容原样。三条搜索路线各自取文案，各测一遍
+  criterion('P1.t')
+  type Post = RecentPost | undefined
+  const ttPost = async (aweme: Record<string, unknown>): Promise<Post> =>
+    (await stub({ data: { aweme_list: [{ author: { unique_id: 'u' }, statistics: {}, ...aweme }] } })
+      .search({ keyword: 'k', dimension: 'category', platform: 'tiktok' }, 'US', 0)).creators[0]?.recent_posts?.[0]
+  const reelsPost = async (item: Record<string, unknown>): Promise<Post> =>
+    (await stub({ data: { data: { items: [{ user: { username: 'u' }, ...item }] } } })
+      .search({ keyword: 'k', dimension: 'category', platform: 'instagram' }, 'US', 0)).creators[0]?.recent_posts?.[0]
+  const tagPost = (item: Record<string, unknown>): Post =>
+    parseInstagramHashtagPage({ data: { data: { items: [{ user: { username: 'u' }, ...item }] } } },
+      { keyword: '#k', dimension: 'category', platform: 'instagram' }).creators[0]?.recent_posts?.[0]
+  const isNull = (p: Post) => p !== undefined && p.desc === null
+  const isAbsent = (p: Post) => p !== undefined && !('desc' in p)
+  ok('P1.t TikTok 搜索作品文案是空字符串 → null', isNull(await ttPost({ desc: '' })))
+  ok('P1.t TikTok 搜索作品没有文案字段 → 不写', isAbsent(await ttPost({})))
+  ok('P1.t TikTok 搜索作品文案不是字符串 → 不写', isAbsent(await ttPost({ desc: 7 })))
+  ok('P1.t Reels 搜索作品文案是空字符串 → null', isNull(await reelsPost({ caption: { text: '' } })))
+  ok('P1.t Reels 搜索作品 caption 是 null → 不写', isAbsent(await reelsPost({ caption: null })))
+  ok('P1.t Reels 搜索作品文案不是字符串 → 不写', isAbsent(await reelsPost({ caption: { text: 7 } })))
+  ok('P1.t 话题页作品文案是空字符串 → null', isNull(tagPost({ caption_text: '' })))
+  ok('P1.t 话题页作品文案不是字符串 → 不写', isAbsent(tagPost({ caption_text: 7 })))
+  // 阳性对照：有内容的照原样记下
+  eq('P1.t 三条路线有文案时照原样记下',
+    [(await ttPost({ desc: 'hi' }))?.desc, (await reelsPost({ caption: { text: 'hi' } }))?.desc, tagPost({ caption_text: 'hi' })?.desc],
+    ['hi', 'hi', 'hi'])
 }
 })
 // ═══════════ P1.p：搜索结果拆读那一步，没给的粉丝数、作品数记未查询 ═══════════
