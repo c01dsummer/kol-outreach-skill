@@ -743,6 +743,7 @@
     {"id": "M-P2-c132", "req": "P2.c", "why": "草稿分句时缩写分大小写 —— 信里 Tested by DR. Jones 只核到 DR，被资料 Tested by Dr. Smith 的开头作保", "file": "scripts/lib/draft-claims.ts", "find": "|;|\\\\n`, 'giu')", "replace": "|;|\\\\n`, 'gu')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
     {"id": "M-P2-c133", "req": "P2.c", "why": "资料分句时缩写分大小写 —— 资料 Approved by DR. Smith 被切成两半，照抄的那句对不上", "file": "scripts/lib/draft-claims.ts", "find": "|[;!?\\\\n]`, 'iu')", "replace": "|[;!?\\\\n]`, 'u')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
     {"id": "M-P2-c134", "req": "P2.c", "why": "a 开头的拼写数读到 hundred 就停 —— 信里 a hundred and five hours 被拆成两条，资料 105 hours 对不上", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?:(?:a|an)[\\\\s-]+(?:dozen|hundred|thousand|million)|(?:${NUM_WORDS}))(?:", "replace": "(?:(?:a|an)[\\\\s-]+(?:dozen|hundred|thousand|million)|(?:(?:${NUM_WORDS}))(?:", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重", "〔二轮〕拼写的数按值比：a hundred and five hours 对得上资料里的 105 hours（c134）"]},
+    {"id": "M-P2-c135", "req": "P2.c", "why": "括号里单独一个数后面的单位不比 —— 信里 (400) ml 被资料里的 (400) oz、400 hours 对上", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?<=\\\\(-?${DIGITS})\\\\))?[\\\\s-](?:(?:more", "replace": "[\\\\s-](?:(?:more", "by": "test", "kills": ["〔二轮〕草稿带单位时出处要有同数同单位：(400) ml 对不上资料里的 (400) oz（c75）"]},
     {
       "id": "M-U1-a",
       "req": "U9.a",
