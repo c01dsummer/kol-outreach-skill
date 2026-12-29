@@ -1536,10 +1536,9 @@ const p2cIsolatedKit = async () => {
 const fs = (await import('node:fs')).default
 const os = (await import('node:os')).default
 const path = (await import('node:path')).default
-const { spawnSync } = await import('node:child_process')
 const claimsMod: any = await import('./lib/draft-claims.js')
 const sourcesMod: any = await import('./lib/draft-sources.js')
-// 搬入时换的接线：临时目录在组末统一删，断言函数改名，入口用仓库的 prebuiltCommand 起
+// 搬入时换的接线：临时目录在组末统一删，断言函数改名，入口用仓库的 prebuiltCommand 起、经本文件的 spawnSync（起子进程的统一入口，ADR-219）
 const tmpDirs: string[] = []
 function tmp(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'p2c-'))
