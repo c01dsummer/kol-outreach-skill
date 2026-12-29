@@ -113,8 +113,11 @@ export interface DiscoverySource {
 export interface RecentPost {
   /** D11：平台:原始作品 id；来源未给可用标识时缺失，不用用户或文案 id 代替。 */
   id?: string
-  /** 空串目前也可能来自来源字段未取到，不能证明作者没写文案（ADR-102 第七节）。 */
-  desc: string
+  /**
+   * 文案（P1.t，ADR-289）：缺席 = 来源没给文案（没取到）；`null` = 来源给了空文案（这条没写）；
+   * 非空字符串 = 文案。空字符串只会出现在旧版本写的（或手改过的）名单里，那时没取到和没写都存成空串，读的时候当成分不清。
+   */
+  desc?: string | null
   plays?: number
   likes?: number
   comments?: number
