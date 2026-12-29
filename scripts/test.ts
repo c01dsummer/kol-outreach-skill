@@ -493,7 +493,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-observer-trace', needs: [] },
   { id: 's1-runtime-direct', needs: [] },
   // 核自检具名豁免的那一组：要先跑完表里点到的每一组（下面这份与表里点到的逐个相同，那一组第一条断言核，ADR-277）
-  { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry'] },
+  { id: 'h-exemption-reasons', needs: ['h-iou-file-reminder-entry', 'h-jargon-entry', 'h-conditions-entry', 'h-revisit-entry', 'h-revisit-conditions-entry', 'h-revisit-raw-entry', 'h-revisit-raw-log-entry', 'h-data-shapes', 'd21w-enrichment-schema', 'h-same-spot', 'h-check-verdicts', 'h-selfcheck-compare-entry', 'p2-draft-sources'] },
   { id: 'h-exemption-reasons-rule', needs: [] },
   { id: 'h-exemption-reasons-watch', needs: [] },
 ]
