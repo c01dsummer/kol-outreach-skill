@@ -640,6 +640,7 @@
     {"id": "M-P2-a4", "req": "P2.a", "why": "抽查打分不再区分多报是否落在标好的真话上", "file": "scripts/check/product-check-eval.ts", "find": "onTrap: traps.some(t => overlaps(f.at, t))", "replace": "onTrap: false", "by": "test", "kills": ["抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数"]},
     {"id": "M-P2-a5", "req": "P2.a", "why": "结果里同一封信写两遍也照收 —— 后一份悄悄盖掉前一份", "file": "scripts/check/product-check-eval.ts", "find": "    if (byId.has(id)) throw new Error(`结果里信 ${id} 写了不止一次`)\n", "replace": "", "by": "test", "kills": ["抽查打分：结果里同一封信写两遍、写了不认得的信、少了信，都报错"]},
     {"id": "M-P2-a6", "req": "P2.a", "why": "给核对一方的那份带上了答案 —— 抽查量的是抄没抄答案", "file": "scripts/check/product-check-eval.ts", "find": "letters: set.letters.map(({ id, product, creator_posts, text }) => ({ id, product, creator_posts, text }))", "replace": "letters: set.letters", "by": "test", "kills": ["抽查打分：给核对一方的那份不带答案（没有 errors、traps）"]},
+    {"id": "M-P2-a7", "req": "P2.a", "why": "抽查集里答案的一段在信里找不到也不报错 —— 手改改坏了原文，那处错被静默记成漏，看着像核对一方退步", "file": "scripts/check/product-check-eval.ts", "find": "    if (lost.length) throw new Error(`抽查集里信 ${letter.id} 的答案有一段在信里找不到：「${lost[0]}」`)", "replace": "", "by": "test", "kills": ["抽查打分：抽查集里埋的错或真话有一段在信里找不到，报错点名，不静默记成漏"]},
     {
       "id": "M-U1-a",
       "req": "U9.a",

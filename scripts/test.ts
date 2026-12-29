@@ -2199,6 +2199,16 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
   eq('抽查打分：结果里同一封信写两遍、写了不认得的信、少了信，都报错',
     [thrownBy([{ id: 'L1', unsupported: [] }, { id: 'L1', unsupported: [] }]), thrownBy([{ id: 'L1', unsupported: [] }, { id: 'X', unsupported: [] }]), thrownBy([])],
     ['结果里信 L1 写了不止一次', '结果里的信 X 不在这一批里', '结果里没有信 L1'])
+  const evalWith = (quote: string, at: 'errors' | 'traps') => { try { scoreAnswers({ ...EVAL, letters: [{ ...EVAL.letters[0], [at]: [{ quote, type: 'n' }] }] }, [{ id: 'L1', unsupported: [] }]); return '' } catch (e) { return String((e as Error).message) } }
+  eq('抽查打分：抽查集里埋的错或真话有一段在信里找不到，报错点名，不静默记成漏',
+    [evalWith('holds 31L', 'errors'), evalWith('Ships in 3 days', 'traps'), evalWith('HOLDS 30l', 'errors')],
+    ['抽查集里信 L1 的答案有一段在信里找不到：「holds 31L」', '抽查集里信 L1 的答案有一段在信里找不到：「Ships in 3 days」', ''])
+  {
+    const file = JSON.parse(rf('docs/产品说法核对抽查集.json', 'utf8')) as { sets: Record<string, Parameters<typeof scoreAnswers>[0]> }
+    eq('抽查集文件里每一批的答案原文都在信里（三批都能打分）',
+      Object.entries(file.sets).map(([name, set]) => { try { scoreAnswers(set, set.letters.map(l => ({ id: l.id, unsupported: [] }))); return name } catch (e) { return `${name}: ${(e as Error).message}` } }),
+      Object.keys(file.sets))
+  }
   criterion('P2.f', 'P2.h', 'P2.i', 'P2.j')
 }
 {

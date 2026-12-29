@@ -14,7 +14,7 @@
  * - **抓到**：某条 `draft` 盖住那处错原文一半以上（同一段出现几次时取搭得最多的那一次），而且不比它宽太多（不超过那处错原文的 3 倍加 40 个字）。
  * - **标得太宽**：盖住了一半以上、但宽过上面那条线的（比如整封、整段标出来），不算抓到，另数一栏。
  * - **多报**：其余的（包括只搭上一点、盖不到一半的）；其中落在标好的「容易误报的真话」（`traps`）上的另数。只标了埋错里一小截的，会同时记成漏一处、多报一条。
- * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错。
+ * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错；抽查集里埋的错或真话有一段在信里找不到（手改改坏了原文），也直接报错。
  */
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -68,6 +68,9 @@ export function scoreAnswers(set: EvalSet, answers: unknown): Score {
     const text = normalizeText(letter.text)
     const errors = letter.errors.map(e => ({ ...e, norm: normalizeText(e.quote), at: spans(text, normalizeText(e.quote)) }))
     const traps = (letter.traps ?? []).map(t => spans(text, normalizeText(t.quote)))
+    // 答案里的一段在信里找不到（手改抽查集改坏了原文），不报错的话那处错永远盖不住、被静默记成「漏」（ADR-291）
+    const lost = [...errors.filter(e => e.at.length === 0).map(e => e.quote), ...(letter.traps ?? []).filter((_, i) => traps[i].length === 0).map(t => t.quote)]
+    if (lost.length) throw new Error(`抽查集里信 ${letter.id} 的答案有一段在信里找不到：「${lost[0]}」`)
     const flagged = flags.map(f => ({ draft: f.draft, norm: normalizeText(f.draft), at: spans(text, normalizeText(f.draft)) }))
     // 盖住埋的错一半以上才算标到了它（标一个字母不算）；标到了、又宽过上限的另数「标得太宽」
     const reaches = (f: typeof flagged[number], e: typeof errors[number]) => covered(f.at, e.at) * 2 >= e.norm.length
