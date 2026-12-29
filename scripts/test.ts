@@ -9478,6 +9478,8 @@ await group('d16-unknown-fields', () => {
 suite('D16', '任务对象上只认五个字段')
 {
   // 独立上下文先于实现写成：只读 D16.r 的原文、`unknownTaskFieldProblems` 的签名说明与测试基础设施，没有读函数体。
+  // 后来 D16.r 改成报错不写读到的值（ADR-288「同一处连着两轮：改设计」）：作者把「写着读到的值」那几处改成「不写值」，
+  // 值那一节换成一条「什么值都不写进报错」，别的断言原样留着。
   // 预期一律写成字面量，不拿产品常量（TASK_FIELDS）当预期 —— 那张表写错了，测试得红。
   // 照 d16-tasks：调用包一层，抛出变成一个显眼的值再比，一次抛出不拖垮后面的断言
   const attempt = <T>(run: () => T): T | string => {
@@ -9515,9 +9517,10 @@ suite('D16', '任务对象上只认五个字段')
   const occurrences = (s: string, word: string) => s.split(word).length - 1
   /** 写的是这一个字段，不是整个任务：JSON 的「"键":」写法只会从整个对象里来 */
   const dumpsWhole = (s: string): boolean => /"(keyword|dimension|platform)":/.test(s) || s.includes('plainword')
-  /** 同一句里：点名第 n 个任务、写着带引号的字段名、写着读到的值（JSON 写法），且不是把整个任务抄了进去 */
+  /** 同一句里：点名第 n 个任务、写着带引号的字段名、不写读到的值（text 是那个值的 JSON 写法），且不是把整个任务抄了进去 */
   const pointsAt = (got: string[] | string, n: number, key: string, text: string): boolean =>
-    Array.isArray(got) && got.some(s => names(s, n) && s.includes(q(key)) && s.includes(text) && !dumpsWhole(s))
+    Array.isArray(got) && got.some(s => names(s, n) && s.includes(q(key)) && !s.replace(q(key), '').includes(text)
+      && !dumpsWhole(s))
   const count = (got: string[] | string): number | string => (Array.isArray(got) ? got.length : got)
   const missList = (rows: readonly (readonly [string, string[] | string, ...unknown[]])[],
     pass: (got: string[], row: readonly unknown[]) => boolean) =>
@@ -9568,7 +9571,7 @@ suite('D16', '任务对象上只认五个字段')
   const typo = problems([tt('plainword'), ig('selfcare', { ig_rout: 'hashtag' })])
   eq('认不得的字段：拼错的 ig_rout 恰好一句，点名第 2 个任务（从 1 数），前面合规的任务不被点名',
     [count(typo), tally(typo, 2)], [1, [0, 1]])
-  ok('认不得的字段：点名 ig_rout 的那一句里写着带引号的字段名 "ig_rout" 与读到的值 "hashtag"',
+  ok('认不得的字段：点名 ig_rout 的那一句里写着带引号的字段名 "ig_rout"，不写读到的值 "hashtag"',
     pointsAt(typo, 2, 'ig_rout', '"hashtag"'))
   // 拼错的名字旁边还写着正确的 ig_route：两个都在，只报拼错的那个，不把它并进 ig_route
   const typoBeside = problems([tt('plainword'), ig('selfcare', { ig_route: 'reels', ig_rout: 'hashtag' })])
@@ -9576,7 +9579,7 @@ suite('D16', '任务对象上只认五个字段')
     [count(typoBeside), tally(typoBeside, 2), pointsAt(typoBeside, 2, 'ig_rout', '"hashtag"')], [1, [0, 1], true])
   // 拼错了必填字段：这里只说多出来的那个键；必填字段缺席由 taskListProblems 报
   const platfrom = problems([tt('plainword'), { keyword: 'selfcare', dimension: 'scene', platfrom: 'instagram' }])
-  eq('认不得的字段：platform 拼成 platfrom 时指出 "platfrom" 一处并写出读到的值',
+  eq('认不得的字段：platform 拼成 platfrom 时指出 "platfrom" 一处，不写读到的值',
     [count(platfrom), tally(platfrom, 2), pointsAt(platfrom, 2, 'platfrom', '"instagram"')], [1, [0, 1], true])
 
   // ── 按原字段名比较：区分大小写、不修剪空白 ──
@@ -9605,11 +9608,11 @@ suite('D16', '任务对象上只认五个字段')
       && spaced[0].includes('" platform"') && spacedTrail[0].includes('"platform "') && spaced[0] !== spacedTrail[0])
 
   // ── 空串字段名：按 JSON 写法写成 "" 才看得见 ──
-  // 拿同一处、字段名是 extra、读到同一个值的那一句当底：这一句里的 "" 比底那一句多，多出来的只能是字段名那一格
+  // 拿同一处、字段名是 extra 的那一句当底：这一句里的 "" 比底那一句多，多出来的只能是字段名那一格
   const emptyKey = problems([tt('plainword'), tt('selfcare', { '': 4711 })])
   const emptyBase = problems([tt('plainword'), tt('selfcare', { extra: 4711 })])
-  eq('认不得的字段：空串字段名恰好一句，点名第 2 个任务并写出读到的值',
-    [count(emptyKey), tally(emptyKey, 2), Array.isArray(emptyKey) && emptyKey.some(s => names(s, 2) && s.includes('4711'))],
+  eq('认不得的字段：空串字段名恰好一句，点名第 2 个任务，不写读到的值',
+    [count(emptyKey), tally(emptyKey, 2), Array.isArray(emptyKey) && emptyKey.some(s => names(s, 2) && !s.includes('4711'))],
     [1, [0, 1], true])
   ok('认不得的字段：空串字段名写成带引号的 ""，不是空着不写',
     Array.isArray(emptyKey) && Array.isArray(emptyBase) && emptyKey.length === 1 && emptyBase.length === 1
@@ -9629,23 +9632,23 @@ suite('D16', '任务对象上只认五个字段')
       pointsAt(proto, 2, 'toString', '4711'), pointsAt(proto, 2, 'hasOwnProperty', 'false')],
     [4, [0, 4], true, true, true, true])
 
-  // ── 同一个任务几个认不得的字段：各一句，各写各的字段名与值 ──
+  // ── 同一个任务几个认不得的字段：各一句，各写各的字段名 ──
   const several = problems([tt('plainword'),
     ig('selfcare', { ig_rout: 'hashtag', Platform: 'tiktok', ' platform': 'instagram', note: null, limit: 4711 })])
   const severalWant: [string, string][] = [['ig_rout', '"hashtag"'], ['Platform', '"tiktok"'], [' platform', '"instagram"'],
     ['note', 'null'], ['limit', '4711']]
   eq('认不得的字段：同一个任务有五个认不得的字段就恰好五句、句句不同，都点名这个任务',
     [count(several), tally(several, 2), Array.isArray(several) ? new Set(several).size : several], [5, [0, 5], 5])
-  eq('认不得的字段：同一个任务的每个认不得的字段，各有一句写着它自己的字段名与读到的值',
+  eq('认不得的字段：同一个任务的每个认不得的字段，各有一句写着它自己的字段名，不写读到的值',
     severalWant.filter(([key, text]) => !pointsAt(several, 2, key, text)).map(([key]) => key), [])
-  // 一句只说一个字段：带引号的字段名各只在自己那一句里出现，别的字段的值不混进来
+  // 一句只说一个字段：带引号的字段名各只在自己那一句里出现
   eq('认不得的字段：每个字段名只出现在自己那一句里，一句不把几个字段混在一起说',
     severalWant.map(([key]) => (Array.isArray(several) ? several.filter(s => s.includes(q(key))).length : several)),
     [1, 1, 1, 1, 1])
-  // 字段名与读到的值是同一个字符串：两格都得写，带引号的那个词至少出现两次
+  // 字段名与读到的值是同一个字符串：只写字段名那一格，带引号的那个词只出现一次
   const twin = problems([tt('plainword'), tt('selfcare', { remark: 'remark' })])
-  ok('认不得的字段：字段名与读到的值是同一个字符串时两格都写出（带引号的词出现两次）',
-    Array.isArray(twin) && twin.length === 1 && names(twin[0], 2) && occurrences(twin[0], '"remark"') >= 2)
+  ok('认不得的字段：字段名与读到的值是同一个字符串时只写字段名（带引号的词出现一次）',
+    Array.isArray(twin) && twin.length === 1 && names(twin[0], 2) && occurrences(twin[0], '"remark"') === 1)
 
   // ── 好坏相间，一直到两位数的序号：每个坏任务都报，合规的不点名 ──
   // 第 5、11 个是同一个对象（JSON.parse 不会产出同一个引用，可按值找序号的写法在内容相同时一样错：第 2、12 个内容相同）；
@@ -9668,7 +9671,7 @@ suite('D16', '任务对象上只认五个字段')
   ])
   eq('认不得的字段：十三个任务好坏相间时，第 2、5、11、12 个各被点名一句，合规的九个一个都不点名',
     [count(mixed), tally(mixed, 13)], [4, [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0]])
-  eq('认不得的字段：两位数序号的任务（第 11、12 个）那一句里写着自己的字段名与读到的值',
+  eq('认不得的字段：两位数序号的任务（第 11、12 个）那一句里写着自己的字段名，不写读到的值',
     [pointsAt(mixed, 2, 'ig_rout', '"hashtag"'), pointsAt(mixed, 5, 'region', '"US"'),
       pointsAt(mixed, 11, 'region', '"US"'), pointsAt(mixed, 12, 'ig_rout', '"hashtag"')],
     [true, true, true, true])
@@ -9679,51 +9682,28 @@ suite('D16', '任务对象上只认五个字段')
       pointsAt(allBad, 2, 'three', '63'), pointsAt(allBad, 3, 'four', '64')],
     [4, [1, 2, 1], true, true, true, true])
 
-  // ── 读到的值按 JSON 写法 ──
-  // 「写着读到的值」只查子串的话，句子里本来就有的字（null、数字）就能满足它。照 d16-tasks 的办法：
-  // 同一处（第 2 个任务的 extra）读到别的值的那一句当底，这一行的值的写法在自己那一句里出现得比底那一句多，
-  // 多出来的只能是读到的值那一格。底取读到 "selfcare" 的那一句；"selfcare" 那一行自己拿读到 4711 的那一句当底
+  // ── 读到的值不写进报错：不管是什么类型、嵌得多深、是不是 JSON 写得出的数，都恰好一句，只点名任务与字段 ──
+  let deep: unknown = 0
+  for (let i = 0; i < 200_000; i++) deep = [deep]
+  // 每个值都取一个句子里本来不会有的写法：照 JSON 写出来就能在句子里认出它
   const values: [string, unknown, string][] = [
-    ['字符串', 'selfcare', '"selfcare"'],
-    ['空串', '', '""'],
-    ['只含空白的字符串', ' \t', '" \\t"'],
-    ['null', null, 'null'],
+    ['字符串', 'selfcare-value', 'selfcare-value'],
     ['数字', 4711, '4711'],
-    ['数字 0', 0, '0'],
     ['小数', 0.25, '0.25'],
     ['true', true, 'true'],
-    ['false', false, 'false'],
-    ['对象', { a: 1, b: 'x' }, '{"a":1,"b":"x"}'],
-    ['空对象', {}, '{}'],
-    ['数组', [1, 'x', null], '[1,"x",null]'],
-    ['空数组', [], '[]'],
-    ['嵌套', { list: [{ deep: true }] }, '{"list":[{"deep":true}]}'],
+    ['null', null, 'null'],
+    ['对象', { inner: 'x9' }, 'inner'],
+    ['数组', ['x8', 97], 'x8'],
+    ['嵌到二十万层的数组', deep, '[['],
+    ['超出范围的数（1e400 读进来是 Infinity）', JSON.parse('1e400'), 'null'],
+    ['数组里的 -1e400', [JSON.parse('-1e400')], 'null'],
   ]
+  // 嵌得极深的那个直接调：形状照会先栈溢出
   const valueGot = values.map(([name, value, text]) =>
-    [name, problems([tt('plainword'), tt('second', { extra: value })]), text] as const)
-  eq('认不得的字段：读到的值不管是什么类型，都恰好一句，点名第 2 个任务与带引号的字段名',
-    missList(valueGot, got => got.length === 1 && names(got[0], 2) && !names(got[0], 1) && got[0].includes('"extra"')
-      && !dumpsWhole(got[0])), [])
-  const valueSentence = (got: string[] | string) => (Array.isArray(got) ? got.find(s => names(s, 2)) : undefined)
-  const valueBase = (text: string) =>
-    valueSentence(valueGot.find(r => r[2] === (text === '"selfcare"' ? '4711' : '"selfcare"'))![1])
-  eq('认不得的字段：读到的值按 JSON 写法写出（字符串带引号、null、数字、布尔、对象、数组），那一格随读到的值变',
-    missList(valueGot, (got, row) => {
-      const s = valueSentence(got), base = valueBase(row[2] as string)
-      return s !== undefined && base !== undefined && occurrences(s, row[2] as string) > occurrences(base, row[2] as string)
-    }), [])
-  // 字符串带引号才分得出：文字 7 与数字 7、文字 null 与 null、文字 true 与 true
-  const lookalikes: [string, unknown, unknown, string][] = [
-    ['文字 7 与数字 7', '7', 7, '"7"'], ['文字 null 与 null', 'null', null, '"null"'],
-    ['文字 true 与 true', 'true', true, '"true"'],
-  ]
-  eq('认不得的字段：读到的字符串带引号，与长得一样的数字、null、布尔写出来不是同一句',
-    lookalikes.filter(([, text, raw, quoted]) => {
-      const a = problems([tt('plainword'), tt('second', { extra: text })])
-      const b = problems([tt('plainword'), tt('second', { extra: raw })])
-      return !(Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1
-        && a[0].includes(quoted) && !b[0].includes(quoted) && a[0] !== b[0])
-    }).map(([name]) => name), [])
+    [name, attempt(() => unknownTaskFieldProblems([tt('plainword'), tt('second', { extra: value })])), text] as const)
+  eq('认不得的字段：读到的值不管是什么（字符串、数、布尔、null、对象、数组、嵌得极深、超出范围的数），都恰好一句、点名第 2 个任务与 "extra"，不写这个值、不抛出',
+    missList(valueGot, (got, row) => got.length === 1 && names(got[0], 2) && !names(got[0], 1) && got[0].includes('"extra"')
+      && !got[0].includes(row[2] as string) && !dumpsWhole(got[0])), [])
 
   // ── 不删掉它接着跑、不当成名字相近的字段：传入值原样留着 ──
   const kept = [tt('plainword'), ig('selfcare', { ig_rout: 'hashtag', Platform: 'tiktok', ' platform': 'x', '': 0 })]
@@ -9743,19 +9723,6 @@ suite('D16', '任务对象上只认五个字段')
   const frozenFine = problems(deepFreeze([tt('plainword'), ig('selfcare', { ig_route: 'hashtag', as_hashtag: true })]))
   eq('认不得的字段：冻住的任务列表照常校验，不因为想改它而抛出',
     [JSON.stringify(frozen) === JSON.stringify(keptGot), count(frozen), frozenFine], [true, 4, []])
-  // 读到的值嵌得极深（JSON 写得出、现实配置不会这样写）：照实说写不出，不带着调用栈崩掉入口。直接调，形状照会先栈溢出
-  let deep: unknown = 0
-  for (let i = 0; i < 200_000; i++) deep = [deep]
-  const deepGot = attempt(() => unknownTaskFieldProblems([tt('plainword'), tt('deepword', { nest: deep })]))
-  eq('认不得的字段：读到的值嵌到二十万层时照样交回一句、点名第 2 个任务与这个字段，不抛出',
-    Array.isArray(deepGot) && deepGot.length === 1 && deepGot[0].includes('任务 2') && deepGot[0].includes('"nest"'), true)
-  // 1e400 读进来是 Infinity，JSON 写出来是 null：照实说写不出，不报成「读到的值是 null」（与真写了 null 分得开）
-  const outOfRange = unknownTaskFieldProblems([tt('plainword'),
-    tt('rangeword', { huge: JSON.parse('1e400'), inside: [1, JSON.parse('-1e400')], plain: null })])
-  eq('认不得的字段：读到的值含超出范围的数时照实说写不出，不报成 null；真写了 null 的照常写 null',
-    [outOfRange.length, outOfRange.map(line => line.includes('写不出来') && !line.includes('读到的值是 null')),
-      outOfRange.some(line => line.includes('"plain"') && line.includes('读到的值是 null'))],
-    [3, [true, true, false], true])
   eq('认不得的字段：本组每一次调用前后，传入的值连键带值都没变', rewritten, [])
   criterion('D16.r')
 }

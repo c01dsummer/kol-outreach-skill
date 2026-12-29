@@ -1,6 +1,6 @@
 {
   "$comment": "编号的唯一真相来源。docs/SPEC.md 是它的渲染，两者不一致以本文件为准。content_hash 是派生字段，由 spec-sync --write 写，不要手改 —— 改了需求不回写，npm run check 当场变红。字段含义见 process/1-REQUIREMENTS.md。",
-  "content_hash": "f70ceac9794d",
+  "content_hash": "8ea27f62f01f",
   "categories": {
     "P": "红线 —— 不参与任何取舍",
     "S": "范围 —— 明确不做什么",
@@ -1452,7 +1452,7 @@
         },
         {
           "id": "D16.r",
-          "text": "每个任务对象上只认 keyword、dimension、platform、ig_route、as_hashtag 这五个字段，按原字段名比较，区分大小写、不修剪空白；出现了别的字段（包括拼错的，比如 ig_rout、Platform）时任务列表不合规：每个认不得的字段各指出一处，写明第几个任务（从 1 数，同任务标签）、字段名与读到的值（都按 JSON 写法；读到的值嵌得太深，或含超出范围的数（比如 1e400，读进来不是有限的数，按 JSON 只能写成 null），按 JSON 写不出来时照实说写不出来，仍指出这一处，不抛出）。不把它当成名字相近的哪个字段，也不删掉它接着跑。不是对象的项只照 D16.b 指出。这一条只由 collect 与 probe 查（D16.s–v）：D16 正文与别处（如 D26.b）说的「D16 合规」指 D16.a–e，render、enrich 与反馈模板读到的任务对象不因认不得的字段被拒。"
+          "text": "每个任务对象上只认 keyword、dimension、platform、ig_route、as_hashtag 这五个字段，按原字段名比较，区分大小写、不修剪空白；出现了别的字段（包括拼错的，比如 ig_rout、Platform）时任务列表不合规：每个认不得的字段各指出一处，写明第几个任务（从 1 数，同任务标签）、字段名（按 JSON 写法，带引号）；不写读到的值。不把它当成名字相近的哪个字段，也不删掉它接着跑。不是对象的项只照 D16.b 指出。这一条只由 collect 与 probe 查（D16.s–v）：D16 正文与别处（如 D26.b）说的「D16 合规」指 D16.a–e，render、enrich 与反馈模板读到的任务对象不因认不得的字段被拒。"
         },
         {
           "id": "D16.s",
