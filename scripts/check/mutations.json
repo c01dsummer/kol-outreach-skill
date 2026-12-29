@@ -24673,14 +24673,14 @@
     {
       "id": "M-P2-s12",
       "req": "P2.f",
-      "why": "作品文案查过了也不拿来对，一律说成没查过",
+      "why": "作品文案查过了也不拿来对，查过的一律说成原文对不上",
       "file": "scripts/lib/draft-sources.ts",
       "find": "    fields = states.flatMap(state => state.kind === 'text' ? [state.text] : [])",
       "replace": "    fields = []",
       "by": "test",
       "kills": [
         "P2.f 分三段、要看的在前：原文对不上（博主资料与产品事实）、没登记的、信里已没有的在「要看」，按在信里出现的先后；对得上的并排原文（不分大小写、空白合并、弯直单双引号同等、长短破折号同连字符，作品文案任一条，产品事实任一条）；登记成 self 的单列；问候与落款也要登记",
-        "P2.f 对账：作品查过、唯一一条文案是空串时，登记成作品文案的原文是「原文对不上」（查过，不是没查过）"
+        "P2.f 作品任一条（renderHtml）：原文在 alice 第二条作品文案里时照样对得上，那一行仍以「要看：无」开头"
       ]
     },
     {
@@ -36327,6 +36327,18 @@
       "by": "test",
       "kills": [
         "P2.h 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算"
+      ]
+    },
+    {
+      "id": "M-P2-s90",
+      "req": "P2.f",
+      "why": "旧名单里分不清的空串文案不算查过，唯一一条文案是空串的人说成没查过",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "  text: true, not_written: true, unclear: true, not_fetched: false, broken: false,",
+      "replace": "  text: true, not_written: true, unclear: false, not_fetched: false, broken: false,",
+      "by": "test",
+      "kills": [
+        "P2.f 对账：作品查过、唯一一条文案是空串时，登记成作品文案的原文是「原文对不上」（查过，不是没查过）"
       ]
     },
     {
