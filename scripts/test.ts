@@ -246,6 +246,7 @@ const GROUPS: readonly Group[] = [
   { id: 'p2-draft-sources', needs: [] },
   { id: 'p2-sources-isolated', needs: [] },
   { id: 'p2-sources-isolated-entry', needs: [] },
+  { id: 'p2-product-check-isolated', needs: [] },
   { id: 'd4-memory', needs: [] },
   { id: 'd4-task-lock', needs: [] },
   { id: 'd4-task-lock-race', needs: [] },
@@ -3565,6 +3566,1046 @@ ok('P2.h 草稿一个字节不改（renderHtml）：调完 renderHtml 之后传�
   same(person(list, 'bob').draft_sources, clone(BOB_SOURCES), 'bob 的登记')
 }))
 criterion('P2.f', 'P2.h')
+} finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
+})
+// 开发信产品说法核对（P2.i、P2.j）的隔离重写（ADR-290 第九节）：断言、素材、期望值出自只读准入读物包的会话
+// （项目文件 redline-rewrite/p2ij-isolated/，哈希见 ADR-290 第九节）。搬入时只换了接线，由脚本做、不是手改：
+// 模块改用本文件的相对 import、node 内置模块改成动态 import、入口用仓库的 prebuiltCommand 起、经本文件的 spawnSync（ADR-219）、
+// 临时目录记下来组末删、导出的 export 去掉、外面包一层函数。每条断言照原样是一段函数，外层逐条交给 ok 报红。
+const productCheckIsolatedKit = async () => {
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = await import('node:fs')
+const { tmpdir } = await import('node:os')
+const { join } = await import('node:path')
+const { isDeepStrictEqual } = await import('node:util')
+const { inflateRawSync } = await import('node:zlib')
+// ───────────────────────────── 接线，搬入时换掉 ─────────────────────────────
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+
+const PC: any = await import('./lib/product-check.js')
+const REVIEW: any = await import('./lib/review.js')
+const PROJ: any = await import('./lib/review-projection.js')
+const PIPE: any = await import('./lib/pipeline.js')
+const REPORT: any = await import('./lib/report.js')
+const ROWS: any = await import('./lib/rows.js')
+const CSV: any = await import('./lib/csv.js')
+const XLSX: any = await import('./lib/xlsx.js')
+const LEASE: any = await import('./lib/write-lease.js')
+const BC: any = await import('./lib/brand-calibration.js')
+
+/** 极小的登记器（接线，搬入时换掉）：claims 是这条断言验的判据编号。 */
+interface Check { name: string; claims: string[]; fn: () => void | Promise<void> }
+const checks: Check[] = []
+const check = (name: string, claims: string[], fn: () => void | Promise<void>): void => { checks.push({ name, claims, fn }) }
+const show = (v: unknown): string => { try { return JSON.stringify(v) } catch { return String(v) } }
+const ok = (cond: unknown, msg: string): void => { if (!cond) throw new Error(msg) }
+const eq = (actual: unknown, expected: unknown, msg: string): void => {
+  if (!isDeepStrictEqual(actual, expected)) throw new Error(`${msg}\n  实际：${show(actual)}\n  应是：${show(expected)}`)
+}
+
+const temps: string[] = []
+const tmp = (tag: string): string => { const d = mkdtempSync(join(tmpdir(), `p2ij-${tag}-`)); temps.push(d); return d }
+
+/**
+ * 拿着锁的任务目录（接线）：`writeAgentReviewDocument` 只收 `TaskDir`。照签名的正路先 `lockTaskDir`；
+ * 拿不到就退回成只在类型上算数的普通路径。锁到本进程结束才放，所以每条断言用自己的临时目录。
+ */
+const lockedDir = (tag: string): string => {
+  const dir = tmp(tag)
+  try { LEASE.lockTaskDir('p2ij-test', dir, { create: true }) } catch { /* 接线兜底：照普通路径用 */ }
+  return dir
+}
+
+/**
+ * 起 render 入口（接线，搬入时换掉）。包里看不到 package.json，只知道入口是 scripts/render.ts、参数是 `--dir <任务目录>`。
+ * 这里用跑本文件的同一个 node 与同一套启动参数（process.execArgv，tsx 之类的加载器在里面）去起它；
+ * 要换别的起法，设 RENDER_RUNNER 为一个 JSON 数组（命令与前置参数），后面会接上 `<入口路径> --dir <目录>`。
+ * 当前目录设成一次性的沙盒：跨任务记忆 memory/creators.json 按进程当前目录找（output-format.md），不碰真的记忆。
+ */
+interface Run { status: number | null; stdout: string; stderr: string; dir: string; sandbox: string; read(name: string): string; bytes(name: string): Buffer; has(name: string): boolean }
+const startRender = (files: Record<string, string>): Run => {
+  const sandbox = tmp('entry')
+  const dir = join(sandbox, 'output', 'demo')
+  mkdirSync(dir, { recursive: true })
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  const env: Record<string, string | undefined> = { ...process.env }
+  delete env.KOL_TEST_OBSERVER_EVENTS
+  delete env.TIKHUB_API_KEY
+  const [exe, argv] = prebuiltCommand([join(ROOT, 'scripts', 'render.ts'), '--dir', dir])
+  const r = spawnSync(exe, argv, { cwd: sandbox, env, encoding: 'utf8', timeout: 180_000 })
+  if (r.error) throw new Error(`接线：起不了 render 入口：${String(r.error)}`)
+  return {
+    status: r.status, stdout: r.stdout, stderr: r.stderr, dir, sandbox,
+    read: (name) => readFileSync(join(dir, name), 'utf8'),
+    bytes: (name) => readFileSync(join(dir, name)),
+    has: (name) => existsSync(join(dir, name)),
+  }
+}
+
+/** 读 CSV（接线）：去 BOM，认双引号包裹与两个引号。 */
+const parseCsv = (text: string): string[][] => {
+  const s = text.replace(/^\uFEFF/, '')
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', quoted = false
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (quoted) {
+      if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++ } else quoted = false } else cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === ',') { row.push(cell); cell = '' }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++
+      row.push(cell); cell = ''; rows.push(row); row = []
+    } else cell += ch
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row) }
+  return rows
+}
+
+/** 读 XLSX 里全部文件的文字（接线）：按 zip 的中央目录逐个解开，拼成一段。 */
+const xlsxText = (buf: Buffer): string => {
+  let eocd = -1
+  for (let i = buf.length - 22; i >= 0; i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break }
+  if (eocd < 0) throw new Error('接线：这不是 zip（找不到中央目录结尾）')
+  const count = buf.readUInt16LE(eocd + 10)
+  let at = buf.readUInt32LE(eocd + 16)
+  const parts: string[] = []
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(at) !== 0x02014b50) throw new Error('接线：zip 中央目录读不下去')
+    const method = buf.readUInt16LE(at + 10)
+    const size = buf.readUInt32LE(at + 20)
+    const nameLen = buf.readUInt16LE(at + 28), extraLen = buf.readUInt16LE(at + 30), commentLen = buf.readUInt16LE(at + 32)
+    const local = buf.readUInt32LE(at + 42)
+    const name = buf.toString('utf8', at + 46, at + 46 + nameLen)
+    const dataAt = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28)
+    const raw = buf.subarray(dataAt, dataAt + size)
+    parts.push(`\n[${name}]\n` + (method === 0 ? raw : inflateRawSync(raw)).toString('utf8'))
+    at += 46 + nameLen + extraLen + commentLen
+  }
+  return parts.join('')
+}
+
+// ───────────────────────────── 看报告用的小工具 ─────────────────────────────
+
+const LABEL = '产品说法核对：'
+/** 这一行行尾那句说明，出自 output-format.md（需求原文没有这句）；有就去掉，没有就照原样比。 */
+const DOC_TAIL = '（助手对照已证实的产品事实逐句核的，准不准请自己看）'
+const NOT_CHECKED = '没核', NONE_FOUND = '无', GONE = '信里已经没有这段', NO_FACTS = '任务里没有已证实的产品事实可对'
+
+const decode = (s: string): string => s
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ')
+  .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#([0-9]+);/g, (_m, d) => String.fromCodePoint(parseInt(d, 10)))
+  .replace(/&amp;/g, '&')
+const untag = (s: string): string => decode(s.replace(/<[^>]*>/g, ''))
+
+/** 带 data-product-check="lines" 的那几个元素各自里面的 HTML 原文（output-format.md 写明这一行带这个属性）。 */
+const lineElements = (page: string): string[] => {
+  const out: string[] = []
+  const open = /<([a-zA-Z][a-zA-Z0-9]*)\b[^<>]*\sdata-product-check="lines"[^<>]*>/g
+  let m: RegExpExecArray | null
+  while ((m = open.exec(page))) {
+    const start = m.index + m[0].length
+    const tag = new RegExp('<(/?)' + m[1] + '\\b[^<>]*>', 'gi')
+    tag.lastIndex = start
+    let depth = 1, end = page.length, t: RegExpExecArray | null
+    while ((t = tag.exec(page))) { depth += t[1] ? -1 : 1; if (depth === 0) { end = t.index; break } }
+    out.push(page.slice(start, end))
+  }
+  return out
+}
+/** 一行里「产品说法核对：」后面的字：去标签、还原转义、空白合并、去掉行尾那句说明。 */
+const bodyOf = (inner: string): string => {
+  let text = untag(inner).replace(/\s+/g, ' ').trim()
+  const at = text.indexOf(LABEL)
+  if (at >= 0) text = text.slice(at + LABEL.length)
+  const tail = text.indexOf(DOC_TAIL)
+  if (tail >= 0) text = text.slice(0, tail)
+  return text.trim()
+}
+const bodies = (page: string): string[] => lineElements(page).map(bodyOf)
+const onlyBody = (page: string): string => {
+  const all = bodies(page)
+  ok(all.length === 1, `应恰好出一行「产品说法核对：」，实际 ${all.length} 行`)
+  return all[0]
+}
+/** 没有已证实的产品事实时前面那句拿掉以后剩下的。 */
+const afterNoFacts = (body: string): string => body.slice(NO_FACTS.length).replace(/^[\s：:，,。；;]+/, '')
+const reEsc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/**
+ * 一条的写法：「信里那段」（理由）。需求原文里的「」是不是印出来的字没写清，这里带不带「」都认，（理由）必须在；
+ * `gone` 为真时后面必须注明「信里已经没有这段」（外面套不套括号都认），为假时后面不许有别的字。
+ */
+const entryRe = (draft: string, why: string, gone: boolean): RegExp => new RegExp(
+  '^(?:「' + reEsc(draft) + '」|' + reEsc(draft) + ')\\s*（' + reEsc(why) + '）' + (gone ? '\\s*[（(]?' + GONE + '[）)]?' : '') + '$')
+const partsOf = (body: string): string[] => body.split('；').map((p) => p.trim())
+const expectEntries = (body: string, expected: Array<[string, string, boolean]>, what: string): void => {
+  const parts = partsOf(body)
+  ok(parts.length === expected.length, `${what}：应有 ${expected.length} 条、用「；」隔开，实际这一行是：${body}`)
+  expected.forEach(([d, w, gone], i) => ok(entryRe(d, w, gone).test(parts[i]),
+    `${what}：第 ${i + 1} 条应是「${d}」（${w}）${gone ? '并注明' + GONE : '（不注明' + GONE + '）'}，实际是：${parts[i]}`))
+}
+
+// ───────────────────────────── 夹具 ─────────────────────────────
+
+const KEY = 'tiktok:alice'
+const DRAFT = [
+  'Subject: A bottle for your trail runs',
+  '',
+  'Hi Alice,',
+  '',
+  'Our bottle keeps water cold for 48 hours and ships free across the US.',
+  'It costs {price} and comes with a {warranty} warranty.',
+  '',
+  'Best, Yu',
+].join('\n')
+const FACTS = ['The 40oz bottle keeps water cold for 48 hours.', 'Free shipping on orders over $50.']
+const WHY_TOKEN = 'WHYTOKEN-zq'
+const C1 = { draft: 'keeps water cold for 48 hours', why: `资料里 48 小时是 40oz 那款 ${WHY_TOKEN}` }
+const C2 = { draft: 'ships free across the US', why: '资料只说满 50 美元包邮' }
+const C_GONE = { draft: 'lifetime replacement guarantee', why: '资料里没有保修承诺' }
+const CHECK = { unsupported: [C1, C2] }
+
+const review = (extra: Record<string, unknown> = {}, key = KEY): Record<string, unknown> => ({
+  account_keys: [key],
+  eligibility: '合格',
+  adoption_priority: '优先联系',
+  observed_content: '读了简介与一条搜索命中的作品文案',
+  work_evidence: '搜索命中作品：越野跑补水测评',
+  natural_integration: '越野跑补水的镜头里可以自然出现水壶',
+  mismatch_risk: '没看画面与评论',
+  fit: '✅',
+  fit_reason: '测评户外装备',
+  outreach_draft: DRAFT,
+  reviewed_at: '2026-10-02T00:00:00Z',
+  ...extra,
+})
+const document = (reviews: Record<string, unknown>): any => ({ version: 1, updated_at: '2026-10-02T00:00:00Z', reviews, rounds: [] })
+const docWith = (productCheck: unknown): any => document({ [KEY]: review({ product_check: productCheck }) })
+
+/** 名单里的一条（照 output-format.md 最小任务目录那条写），再带上排过序才有的分层与分数。 */
+const creator = (extra: Record<string, unknown> = {}): any => ({
+  platform: 'tiktok', handle: 'alice', nickname: 'Alice', followers: 80000, bio: 'Tech reviews',
+  bio_links: [], verified: false, profile_url: 'https://www.tiktok.com/@alice',
+  source_keyword: 'portable charger', source_dimension: 'category', source_tasks: [0],
+  ...extra,
+})
+const card = (extra: Record<string, unknown> = {}): any => creator({
+  fit: '✅', fit_reason: '测评户外装备', tier: 'A', score: 60, review_status: '已评',
+  eligibility: '合格', adoption_priority: '优先联系', effective_priority: '优先联系',
+  observed_content: '读了简介', work_evidence: '搜索命中作品', natural_integration: '补水镜头', mismatch_risk: '没看评论',
+  outreach_draft: DRAFT,
+  ...extra,
+})
+
+/** 形状不合 P2.i 的写法。`key` 是报错里该点到的键；`item` 是坏的那一项从 0 数的下标。取值里特意不带数字。 */
+const BAD: Array<{ label: string; value: unknown; key?: string; item?: number }> = [
+  { label: '整个不是对象（null）', value: null },
+  { label: '整个不是对象（字符串）', value: 'checked' },
+  { label: '整个不是对象（数组）', value: [] },
+  { label: '没有 unsupported', value: {}, key: 'unsupported' },
+  { label: '多出不认得的键 note', value: { unsupported: [], note: 'x' }, key: 'note' },
+  { label: 'unsupported 不是数组（对象）', value: { unsupported: {} }, key: 'unsupported' },
+  { label: 'unsupported 不是数组（字符串）', value: { unsupported: 'none' }, key: 'unsupported' },
+  { label: 'unsupported 不是数组（null）', value: { unsupported: null }, key: 'unsupported' },
+  { label: '某项不是对象（字符串）', value: { unsupported: ['claim'] }, item: 0 },
+  { label: '某项不是对象（null）', value: { unsupported: [null] }, item: 0 },
+  { label: '某项不是对象（数组）', value: { unsupported: [[]] }, item: 0 },
+  { label: '某项多出不认得的键 quote', value: { unsupported: [{ draft: 'a claim', why: 'no basis', quote: 'x' }] }, key: 'quote', item: 0 },
+  { label: '某项缺 draft', value: { unsupported: [{ why: 'no basis' }] }, key: 'draft', item: 0 },
+  { label: '某项缺 why', value: { unsupported: [{ draft: 'a claim' }] }, key: 'why', item: 0 },
+  { label: '某项 draft 是空字符串', value: { unsupported: [{ draft: '', why: 'no basis' }] }, key: 'draft', item: 0 },
+  { label: '某项 why 是空字符串', value: { unsupported: [{ draft: 'a claim', why: '' }] }, key: 'why', item: 0 },
+  { label: '某项 draft 不是字符串', value: { unsupported: [{ draft: true, why: 'no basis' }] }, key: 'draft', item: 0 },
+  { label: '某项 why 不是字符串', value: { unsupported: [{ draft: 'a claim', why: ['no basis'] }] }, key: 'why', item: 0 },
+]
+const GOOD: Array<{ label: string; value: unknown }> = [
+  { label: '核过、没找到（空数组）', value: { unsupported: [] } },
+  { label: '一条', value: { unsupported: [C1] } },
+  { label: '两条', value: { unsupported: [C1, C2] } },
+]
+
+const thrown = (fn: () => unknown): any => { try { fn() } catch (e) { return e ?? new Error('抛了个空值') } return undefined }
+const problemText = (e: any): string => (Array.isArray(e?.problems) ? e.problems.join('\n') : '') + '\n' + String(e?.message ?? e)
+
+// ───────────────────────────── 入口级：任务目录 ─────────────────────────────
+
+/** output-format.md「能导出的最小任务目录」那份 task.json。 */
+const taskJson = (extra: Record<string, unknown> = {}): any => ({
+  product: 'demo', market: 'US', target_count: 1,
+  tasks: [
+    { keyword: 'portable charger', dimension: 'category', platform: 'tiktok' },
+    { keyword: 'power bank', dimension: 'category', platform: 'instagram' },
+  ],
+  done: [0], answered: { '0': 1 }, found: { '0': 1 }, offsets: { '0': 0 }, pages: { '0': 1 },
+  created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
+  ...extra,
+})
+/** 带两条已证实的产品事实、一条品牌偏好的校准；version 用导出的函数按内容算（D20.f）。 */
+const calibration = (): any => {
+  const body = {
+    target_creator_types: ['户外跑者'], tone_aesthetic: ['自然'], natural_scenarios: ['越野跑补水'], negative_signals: ['纯搬运'],
+    sources: [
+      { source: '商品页', kind: 'verified_product_fact', detail: FACTS[0] },
+      { source: '用户口述', kind: 'brand_preference', detail: '偏好户外博主' },
+      { source: '商品页', kind: 'verified_product_fact', detail: FACTS[1] },
+    ],
+  }
+  return { version: BC.calibrationContentVersion(body), ...body }
+}
+const legacyRow = (extra: Record<string, unknown> = {}): any => creator({ fit: '✅', fit_reason: '测评充电宝', ...extra })
+
+const cache = new Map<string, Run>()
+const once = (name: string, make: () => Run): Run => { if (!cache.has(name)) cache.set(name, make()); return cache.get(name)! }
+const files = (task: any, creators: any[], reviewDoc?: unknown): Record<string, string> => ({
+  'task.json': JSON.stringify(task),
+  'creators.json': JSON.stringify(creators),
+  ...(reviewDoc === undefined ? {} : { 'agent-review.json': typeof reviewDoc === 'string' ? reviewDoc : JSON.stringify(reviewDoc, null, 2) }),
+})
+
+/** 文档里那个最小任务目录，原样：只用来取一份真的 meta.json 给 renderHtml 当第二个参数。 */
+const runBase = (): Run => once('base', () => startRender(files(taskJson(), [legacyRow()])))
+const baseMeta = (): any => {
+  const run = runBase()
+  if (run.status !== 0 || !run.has('meta.json')) throw new Error(`接线：照 output-format.md 的最小任务目录起 render 没成（退出 ${run.status}），拿不到 meta.json：\n${run.stderr}`)
+  return JSON.parse(run.read('meta.json'))
+}
+/** 有已证实的产品事实；评审带两条在信里的、一条信里已经没有的。 */
+const E1_CHECK = { unsupported: [C1, C_GONE, C2] }
+const runListed = (): Run => once('listed', () => {
+  const cal = calibration()
+  return startRender(files(taskJson({ brand_calibration: cal }), [legacyRow()],
+    document({ [KEY]: review({ product_check: E1_CHECK, brand_calibration_version: cal.version }) })))
+})
+/** 任务里没有校准（一条已证实的产品事实都没有）；评审核过、没找到。 */
+const runNoFacts = (): Run => once('nofacts', () => startRender(files(taskJson(), [legacyRow()],
+  document({ [KEY]: review({ product_check: { unsupported: [] } }) }))))
+/** 有产品事实；正本那条评审没带 product_check，旧名单上却留着一份上次的投影。 */
+const runNotChecked = (): Run => once('notchecked', () => {
+  const cal = calibration()
+  return startRender(files(taskJson({ brand_calibration: cal }), [legacyRow({ outreach_draft: DRAFT, product_check: CHECK })],
+    document({ [KEY]: review({ brand_calibration_version: cal.version }) })))
+})
+/** 正本里 product_check 写坏：第二项多出一个不认得的键。 */
+const BAD_REVIEW_TEXT = JSON.stringify(document({ [KEY]: review({ product_check: { unsupported: [C1, { draft: 'ships free', why: 'no basis', note: 'x' }] } }) }), null, 2)
+const runRejected = (): Run => once('rejected', () => startRender(files(taskJson(), [legacyRow()], BAD_REVIEW_TEXT)))
+
+const page = (creators: any[], options?: unknown): string => REPORT.renderHtml(creators, baseMeta(), options)
+const REVIEW_MODE = { mode: 'review', filters: 'dual', facts: FACTS }
+
+// ═════════════════════════════ P2.i · 库级 ═════════════════════════════
+
+check('P2.i 合规的 product_check（空数组、一条、多条）校验不报问题', ['P2.i'], () => {
+  for (const g of GOOD) eq(PC.productCheckProblems(g.value, 'reviews.alice.product_check'), [], `合规写法「${g.label}」不该报问题`)
+})
+
+check('P2.i 形状不合（不是对象、缺 unsupported、多出键、unsupported 不是数组、项不是对象、项多出键、缺 draft 或 why、不是非空字符串）时校验报出问题', ['P2.i'], () => {
+  for (const b of BAD) {
+    const problems = PC.productCheckProblems(b.value, 'reviews.alice.product_check')
+    ok(Array.isArray(problems) && problems.length > 0, `「${b.label}」应报出问题，实际：${show(problems)}`)
+  }
+})
+
+check('P2.i 形状不合时报的问题点到是哪个键（unsupported、draft、why 或多出的那个键名）', ['P2.i'], () => {
+  for (const b of BAD) {
+    if (!b.key) continue
+    const text = PC.productCheckProblems(b.value, 'reviews.alice.product_check').join('\n')
+    ok(text.includes(b.key), `「${b.label}」的问题里应点到键 ${b.key}，实际：${text}`)
+  }
+})
+
+check('P2.i 形状不合时报的问题带上它在正本里的位置（传进去的 at）〔假设〕', ['P2.i'], () => {
+  const at = 'reviews.somewhere-unique.product_check'
+  for (const b of BAD) {
+    const text = PC.productCheckProblems(b.value, at).join('\n')
+    ok(text.includes(at), `「${b.label}」的问题里应带位置 ${at}，实际：${text}`)
+  }
+})
+
+check('P2.i 形状不合时报的问题点到是第几项：坏在第一项与坏在第三项，报出的项号不同且各自对得上〔假设〕', ['P2.i'], () => {
+  const good = { draft: 'a claim', why: 'no basis' }
+  const bad = { draft: 'a claim', why: '' }
+  const at = 'reviews.alice.product_check'
+  const first = PC.productCheckProblems({ unsupported: [bad, good, good] }, at).join('\n')
+  const third = PC.productCheckProblems({ unsupported: [good, good, bad] }, at).join('\n')
+  ok(first !== third, `坏在第一项与坏在第三项，报出来应不一样，实际都是：${first}`)
+  // 需求没说项号从 0 数还是从 1 数：第一项认 0 或 1，第三项认 2 或 3，且不许串。
+  ok(/[01]/.test(first) && !/[23]/.test(first), `坏在第一项，报的项号应是 0 或 1，实际：${first}`)
+  ok(/[23]/.test(third) && !/[01]/.test(third), `坏在第三项，报的项号应是 2 或 3，实际：${third}`)
+})
+
+check('P2.i 一份里有两项各坏一处时两处都报出来，不是只报头一处〔假设〕', ['P2.i'], () => {
+  const problems = PC.productCheckProblems({ unsupported: [{ draft: '', why: 'no basis' }, { draft: 'a claim', why: '' }] }, 'reviews.alice.product_check')
+  const text = problems.join('\n')
+  ok(text.includes('draft') && text.includes('why'), `两项各坏一处（draft 空、why 空）应都点到，实际：${text}`)
+})
+
+check('P2.i 评审可以不带 product_check：不带的正本照常写进去', ['P2.i'], () => {
+  const dir = lockedDir('absent-ok')
+  REVIEW.writeAgentReviewDocument(dir, document({ [KEY]: review() }))
+  const read = REVIEW.readAgentReviewDocument(dir)
+  eq(read.status, 'present', '写进去以后应读得到正本')
+  ok(!('product_check' in read.document.reviews[KEY]) || read.document.reviews[KEY].product_check === undefined, '没写 product_check 的评审读回来不该多出这一项')
+})
+
+check('P2.i 写正本时 product_check 形状不合就拒绝，并指出是哪条评审（平台:账号）', ['P2.i'], () => {
+  for (const b of BAD) {
+    const dir = lockedDir('reject')
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(b.value)))
+    ok(e, `「${b.label}」写正本应被拒绝，实际写进去了`)
+    ok(problemText(e).includes(KEY), `「${b.label}」被拒时应指出是哪条评审（${KEY}），实际：${problemText(e)}`)
+  }
+})
+
+check('P2.i 写正本被拒时指出是哪个键', ['P2.i'], () => {
+  for (const b of BAD) {
+    if (!b.key) continue
+    const dir = lockedDir('reject-key')
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(b.value)))
+    ok(e, `「${b.label}」写正本应被拒绝`)
+    ok(problemText(e).includes(b.key), `「${b.label}」被拒时应点到键 ${b.key}，实际：${problemText(e)}`)
+  }
+})
+
+check('P2.i 写正本被拒时指出是第几项：坏在第三项时报出的项号是 2 或 3，不报成第一项〔假设〕', ['P2.i'], () => {
+  const good = { draft: 'a claim', why: 'no basis' }
+  const dir = lockedDir('reject-item')
+  // 这份正本里别处不带数字，免得把时间、分数里的数字认成项号。
+  const doc = { version: 1, updated_at: 'T', reviews: { [KEY]: { account_keys: [KEY], product_check: { unsupported: [good, good, { draft: 'a claim', why: '' }] } } }, rounds: [] }
+  const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, doc))
+  ok(e, '第三项 why 为空的正本应被拒绝')
+  const lines = problemText(e).split('\n').filter((l) => l.includes('why'))
+  ok(lines.length > 0, `被拒时应有一句点到 why，实际：${problemText(e)}`)
+  ok(lines.some((l) => /[23]/.test(l)), `点到 why 的那句应带项号 2 或 3，实际：${lines.join(' / ')}`)
+})
+
+check('P2.i 写正本被拒时已有的 agent-review.json 保持原字节（同 D21.i）', ['P2.i'], () => {
+  const dir = lockedDir('reject-bytes')
+  REVIEW.writeAgentReviewDocument(dir, docWith(CHECK))
+  const file = join(dir, 'agent-review.json')
+  ok(existsSync(file), '评审正本应存在 agent-review.json 里')
+  const before = readFileSync(file)
+  for (const b of BAD) {
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(b.value)))
+    ok(e, `「${b.label}」写正本应被拒绝`)
+    ok(readFileSync(file).equals(before), `「${b.label}」被拒以后 agent-review.json 的字节变了`)
+  }
+})
+
+check('P2.i 被拒不是因为别的字段：同一份评审换成合规的 product_check 就写得进去', ['P2.i'], () => {
+  for (const g of GOOD) {
+    const dir = lockedDir('accept')
+    const e = thrown(() => REVIEW.writeAgentReviewDocument(dir, docWith(g.value)))
+    ok(!e, `合规写法「${g.label}」应写得进去，实际被拒：${e ? problemText(e) : ''}`)
+  }
+})
+
+check('P2.i 读盘上的正本时 product_check 形状不合也拒绝，指出是哪条评审、哪个键，不当成没核读进来', ['P2.i'], () => {
+  for (const b of BAD) {
+    const dir = tmp('read-reject')
+    writeFileSync(join(dir, 'agent-review.json'), JSON.stringify(docWith(b.value), null, 2))
+    const e = thrown(() => REVIEW.readAgentReviewDocument(dir))
+    ok(e, `「${b.label}」的正本应拒绝读取，实际读进来了`)
+    ok(problemText(e).includes(KEY), `「${b.label}」拒读时应指出是哪条评审（${KEY}），实际：${problemText(e)}`)
+    if (b.key) ok(problemText(e).includes(b.key), `「${b.label}」拒读时应点到键 ${b.key}，实际：${problemText(e)}`)
+  }
+})
+
+check('P2.i 合规的 product_check 读写往返不丢：每条的 draft、why 与先后都在', ['P2.i'], () => {
+  const dir = lockedDir('roundtrip')
+  const three = { unsupported: [C2, C_GONE, C1] }
+  REVIEW.writeAgentReviewDocument(dir, docWith(three))
+  const read = REVIEW.readAgentReviewDocument(dir)
+  eq(read.status, 'present', '写进去以后应读得到正本')
+  eq(read.document.reviews[KEY].product_check, three, '读回来的 product_check 应与写进去的一样')
+  eq(JSON.parse(readFileSync(join(dir, 'agent-review.json'), 'utf8')).reviews[KEY].product_check, three, '盘上 agent-review.json 里的 product_check 应与写进去的一样')
+})
+
+check('P2.i 核过、没找到的空数组读写往返后仍是空数组，不被当成没写而丢掉', ['P2.i'], () => {
+  const dir = lockedDir('roundtrip-empty')
+  REVIEW.writeAgentReviewDocument(dir, docWith({ unsupported: [] }))
+  eq(REVIEW.readAgentReviewDocument(dir).document.reviews[KEY].product_check, { unsupported: [] }, '读回来应仍是 { unsupported: [] }')
+})
+
+check('P2.i 一份正本里两条评审各带各的 product_check，往返后各归各、不串', ['P2.i'], () => {
+  const dir = lockedDir('roundtrip-two')
+  const other = 'instagram:bob'
+  const doc = document({ [KEY]: review({ product_check: { unsupported: [C1] } }), [other]: review({ product_check: { unsupported: [] } }, other) })
+  REVIEW.writeAgentReviewDocument(dir, doc)
+  const back = REVIEW.readAgentReviewDocument(dir).document
+  eq(back.reviews[KEY].product_check, { unsupported: [C1] }, `${KEY} 的 product_check 往返后应不变`)
+  eq(back.reviews[other].product_check, { unsupported: [] }, `${other} 的 product_check 往返后应不变`)
+})
+
+check('P2.i 投影到名单时 product_check 原样带上', ['P2.i'], () => {
+  const three = { unsupported: [C2, C_GONE, C1] }
+  const out = PROJ.projectAgentReviews(docWith(three), [creator()])
+  eq(out.length, 1, '投影后名单人数不变')
+  eq(out[0].product_check, three, '投影出的那条应带上与正本一样的 product_check')
+})
+
+check('P2.i 投影到名单时核过、没找到的空数组也带上，不与没核混成一种', ['P2.i'], () => {
+  const out = PROJ.projectAgentReviews(docWith({ unsupported: [] }), [creator()])
+  eq(out[0].product_check, { unsupported: [] }, '投影出的那条应带 { unsupported: [] }')
+})
+
+check('P2.i 正本删掉 product_check 后，旧名单上留着的那份在投影里也消失', ['P2.i'], () => {
+  const stale = creator({ outreach_draft: DRAFT, product_check: CHECK })
+  const out = PROJ.projectAgentReviews(document({ [KEY]: review() }), [stale])
+  ok(out[0].product_check === undefined, `正本没有 product_check，投影里不该还有，实际：${show(out[0].product_check)}`)
+  eq(out[0].outreach_draft, DRAFT, '正本里还在的草稿照旧投影出来')
+})
+
+check('P2.i 正本里整条评审都没有时，旧名单上留着的 product_check 在投影里也消失', ['P2.i'], () => {
+  const stale = creator({ outreach_draft: DRAFT, product_check: CHECK })
+  const out = PROJ.projectAgentReviews(document({}), [stale])
+  ok(out[0].product_check === undefined, `正本没有这条评审，投影里不该还有 product_check，实际：${show(out[0].product_check)}`)
+})
+
+check('P2.i 投影只带给评审对应的那个账号，没评的另一个账号不沾上', ['P2.i'], () => {
+  const bob = creator({ handle: 'bob', nickname: 'Bob', profile_url: 'https://www.tiktok.com/@bob' })
+  const out = PROJ.projectAgentReviews(docWith(CHECK), [creator(), bob])
+  const byHandle = (h: string): any => out.find((c: any) => c.handle === h)
+  eq(byHandle('alice').product_check, CHECK, 'alice 应带上她那条评审的 product_check')
+  ok(byHandle('bob').product_check === undefined, `bob 没有评审，不该有 product_check，实际：${show(byHandle('bob').product_check)}`)
+})
+
+check('P2.i 投影不改传进去的名单与正本', ['P2.i'], () => {
+  const doc = docWith(CHECK)
+  const list = [creator({ product_check: { unsupported: [C_GONE] } })]
+  const before = JSON.stringify([doc, list])
+  PROJ.projectAgentReviews(doc, list)
+  eq(JSON.stringify([doc, list]), before, '投影之后传进去的正本与名单应一字不变')
+})
+
+check('P2.i 改投影出去的 product_check 不会反过来改了正本〔假设〕', ['P2.i'], () => {
+  const doc = docWith({ unsupported: [{ ...C1 }, { ...C2 }] })
+  const out = PROJ.projectAgentReviews(doc, [creator()])
+  out[0].product_check.unsupported[0].why = '改过'
+  out[0].product_check.unsupported.push({ draft: 'x', why: 'y' })
+  eq(doc.reviews[KEY].product_check, { unsupported: [C1, C2] }, '正本里的 product_check 应不受名单上那份的改动影响')
+})
+
+check('P2.i 旧名单当种子时 product_check 跟草稿一起清掉', ['P2.i'], () => {
+  const seeds = PIPE.rawSeedFromLegacy([creator({ outreach_draft: DRAFT, product_check: CHECK })])
+  eq(seeds.length, 1, '种子里这个人还在')
+  eq(seeds[0].handle, 'alice', '种子里这个人的账号不变')
+  ok(seeds[0].outreach_draft === undefined, '种子里草稿应已清掉')
+  ok(seeds[0].product_check === undefined, `种子里 product_check 应跟草稿一起清掉，实际：${show(seeds[0].product_check)}`)
+})
+
+check('P2.i 旧名单当种子时，核过没找到的空数组与形状坏了的 product_check 同样清掉', ['P2.i'], () => {
+  const seeds = PIPE.rawSeedFromLegacy([
+    creator({ outreach_draft: DRAFT, product_check: { unsupported: [] } }),
+    creator({ handle: 'bob', outreach_draft: DRAFT, product_check: 'broken' }),
+  ])
+  for (const s of seeds) ok(s.product_check === undefined, `种子 ${s.handle} 的 product_check 应清掉，实际：${show(s.product_check)}`)
+})
+
+check('P2.i 缺着读作「没核」：有草稿、没带 product_check 时结果是「没核」这两个字', ['P2.i', 'P2.j'], () => {
+  eq(PC.NOT_CHECKED, NOT_CHECKED, '「没核」的写法')
+  eq(PC.productCheckEntries(DRAFT, undefined), NOT_CHECKED, '没带 product_check 应读作「没核」')
+})
+
+check('P2.i 核过、没找到（空数组）不读作「没核」：两者分得开', ['P2.i', 'P2.j'], () => {
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [] })
+  ok(Array.isArray(got) && got.length === 0, `空数组应读作核过、一条都没有，实际：${show(got)}`)
+})
+
+// ═════════════════════════════ P2.j · 库级：这一行要列什么 ═════════════════════════════
+
+check('P2.j 四句固定的话与需求原文一字不差：没核、无、信里已经没有这段、任务里没有已证实的产品事实可对', ['P2.j'], () => {
+  eq(PC.NOT_CHECKED, NOT_CHECKED, '没核')
+  eq(PC.NONE_FOUND, NONE_FOUND, '无')
+  eq(PC.GONE, GONE, '信里已经没有这段')
+  eq(PC.NO_FACTS, NO_FACTS, '任务里没有已证实的产品事实可对')
+})
+
+check('P2.j 名单里 product_check 形状不合 P2.i 的也算「没核」，不抛错', ['P2.j'], () => {
+  for (const b of BAD) {
+    let got: unknown
+    const e = thrown(() => { got = PC.productCheckEntries(DRAFT, b.value) })
+    ok(!e, `「${b.label}」不该抛错（只标不拦），实际：${String(e)}`)
+    eq(got, NOT_CHECKED, `「${b.label}」应读作「没核」`)
+  }
+})
+
+check('P2.j 按 unsupported 的顺序逐条列，不按在信里出现的先后重排', ['P2.j'], () => {
+  // 信里先出现 C1、后出现 C2；这里故意倒着记，中间夹一条信里没有的。
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [C2, C_GONE, C1] })
+  ok(Array.isArray(got), `应得到逐条的结果，实际：${show(got)}`)
+  eq(got.map((x: any) => x.draft), [C2.draft, C_GONE.draft, C1.draft], '各条 draft 的先后应同 unsupported')
+  eq(got.map((x: any) => x.why), [C2.why, C_GONE.why, C1.why], '各条理由原样、先后应同 unsupported')
+})
+
+check('P2.j 某条的 draft 在草稿里找得到时不标、找不到时标出来', ['P2.j'], () => {
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [C1, C_GONE, C2] })
+  eq(got.map((x: any) => x.inLetter), [true, false, true], '在信里的两条算在、信里没有的那条算不在')
+})
+
+check('P2.j 比对口径：只差一个数字的不算在信里（不是登记了什么都算找得到）', ['P2.j'], () => {
+  const got = PC.productCheckEntries(DRAFT, { unsupported: [{ draft: 'keeps water cold for 72 hours', why: 'w' }] })
+  eq(got[0].inLetter, false, '信里写的是 48 hours，记的是 72 hours，应算找不到')
+})
+
+check('P2.j 比对口径同 P2.f：不分大小写', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nOur bottle Keeps Water COLD all day.'
+  eq(PC.productCheckEntries(letter, { unsupported: [{ draft: 'keeps water cold all day', why: 'w' }] })[0].inLetter, true, '大小写不同应算找得到')
+  eq(PC.productCheckEntries('our bottle keeps water cold all day.', { unsupported: [{ draft: 'Keeps Water COLD', why: 'w' }] })[0].inLetter, true, '记的那段是大写、信里是小写也应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：空白合并（换行、制表符、连着几个空格都当一个空格）', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nIt keeps water cold for\n  48\thours   straight.'
+  eq(PC.productCheckEntries(letter, { unsupported: [{ draft: 'cold for 48 hours straight', why: 'w' }] })[0].inLetter, true, '信里那段跨了行、多了空白，应算找得到')
+  eq(PC.productCheckEntries('It keeps water cold for 48 hours.', { unsupported: [{ draft: 'cold  for\n48 hours', why: 'w' }] })[0].inLetter, true, '记的那段多了空白也应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：弯双引号与直双引号算同一个', ['P2.j'], () => {
+  eq(PC.productCheckEntries('Subject: Hi\n\nIt has our \u201Cleak-proof\u201D lid.', { unsupported: [{ draft: 'our "leak-proof" lid', why: 'w' }] })[0].inLetter, true, '信里弯双引号、记的直双引号，应算找得到')
+  eq(PC.productCheckEntries('It has our "leak-proof" lid.', { unsupported: [{ draft: 'our \u201Cleak-proof\u201D lid', why: 'w' }] })[0].inLetter, true, '信里直双引号、记的弯双引号，应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：弯单引号（撇号）与直单引号算同一个', ['P2.j'], () => {
+  eq(PC.productCheckEntries('Subject: Hi\n\nAnd it\u2019s dishwasher safe.', { unsupported: [{ draft: "it's dishwasher safe", why: 'w' }] })[0].inLetter, true, '信里弯撇号、记的直撇号，应算找得到')
+  eq(PC.productCheckEntries("And it's dishwasher safe.", { unsupported: [{ draft: 'it\u2018s dishwasher safe', why: 'w' }] })[0].inLetter, true, '信里直撇号、记的弯单引号，应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：短破折号算连字符', ['P2.j'], () => {
+  eq(PC.productCheckEntries('Subject: Hi\n\nIt has a 24\u2013hour battery.', { unsupported: [{ draft: '24-hour battery', why: 'w' }] })[0].inLetter, true, '信里短破折号、记的连字符，应算找得到')
+  eq(PC.productCheckEntries('It has a 24-hour battery.', { unsupported: [{ draft: '24\u2013hour battery', why: 'w' }] })[0].inLetter, true, '信里连字符、记的短破折号，应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：长破折号算连字符', ['P2.j'], () => {
+  eq(PC.productCheckEntries('Subject: Hi\n\nIt has a 24\u2014hour battery.', { unsupported: [{ draft: '24-hour battery', why: 'w' }] })[0].inLetter, true, '信里长破折号、记的连字符，应算找得到')
+  eq(PC.productCheckEntries('It has a 24-hour battery.', { unsupported: [{ draft: '24\u2014hour battery', why: 'w' }] })[0].inLetter, true, '信里连字符、记的长破折号，应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：NFKC 统一（全角字母与半角字母算同一个）', ['P2.j'], () => {
+  eq(PC.productCheckEntries('Subject: Hi\n\nA \uFF22\uFF30\uFF21 free bottle.', { unsupported: [{ draft: 'BPA free bottle', why: 'w' }] })[0].inLetter, true, '信里全角 ＢＰＡ、记的半角 BPA，应算找得到')
+  eq(PC.productCheckEntries('A BPA free bottle.', { unsupported: [{ draft: '\uFF22\uFF30\uFF21 free', why: 'w' }] })[0].inLetter, true, '信里半角、记的全角，应算找得到')
+})
+
+check('P2.j 比对口径同 P2.f：NFKC 统一（半角假名加半角浊点与全角假名算同一个）', ['P2.j'], () => {
+  eq(PC.productCheckEntries('Subject: Hi\n\n\uFF76\uFF9E\uFF70\uFF84\uFF9E付きです。', { unsupported: [{ draft: 'ガード付き', why: 'w' }] })[0].inLetter, true, '信里半角 ｶﾞｰﾄﾞ、记的全角 ガード，应算找得到')
+})
+
+check('P2.j 没有草稿时不出这一行，带着 product_check 也不出', ['P2.j'], () => {
+  ok(PC.productCheckEntries(undefined, CHECK) === undefined, '草稿缺席、带着核对结果，应不出这一行')
+  ok(PC.productCheckEntries(undefined, undefined) === undefined, '草稿缺席、没核，应不出这一行（不写成「没核」）')
+})
+
+check('P2.j 草稿只有空白（空格、制表符、各种换行）时不出这一行', ['P2.j'], () => {
+  for (const blank of ['', ' ', '\n', ' \t\r\n \n', '\u2028\u2029']) {
+    ok(PC.productCheckEntries(blank, CHECK) === undefined, `草稿是 ${show(blank)}、带着核对结果，应不出这一行`)
+    ok(PC.productCheckEntries(blank, undefined) === undefined, `草稿是 ${show(blank)}、没核，应不出这一行`)
+  }
+})
+
+check('P2.j 草稿只有全角空格这类 Unicode 空白时也算只有空白，不出这一行〔假设〕', ['P2.j'], () => {
+  ok(PC.productCheckEntries('\u3000\u3000', CHECK) === undefined, '草稿只有全角空格，应不出这一行')
+  ok(PC.productCheckEntries('\u00A0 \u3000\n', undefined) === undefined, '草稿只有不换行空格与全角空格，应不出这一行')
+})
+
+check('P2.j 列这一行不改传进去的草稿与核对结果', ['P2.j'], () => {
+  const value = { unsupported: [{ ...C1 }, { ...C_GONE }] }
+  const before = JSON.stringify(value)
+  PC.productCheckEntries(DRAFT, value)
+  eq(JSON.stringify(value), before, '核对结果应一字不变')
+})
+
+check('P2.j 任务里已证实的产品事实：只取 kind=verified_product_fact 的原文、按原先后，品牌偏好不算', ['P2.j'], () => {
+  eq(PC.verifiedFacts(calibration()), FACTS, '应只得到两条已证实的产品事实原文，先后同任务里的')
+})
+
+check('P2.j 任务里一条已证实的产品事实都没有：校准缺席、sources 为空、只有品牌偏好，都是一条也没有', ['P2.j'], () => {
+  eq(PC.verifiedFacts(undefined), [], '校准缺席')
+  eq(PC.verifiedFacts({ sources: [] }), [], 'sources 为空')
+  eq(PC.verifiedFacts({ sources: [{ kind: 'brand_preference', detail: '偏好户外博主' }] }), [], '只有品牌偏好')
+})
+
+// ═════════════════════════════ P2.j · 库级：报告 HTML ═════════════════════════════
+
+check('P2.j 新评审 HTML：有草稿、评审没带 product_check 时这一行写「没核」', ['P2.j', 'P2.i'], () => {
+  const html = page([card()], REVIEW_MODE)
+  ok(html.includes(LABEL), '报告里应有「产品说法核对：」')
+  eq(onlyBody(html), NOT_CHECKED, '这一行应写「没核」')
+})
+
+check('P2.j 新评审 HTML：名单里 product_check 形状不合 P2.i 的也写「没核」，报告照常出（render 不因这一行失败）', ['P2.j'], () => {
+  for (const b of BAD) {
+    let html = ''
+    const e = thrown(() => { html = page([card({ product_check: b.value })], REVIEW_MODE) })
+    ok(!e, `「${b.label}」不该让报告出不来，实际抛了：${String(e)}`)
+    eq(onlyBody(html), NOT_CHECKED, `「${b.label}」这一行应写「没核」`)
+  }
+})
+
+check('P2.j 新评审 HTML：unsupported 是空数组时这一行写「无」', ['P2.j'], () => {
+  eq(onlyBody(page([card({ product_check: { unsupported: [] } })], REVIEW_MODE)), NONE_FOUND, '这一行应写「无」')
+})
+
+check('P2.j 新评审 HTML：只有一条时列「信里那段」（理由），不带分隔的「；」', ['P2.j'], () => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [C1] } })], REVIEW_MODE))
+  expectEntries(body, [[C1.draft, C1.why, false]], '一条')
+})
+
+check('P2.j 新评审 HTML：多条时逐条列「信里那段」（理由），用「；」隔开，先后同 unsupported（不按信里先后）', ['P2.j'], () => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [C2, C1] } })], REVIEW_MODE))
+  expectEntries(body, [[C2.draft, C2.why, false], [C1.draft, C1.why, false]], '两条倒着记')
+})
+
+check('P2.j 新评审 HTML：某条的 draft 在草稿里找不到时，只在那一条后面注明「信里已经没有这段」', ['P2.j'], () => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [C1, C_GONE, C2] } })], REVIEW_MODE))
+  expectEntries(body, [[C1.draft, C1.why, false], [C_GONE.draft, C_GONE.why, true], [C2.draft, C2.why, false]], '中间一条信里已经没有')
+  eq(body.split(GONE).length - 1, 1, '「信里已经没有这段」应只出现一次')
+})
+
+check('P2.j 新评审 HTML：draft 都在信里时不出现「信里已经没有这段」', ['P2.j'], () => {
+  ok(!onlyBody(page([card({ product_check: CHECK })], REVIEW_MODE)).includes(GONE), '两条都在信里，不该注明信里已经没有')
+})
+
+check('P2.j 新评审 HTML：找不找得到按 P2.f 的口径比（大小写、弯直引号、长短破折号、全角半角、空白都不计），写法不同的不注明「信里已经没有这段」', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nOur \u201CLeak\u2014Proof\u201D lid is \uFF22\uFF30\uFF21 free and it\u2019s cold for\n  48 hours.'
+  const noted = [
+    { draft: 'our "leak-proof" lid', why: '理由甲' },
+    { draft: 'bpa free', why: '理由乙' },
+    { draft: "IT'S COLD FOR 48 HOURS", why: '理由丙' },
+  ]
+  const body = onlyBody(page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE))
+  expectEntries(body, noted.map((n) => [n.draft, n.why, false] as [string, string, boolean]), '写法不同、其实都在信里')
+})
+
+check('P2.j 新评审 HTML：这一行照抄记下的 draft 与理由原文，不替它改成信里的写法', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nOur bottle Keeps Water COLD all day.'
+  const noted = { draft: 'keeps water cold all day', why: '资料里没说全天' }
+  const body = onlyBody(page([card({ outreach_draft: letter, product_check: { unsupported: [noted] } })], REVIEW_MODE))
+  expectEntries(body, [[noted.draft, noted.why, false]], '记的是小写')
+})
+
+check('P2.j 新评审 HTML：任务里有已证实的产品事实时，前面不写「任务里没有已证实的产品事实可对」', ['P2.j'], () => {
+  for (const pc of [undefined, { unsupported: [] }, CHECK]) {
+    const html = page([card(pc === undefined ? {} : { product_check: pc })], REVIEW_MODE)
+    ok(!onlyBody(html).includes(NO_FACTS), `有产品事实、product_check 为 ${show(pc)} 时不该写没有产品事实可对`)
+  }
+})
+
+check('P2.j 新评审 HTML：任务里一条已证实的产品事实都没有（facts 缺席）时，这一行前面写明「任务里没有已证实的产品事实可对」，后面照旧列', ['P2.j'], () => {
+  const withFacts = onlyBody(page([card({ product_check: { unsupported: [C1, C_GONE] } })], REVIEW_MODE))
+  const body = onlyBody(page([card({ product_check: { unsupported: [C1, C_GONE] } })], { mode: 'review', filters: 'dual' }))
+  ok(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eq(afterNoFacts(body), withFacts, '前面那句之后，应与有产品事实时列的一样')
+})
+
+check('P2.j 新评审 HTML：facts 是空数组与 facts 缺席一样，前面写明「任务里没有已证实的产品事实可对」', ['P2.j'], () => {
+  const body = onlyBody(page([card({ product_check: CHECK })], { mode: 'review', filters: 'dual', facts: [] }))
+  ok(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+})
+
+check('P2.j 新评审 HTML：没有产品事实、又没核时，前面那句与「没核」都在', ['P2.j'], () => {
+  const body = onlyBody(page([card()], { mode: 'review', filters: 'dual' }))
+  ok(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eq(afterNoFacts(body), NOT_CHECKED, '前面那句之后应是「没核」')
+})
+
+check('P2.j 新评审 HTML：没有产品事实、核过没找到时，前面那句与「无」都在', ['P2.j'], () => {
+  const body = onlyBody(page([card({ product_check: { unsupported: [] } })], { mode: 'review', filters: 'dual' }))
+  ok(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eq(afterNoFacts(body), NONE_FOUND, '前面那句之后应是「无」')
+})
+
+check('P2.j 没有草稿的卡片不出这一行，带着 product_check 也不出', ['P2.j'], () => {
+  const html = page([card({ outreach_draft: undefined, product_check: CHECK })], REVIEW_MODE)
+  eq(lineElements(html).length, 0, '没有草稿的卡片不该有这一行')
+  ok(!html.includes(LABEL), '报告里不该出现「产品说法核对：」')
+})
+
+check('P2.j 草稿只有空白的卡片不出这一行', ['P2.j'], () => {
+  for (const blank of ['', '   ', ' \n\t\r\n ']) {
+    const html = page([card({ outreach_draft: blank, product_check: CHECK })], REVIEW_MODE)
+    eq(lineElements(html).length, 0, `草稿是 ${show(blank)} 的卡片不该有这一行`)
+    ok(!html.includes(LABEL), `草稿是 ${show(blank)} 时报告里不该出现「产品说法核对：」`)
+  }
+})
+
+check('P2.j 默认模式的旧 HTML 不出这一行（不传选项、空选项、只给 facts、只给 filters 不给 mode）', ['P2.j'], () => {
+  const list = [card({ product_check: CHECK })]
+  for (const options of [undefined, {}, { facts: FACTS }, { filters: 'dual' }, { filters: 'dual', facts: FACTS }]) {
+    const html = page(list, options)
+    eq(lineElements(html).length, 0, `选项 ${show(options)} 是默认模式，不该有这一行`)
+    ok(!html.includes(LABEL), `选项 ${show(options)} 时报告里不该出现「产品说法核对：」`)
+  }
+})
+
+check('P2.j 只开评审模式（mode:review、不带 filters）也出这一行，内容与带 filters 时一样', ['P2.j'], () => {
+  const list = [card({ product_check: { unsupported: [C1, C_GONE] } })]
+  const dual = onlyBody(page(list, REVIEW_MODE))
+  const single = onlyBody(page(list, { mode: 'review', facts: FACTS }))
+  eq(single, dual, '只开评审模式时这一行应与带 filters 时相同')
+  expectEntries(single, [[C1.draft, C1.why, false], [C_GONE.draft, C_GONE.why, true]], '只开评审模式')
+})
+
+check('P2.j 只开评审模式时没核、无两种写法也照出', ['P2.j'], () => {
+  eq(onlyBody(page([card()], { mode: 'review', facts: FACTS })), NOT_CHECKED, '只开评审模式、没核')
+  eq(onlyBody(page([card({ product_check: { unsupported: [] } })], { mode: 'review', facts: FACTS })), NONE_FOUND, '只开评审模式、核过没找到')
+})
+
+check('P2.j 一份报告里几张卡片各出各的：没核、无、逐条列各一行，没草稿的那张不出', ['P2.j'], () => {
+  const person = (handle: string, extra: Record<string, unknown>): any => card({ handle, nickname: handle, profile_url: `https://www.tiktok.com/@${handle}`, ...extra })
+  const html = page([
+    person('alice', {}),
+    person('bob', { product_check: { unsupported: [] } }),
+    person('carol', { product_check: { unsupported: [C2] } }),
+    person('dave', { outreach_draft: undefined, product_check: CHECK }),
+  ], REVIEW_MODE)
+  const all = bodies(html)
+  eq(all.length, 3, '四张卡片里三张有草稿，应出三行')
+  eq(all.filter((b) => b === NOT_CHECKED).length, 1, '应有一行「没核」')
+  eq(all.filter((b) => b === NONE_FOUND).length, 1, '应有一行「无」')
+  eq(all.filter((b) => entryRe(C2.draft, C2.why, false).test(b)).length, 1, '应有一行列出 carol 那一条')
+})
+
+check('P2.j 这一行在输出处转义：draft、理由里的 <、& 不变成网页标签（U12）', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nOur <b>bottle</b> & cup lasts 48 hours.'
+  const noted = [
+    { draft: '<b>bottle</b> & cup', why: '理由 <i>why</i> & <script>alert(1)</script>' },
+    { draft: '<u>gone</u> & <img src=x onerror=alert(1)>', why: '理由 <svg onload=alert(2)>' },
+  ]
+  const html = page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE)
+  for (const raw of ['<i>why</i>', '<script>alert(1)</script>', '<u>gone</u>', '<img src=x onerror=alert(1)>', '<svg onload=alert(2)>', '<b>bottle</b>']) {
+    ok(!html.includes(raw), `报告里不该原样出现 ${raw}`)
+  }
+  const inner = lineElements(html)
+  eq(inner.length, 1, '应恰好出一行')
+  ok(inner[0].includes('&lt;i&gt;why&lt;/i&gt; &amp; &lt;script&gt;'), `理由里的 < 与 & 应写成 &lt; 与 &amp;，实际这一行的原文：${inner[0]}`)
+  ok(inner[0].includes('&lt;u&gt;gone&lt;/u&gt; &amp; &lt;img'), `draft 里的 < 与 & 应写成 &lt; 与 &amp;，实际这一行的原文：${inner[0]}`)
+})
+
+check('P2.j 这一行只转义一次：还原以后正是记下的 draft 与理由原文', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nOur <b>bottle</b> & cup lasts 48 hours.'
+  const noted = [
+    { draft: '<b>bottle</b> & cup', why: '理由 <i>why</i> & 已有的 &amp; 照原样' },
+    { draft: '<u>gone</u> & more', why: '理由 a<b' },
+  ]
+  const html = page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE)
+  ok(!lineElements(html)[0].includes('&amp;lt;'), '不该转义两次（出现 &amp;lt;）')
+  expectEntries(onlyBody(html), [[noted[0].draft, noted[0].why, false], [noted[1].draft, noted[1].why, true]], '带尖括号与 & 的取值')
+})
+
+check('P2.j 这一行里取值的双引号、单引号也转义，不原样写出〔假设〕', ['P2.j'], () => {
+  const letter = 'Subject: Hi\n\nIt has a "smart" lid.'
+  const noted = [{ draft: 'a "smart" lid', why: `理由 "q" 与 'single'` }]
+  const html = page([card({ outreach_draft: letter, product_check: { unsupported: noted } })], REVIEW_MODE)
+  const inner = lineElements(html)
+  eq(inner.length, 1, '应恰好出一行')
+  ok(!inner[0].includes('"q"') && !inner[0].includes("'single'"), `理由里的引号应转义，实际这一行的原文：${inner[0]}`)
+  ok(!inner[0].includes('"smart"'), `draft 里的引号应转义，实际这一行的原文：${inner[0]}`)
+  expectEntries(onlyBody(html), [[noted[0].draft, noted[0].why, false]], '带引号的取值还原以后')
+})
+
+check('P2.j 只标不拦：出报告不改名单里的草稿与 product_check，一个字节不动', ['P2.j'], () => {
+  const list = [card({ product_check: { unsupported: [C1, C_GONE] } }), card({ handle: 'bob', profile_url: 'https://www.tiktok.com/@bob', product_check: 'broken' })]
+  const before = JSON.stringify(list)
+  page(list, REVIEW_MODE)
+  eq(JSON.stringify(list), before, '出报告以后传进去的名单应一字不变')
+  eq(list[0].outreach_draft, DRAFT, '草稿应还是原来那一封')
+})
+
+check('P2.j 只标不拦：列出了没依据的说法，报告里的草稿照旧整封都在，占位符 {price}、{warranty} 原样（P2.b）', ['P2.j'], () => {
+  const text = untag(page([card({ product_check: { unsupported: [C1, C2, C_GONE] } })], REVIEW_MODE))
+  for (const line of DRAFT.split('\n').filter((l) => l.trim() !== '')) ok(text.includes(line), `报告里应还有草稿的这一行：${line}`)
+  ok(text.includes('{price}') && text.includes('{warranty}'), '占位符应原样留着')
+})
+
+// ═════════════════════════════ P2.j · 库级：不进 CSV、XLSX ═════════════════════════════
+
+check('P2.j CSV、XLSX 不加列：旧表头与评审表头里都没有 product_check 这一列', ['P2.j'], () => {
+  for (const [name, headers] of [['HEADERS', ROWS.HEADERS], ['REVIEW_HEADERS', ROWS.REVIEW_HEADERS]] as Array<[string, string[]]>) {
+    ok(!headers.some((h) => /product_check|产品说法/.test(h)), `${name} 里不该有产品说法核对的列，实际：${show(headers.filter((h) => /product_check|产品说法/.test(h)))}`)
+  }
+})
+
+check('P2.j CSV、XLSX 不加列：带着 product_check 的人，评审行与旧行的格数不变、格里没有核对的理由', ['P2.j'], () => {
+  const withCheck = card({ product_check: CHECK })
+  const without = card()
+  const reviewRow = ROWS.toReviewRow(withCheck), plainRow = ROWS.toRow(withCheck)
+  eq(reviewRow.length, ROWS.REVIEW_HEADERS.length, '评审行的格数应等于评审表头的列数')
+  eq(plainRow.length, ROWS.HEADERS.length, '旧行的格数应等于旧表头的列数')
+  eq(reviewRow, ROWS.toReviewRow(without), '带不带 product_check，评审行应一样')
+  eq(plainRow, ROWS.toRow(without), '带不带 product_check，旧行应一样')
+  ok(!reviewRow.concat(plainRow).some((v: unknown) => String(v).includes(WHY_TOKEN)), '行里不该出现核对的理由')
+})
+
+check('P2.j 只标不拦：带着 product_check 的人，表格行里草稿那一格逐字是原草稿（P2.b）', ['P2.j'], () => {
+  const c = card({ product_check: { unsupported: [C1, C2, C_GONE] } })
+  eq(ROWS.toReviewRow(c)[ROWS.REVIEW_HEADERS.indexOf('outreach_draft')], DRAFT, '评审行的 outreach_draft 一格')
+  eq(ROWS.toRow(c)[ROWS.HEADERS.indexOf('outreach_draft')], DRAFT, '旧行的 outreach_draft 一格')
+})
+
+check('P2.j CSV、XLSX 不加列：分层工作表（评审模式与默认模式）每张的表头都没有这一列、行里没有核对的理由', ['P2.j'], () => {
+  const list = [card({ product_check: CHECK }), card({ handle: 'bob', profile_url: 'https://www.tiktok.com/@bob', tier: 'B', product_check: { unsupported: [] } })]
+  for (const options of [{ mode: 'review' }, undefined]) {
+    const sheets = ROWS.buildSheets(list, options)
+    ok(sheets.length > 0, '应有工作表')
+    for (const s of sheets) {
+      ok(!s.headers.some((h: string) => /product_check|产品说法/.test(h)), `工作表 ${s.name}（选项 ${show(options)}）不该有产品说法核对的列`)
+      ok(!JSON.stringify(s.rows).includes(WHY_TOKEN), `工作表 ${s.name}（选项 ${show(options)}）的行里不该出现核对的理由`)
+      ok(!JSON.stringify(s.rows).includes('unsupported'), `工作表 ${s.name}（选项 ${show(options)}）的行里不该出现 product_check 的内容`)
+    }
+  }
+})
+
+check('P2.j CSV、XLSX 不加列：经真的 CSV 写出再读回，没有这一列、没有核对的理由，草稿那一格原样', ['P2.j'], () => {
+  const list = [card({ product_check: CHECK })]
+  const file = join(tmp('csv'), 'kol.csv')
+  CSV.writeCsv(file, ROWS.REVIEW_HEADERS, ROWS.sortForReviewOutput(list).map(ROWS.toReviewRow))
+  const text = readFileSync(file, 'utf8')
+  ok(!text.includes('product_check') && !text.includes(WHY_TOKEN) && !text.includes('产品说法核对'), 'CSV 里不该有产品说法核对的列或内容')
+  const rows = parseCsv(text)
+  eq(rows[0], ROWS.REVIEW_HEADERS, 'CSV 表头应就是评审表头')
+  eq(rows[1][rows[0].indexOf('outreach_draft')], DRAFT, 'CSV 里草稿那一格读回来应逐字是原草稿')
+})
+
+check('P2.j CSV、XLSX 不加列：经真的 XLSX 写出再解开，没有这一列、没有核对的理由，草稿的占位符还在', ['P2.j'], () => {
+  const list = [card({ product_check: CHECK })]
+  const file = join(tmp('xlsx'), 'kol.xlsx')
+  XLSX.writeXlsx(file, ROWS.buildSheets(list, { mode: 'review' }))
+  const text = xlsxText(readFileSync(file))
+  ok(!text.includes('product_check') && !text.includes(WHY_TOKEN) && !text.includes('产品说法核对'), 'XLSX 里不该有产品说法核对的列或内容')
+  ok(text.includes('It costs {price} and comes with a {warranty} warranty.'), 'XLSX 里草稿那一行连同占位符应原样在')
+})
+
+// ═════════════════════════════ 入口级：真起 render ═════════════════════════════
+
+check('入口 夹具自查：带产品事实的那份校准按公开的校验没有问题（有问题是夹具写错，不是被测代码错；不认领判据）', [], () => {
+  const task = taskJson({ brand_calibration: calibration() })
+  eq(BC.brandCalibrationProblems(task), [], '校准夹具应合规')
+  eq(BC.calibrationVersionProblems(task), [], '校准夹具的 version 应与内容对得上')
+})
+
+check('P2.j 入口：render 跑带 product_check 的任务目录，以 0 结束并写出 report.html（render 不因这一行失败）', ['P2.j'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  ok(run.has('report.html'), '应写出 report.html')
+})
+
+check('P2.j 入口：报告里出现「产品说法核对：」那一行，按正本里 unsupported 的顺序逐条列，信里已经没有的那条注明', ['P2.j', 'P2.i'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const html = run.read('report.html')
+  ok(html.includes(LABEL), '报告里应有「产品说法核对：」')
+  expectEntries(onlyBody(html), [[C1.draft, C1.why, false], [C_GONE.draft, C_GONE.why, true], [C2.draft, C2.why, false]], '入口交出的报告')
+})
+
+check('P2.j 入口：任务里有已证实的产品事实时，render 把它们交给报告，这一行前面不写「任务里没有已证实的产品事实可对」', ['P2.j'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  ok(!onlyBody(run.read('report.html')).includes(NO_FACTS), '任务里有两条已证实的产品事实，不该写没有可对的')
+})
+
+check('P2.j 入口：只标不拦，交付表 kol.csv 里草稿那一格逐字是原草稿，占位符原样（P2.b）', ['P2.j'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const rows = parseCsv(run.read('kol.csv'))
+  const at = rows[0].indexOf('outreach_draft')
+  ok(at >= 0, 'kol.csv 应有 outreach_draft 一列')
+  eq(rows.length, 2, 'kol.csv 应是表头加一个人')
+  eq(rows[1][at], DRAFT, 'kol.csv 里草稿那一格应逐字是原草稿')
+})
+
+check('P2.j 入口：只标不拦，交付的 creators.json 与评审正本里的草稿都逐字是原草稿', ['P2.j'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eq(JSON.parse(run.read('creators.json'))[0].outreach_draft, DRAFT, 'creators.json 里的草稿')
+  eq(JSON.parse(run.read('agent-review.json')).reviews[KEY].outreach_draft, DRAFT, 'agent-review.json 里的草稿')
+})
+
+check('P2.j 入口：kol.csv 没有这一列，也没有核对的理由', ['P2.j'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const text = run.read('kol.csv')
+  const header = parseCsv(text)[0]
+  ok(!header.some((h) => /product_check|产品说法/.test(h)), `kol.csv 表头不该有产品说法核对的列，实际：${show(header)}`)
+  ok(!text.includes(WHY_TOKEN) && !text.includes(C_GONE.why), 'kol.csv 里不该出现核对的理由')
+})
+
+check('P2.j 入口：kol.xlsx 没有这一列，也没有核对的理由，草稿连同占位符还在', ['P2.j'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const text = xlsxText(run.bytes('kol.xlsx'))
+  ok(!text.includes('product_check') && !text.includes('产品说法核对'), 'kol.xlsx 里不该有产品说法核对的列')
+  ok(!text.includes(WHY_TOKEN) && !text.includes(C_GONE.why), 'kol.xlsx 里不该出现核对的理由')
+  ok(text.includes('It costs {price} and comes with a {warranty} warranty.'), 'kol.xlsx 里草稿那一行连同占位符应原样在')
+})
+
+check('P2.i 入口：render 交付的 creators.json 里，那个人带着与正本一样的 product_check（投影原样带上）', ['P2.i'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eq(JSON.parse(run.read('creators.json'))[0].product_check, E1_CHECK, 'creators.json 里的 product_check')
+})
+
+check('P2.i 入口：render 之后评审正本里的 product_check 还在、没变（重复交付不丢）', ['P2.i'], () => {
+  const run = runListed()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eq(JSON.parse(run.read('agent-review.json')).reviews[KEY].product_check, E1_CHECK, 'agent-review.json 里的 product_check')
+})
+
+check('P2.j 入口：任务里一条已证实的产品事实都没有、评审核过没找到时，这一行是「任务里没有已证实的产品事实可对」加「无」，render 以 0 结束', ['P2.j'], () => {
+  const run = runNoFacts()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const body = onlyBody(run.read('report.html'))
+  ok(body.startsWith(NO_FACTS), `这一行应以「${NO_FACTS}」开头，实际：${body}`)
+  eq(afterNoFacts(body), NONE_FOUND, '前面那句之后应是「无」')
+})
+
+check('P2.j 入口：正本那条评审没带 product_check 时这一行写「没核」，旧名单上留着的那份不算数，render 以 0 结束', ['P2.j', 'P2.i'], () => {
+  const run = runNotChecked()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  eq(onlyBody(run.read('report.html')), NOT_CHECKED, '这一行应写「没核」')
+})
+
+check('P2.i 入口：正本没有 product_check 时，render 交付的 creators.json 里旧名单留着的那份也消失', ['P2.i'], () => {
+  const run = runNotChecked()
+  eq(run.status, 0, `render 应以 0 结束，stderr：\n${run.stderr}`)
+  const first = JSON.parse(run.read('creators.json'))[0]
+  ok(first.product_check === undefined, `creators.json 里不该还有 product_check，实际：${show(first.product_check)}`)
+  eq(first.outreach_draft, DRAFT, '正本里的草稿照旧在')
+})
+
+check('P2.i 入口：正本里 product_check 形状不合时 render 拒绝（不以 0 结束），stderr 指出是哪条评审、哪个键', ['P2.i'], () => {
+  const run = runRejected()
+  ok(run.status !== 0 && run.status !== null, `render 应拒绝，实际退出 ${run.status}`)
+  ok(run.stderr.includes(KEY), `stderr 应指出是哪条评审（${KEY}），实际：\n${run.stderr}`)
+  ok(run.stderr.includes('note'), `stderr 应点到多出的键 note，实际：\n${run.stderr}`)
+})
+
+check('P2.i 入口：正本里 product_check 形状不合时 render 以 2（输入问题）结束〔假设〕', ['P2.i'], () => {
+  eq(runRejected().status, 2, 'render 的退出码')
+})
+
+check('P2.i 入口：render 拒绝之后 agent-review.json 保持原字节（同 D21.i）', ['P2.i'], () => {
+  const run = runRejected()
+  ok(run.status !== 0, `render 应拒绝，实际退出 ${run.status}`)
+  eq(run.read('agent-review.json'), BAD_REVIEW_TEXT, 'agent-review.json 应一个字节都没动')
+})
+
+check('P2.i 入口：render 拒绝时不交出新的报告与名单表格（report.html、kol.csv、kol.xlsx 都不写）〔假设〕', ['P2.i'], () => {
+  const run = runRejected()
+  ok(run.status !== 0, `render 应拒绝，实际退出 ${run.status}`)
+  for (const name of ['report.html', 'kol.csv', 'kol.xlsx']) ok(!run.has(name), `被拒之后不该写出 ${name}`)
+})
+return { checks, temps }
+}
+await group('p2-product-check-isolated', async () => {
+suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）：没读过实现的会话照准入读物包写的那一份')
+const { checks, temps } = await productCheckIsolatedKit()
+try {
+  for (const c of checks) {
+    let why = ''
+    try { await c.fn() } catch (error) { why = String(error instanceof Error ? error.message : error) }
+    if (why) console.log('    ' + why.split('\n').join('\n    '))
+    ok(c.name, why === '')
+  }
+  criterion('P2.i', 'P2.j')
 } finally { for (const d of temps) rmSync(d, { recursive: true, force: true }) }
 })
 await group('d4-memory', () => {
