@@ -2,8 +2,8 @@ import type {
   AccountAssessmentSummary, AudienceRiskFlag, Creator, ManualMeasurement, Measurement,
 } from './types.js'
 import { taskOrdinal } from './task-label.js'
-import { claimsLines } from './draft-claims.js'
-import { draftSourceLine, senderOwnSpans } from './draft-sources.js'
+import { GONE, NO_FACTS, NONE_FOUND, NOT_CHECKED, productCheckEntries } from './product-check.js'
+import { draftSourceLine } from './draft-sources.js'
 import { formatDiscoverySources } from './discovery.js'
 import { draftSubject, sampleScopeText, sortForReviewOutput, type ReviewOutputOptions } from './rows.js'
 import { normalizedAccountKey } from './review.js'
@@ -270,7 +270,7 @@ const renderFeedbackSummary = (summary: FeedbackSummary | undefined, rounds: rea
     <h2>冻结账号与原任务来源</h2>${sources}</section>`
 }
 
-/** `facts`：任务里已证实的产品事实原文（P2.c）；缺席或空数组都是「没有可对的」：说法全列出来（只在作品文字里有的另列），前面写明没有可对的。 */
+/** `facts`：任务里已证实的产品事实原文；缺席或空数组都是「没有可对的」：「逐行出处」里登记成产品事实的一律对不上（P2.f），「产品说法核对」前面写明没有可对的（P2.i）。 */
 export interface HtmlOutputOptions extends ReviewOutputOptions { filters?: 'dual'; facts?: readonly string[] }
 
 /**
@@ -310,20 +310,17 @@ export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOp
     return subject === undefined ? '' : html`
     <div class="bio" data-draft-subject="outreach_subject">主题：${subject}</div>`
   }
-  // P2.c：草稿里对不上产品资料的数字与承诺词；只有已证实的产品事实能让说法过关，
-  // 只在这位博主作品文字里找得到的另列一行。只在评审模式出（U9.a），只标不拦，草稿原文不动（P2.b，ADR-199、ADR-209）。
-  const claimsLine = (c: Creator) => {
-    const lines = options.mode === 'review'
-      ? claimsLines(c.outreach_draft, options.facts, (c.recent_posts ?? []).map(p => typeof p.desc === 'string' ? p.desc : ''),
-        c.outreach_draft === undefined ? undefined : senderOwnSpans(c.outreach_draft, c.draft_sources)) : undefined
-    if (lines === undefined) return ''
-    const posts = lines.postsOnly === undefined ? '' : html`
-    <div class="bio" data-draft-claims="posts-only">只在博主作品里有：${lines.postsOnly}（确认是在引用博主，不是在说产品）</div>`
-    // ADR-215：Agent 标成约时间、联系方式的登记里的日期、钟点、电话三类移到这一行；普通数字、价钱、承诺词这些不移（draft-claims.ts 的 senderMovable）。
-    const sender = lines.senderOnly === undefined ? '' : html`
-    <div class="bio" data-draft-claims="sender-only">只在发件人自己的话里：${lines.senderOnly}（确认是约时间、联系方式这类，不是产品说法）</div>`
+  // P2.i：Agent 对照已证实的产品事实逐句核草稿，找不到依据的产品说法照列；没核的写明没核（ADR-290）。
+  // 只在评审模式出（U9.a），只标不拦，草稿原文不动（P2.b）。
+  const checkLine = (c: Creator) => {
+    const entries = options.mode === 'review' ? productCheckEntries(c.outreach_draft, c.product_check) : undefined
+    if (entries === undefined) return ''
+    const prefix = options.facts?.length ? '' : html`${NO_FACTS}：`
+    const body = entries === NOT_CHECKED ? html`${NOT_CHECKED}`
+      : entries.length === 0 ? html`${NONE_FOUND}`
+      : joinHtml(entries.map(e => html`「${e.draft}」（${e.why}）${e.inLetter ? '' : html`（${GONE}）`}`), html`；`)
     return html`
-    <div class="bio" data-draft-claims="unsourced">出处对不上：${lines.unsourced}（只查数字和承诺词，其余说法仍要自己看）</div>${posts}${sender}`
+      <div class="bio" data-product-check="lines">产品说法核对：${prefix}${body}（助手对照已证实的产品事实逐句核的，准不准请自己看）</div>`
   }
   const card = (c: Creator) => {
     // 分层是排序后才有的，本该总有（ADR-231）；平台、账号、昵称、主页链接缺了由 `html` 点名
@@ -360,7 +357,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
   ${c.linked_handle ? renderAssessment(c.linked_account_assessment,
     c.linked_handle.startsWith('tiktok:') ? 'TikTok（关联）' : 'Instagram（关联）') : ''}
   ${c.previously_recommended ? html`<div class="prev">曾推荐：${c.previously_recommended}</div>` : ''}
-  ${c.outreach_draft ? html`<details class="dr"><summary>开发信草稿</summary>${subjectLine(c)}${claimsLine(c)}${sourcesLine(c)}
+  ${c.outreach_draft ? html`<details class="dr"><summary>开发信草稿</summary>${subjectLine(c)}${checkLine(c)}${sourcesLine(c)}
     <pre>${c.outreach_draft}</pre>
     <button onclick="cp(this)">复制</button></details>` : ''}
 </div>`
