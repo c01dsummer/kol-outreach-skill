@@ -194,6 +194,8 @@ import {
   TIKHUB_PRICE_BASIS, TIKHUB_PRICE_CATALOG, TIKHUB_PRICE_VERSION, quoteTikHub, resolveTikHubPrice,
 } from './providers/tikhub-pricing.js'
 import { LESSON_DRAFT_HINT, enrichedFlag, renderHtml } from './lib/report.js'
+import { productCheckProblems } from './lib/product-check.js'
+import { scoreAnswers } from './product-check-eval.js'
 import { categoryProblem, currentRuleVersion, lessonProblems, lessonsBoundaryNote, lessonsFile, readLessonsSeen, useLessonsDir, useSkillDir, versionState, type LessonsSeen } from './lib/lessons.js'
 import { MissingValueError, SafeHtml, escapeText, html, joinHtml, need } from './lib/safe-html.js'
 import { marked, type Token, type Tokens } from 'marked'
@@ -2165,7 +2167,32 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
     [lineOf(relabel, 'relabel'), lineOf(renderHtml([mk('tiktok', 'relabel', { nickname: 'Ana', tier: 'A', outreach_draft: 'Subject: Quick hello\n\nHi Ana,', draft_sources: [{ draft: 'Subject', from: 'self' }, { draft: 'Quick hello', from: 'self' }, { draft: 'Hi Ana,', from: 'self' }], profile_url: 'https://example.com/relabel' })], meta, { mode: 'review' }), 'relabel')],
     [`${HEAD}要看：无${BAR}${SELF}「Quick hello」；「Hi Ana,」；「Subject」${TAIL}`,
      `${HEAD}要看：「Subject」（登记了出处，但信里已经没有这段）${BAR}${SELF}「Quick hello」；「Hi Ana,」${TAIL}`])
-  criterion('P2.f', 'P2.h')
+  // 产品说法核对那一行（ADR-290，实现方补的几条，隔离组之外）：行尾那句说明只说真有的事；只有空白的 draft、why 算空。
+  // 带属性的那一段只有「产品说法核对：…」，说明跟在它后面、同一个 div 里
+  const pcLine = (over: Partial<Creator>, facts: readonly string[] | undefined) => /<div class="bio"><span data-product-check="lines">([^<]*)<\/span>([^<]*)<\/div>/
+    .exec(renderHtml([mk('tiktok', 'pc', { tier: 'A', outreach_draft: 'We make a 28L bag.', profile_url: 'https://example.com/pc', ...over })], meta, { mode: 'review', facts }))?.slice(1).join('')
+  eq('P2.j 行尾那句说明：核过且有产品事实时说「对照逐句核的」；没核时说没有核对记录、不说核过；没有产品事实时不说「对照」',
+    [pcLine({ product_check: { unsupported: [] } }, ['A 28L bag.']), pcLine({}, ['A 28L bag.']), pcLine({}, undefined), pcLine({ product_check: { unsupported: [] } }, [])],
+    ['产品说法核对：无（助手对照已证实的产品事实逐句核的，准不准请自己看）',
+     '产品说法核对：没核（这封信没有核对记录，说产品的话请自己逐句看）',
+     '产品说法核对：任务里没有已证实的产品事实可对：没核（这封信没有核对记录，说产品的话请自己逐句看）',
+     '产品说法核对：任务里没有已证实的产品事实可对：无（说产品的话都没有可对的依据，请自己看）'])
+  eq('P2.i 只有空白的 draft、why 算空，拒绝并点名',
+    productCheckProblems({ unsupported: [{ draft: '  ', why: 'x' }, { draft: 'y', why: '\n\t' }] }, 'r'),
+    ['r.unsupported[0].draft 必须是非空字符串（信里那段的原文）', 'r.unsupported[1].why 必须是非空字符串（为什么找不到依据）'])
+  // 抽查打分（ADR-290 第六节）：整封标出来不算抓到；写法不同照「逐行出处」口径认；落在真话上的多报另数；重复、不认得的信报错。
+  const EVAL = { products: [], letters: [{ id: 'L1', product: 'p', text: 'Hi Ana, loved your trail series and the river crossing video last week. Our bag holds 30L. It is “fully” waterproof. Ships in 2 days. Best, Yu',
+    errors: [{ quote: 'holds 30L', type: 'n' }, { quote: 'It is "fully" waterproof', type: 'p' }], traps: [{ quote: 'Ships in 2 days' }] }] }
+  const score = (unsupported: Array<{ draft: string; why: string }>) => { const r = scoreAnswers(EVAL, [{ id: 'L1', unsupported }]); return [r.caught, r.tooWide.length, r.extra.length, r.extra.filter(x => x.onTrap).length] }
+  eq('抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数',
+    [score([{ draft: 'HOLDS 30l', why: 'x' }, { draft: 'it is "fully" waterproof', why: 'x' }]),
+     score([{ draft: EVAL.letters[0].text + ' ', why: 'x' }]), score([{ draft: 'Ships in 2 days', why: 'x' }])],
+    [[2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 1]])
+  const thrownBy = (answers: unknown) => { try { scoreAnswers(EVAL, answers); return '' } catch (e) { return String((e as Error).message) } }
+  eq('抽查打分：结果里同一封信写两遍、写了不认得的信、少了信，都报错',
+    [thrownBy([{ id: 'L1', unsupported: [] }, { id: 'L1', unsupported: [] }]), thrownBy([{ id: 'L1', unsupported: [] }, { id: 'X', unsupported: [] }]), thrownBy([])],
+    ['结果里信 L1 写了不止一次', '结果里的信 X 不在这一批里', '结果里没有信 L1'])
+  criterion('P2.f', 'P2.h', 'P2.i', 'P2.j')
 }
 {
   // P2.e：正本校验、读写往返、投影。
@@ -3571,7 +3598,7 @@ criterion('P2.f', 'P2.h')
 // 开发信产品说法核对（P2.i、P2.j）的隔离重写（ADR-290 第九节）：断言、素材、期望值出自只读准入读物包的会话
 // （项目文件 redline-rewrite/p2ij-isolated/，哈希见 ADR-290 第九节）。搬入时只换了接线，由脚本做、不是手改：
 // 模块改用本文件的相对 import、node 内置模块改成动态 import、入口用仓库的 prebuiltCommand 起、经本文件的 spawnSync（ADR-219）、
-// 临时目录记下来组末删、导出的 export 去掉、外面包一层函数。每条断言照原样是一段函数，外层逐条交给 ok 报红。
+// 临时目录记下来组末删、写正本前不拿锁（同本文件别的组）、导出的 export 去掉、外面包一层函数。每条断言照原样是一段函数，外层逐条交给 ok 报红。
 const productCheckIsolatedKit = async () => {
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = await import('node:fs')
 const { tmpdir } = await import('node:os')
@@ -3590,7 +3617,6 @@ const REPORT: any = await import('./lib/report.js')
 const ROWS: any = await import('./lib/rows.js')
 const CSV: any = await import('./lib/csv.js')
 const XLSX: any = await import('./lib/xlsx.js')
-const LEASE: any = await import('./lib/write-lease.js')
 const BC: any = await import('./lib/brand-calibration.js')
 
 /** 极小的登记器（接线，搬入时换掉）：claims 是这条断言验的判据编号。 */
@@ -3612,7 +3638,7 @@ const tmp = (tag: string): string => { const d = mkdtempSync(join(tmpdir(), `p2i
  */
 const lockedDir = (tag: string): string => {
   const dir = tmp(tag)
-  try { LEASE.lockTaskDir('p2ij-test', dir, { create: true }) } catch { /* 接线兜底：照普通路径用 */ }
+  // 搬入时换的接线：不拿锁（锁到进程结束才放，心跳停了整跑会被叫停）；同本文件别的组，类型上当它拿着锁
   return dir
 }
 

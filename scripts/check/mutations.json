@@ -632,6 +632,9 @@
     {"id": "M-P2-j10", "req": "P2.j", "why": "这一行不转义 —— 记下的那段与理由里的 < 与 & 原样进页面（U12）", "file": "scripts/lib/report.ts", "find": "html`「${e.draft}」（${e.why}）", "replace": "html`「${html([String(e.draft)] as unknown as TemplateStringsArray)}」（${html([String(e.why)] as unknown as TemplateStringsArray)}）", "by": "test", "kills": ["P2.j 这一行在输出处转义：draft、理由里的 <、& 不变成网页标签（U12）", "P2.j 这一行只转义一次：还原以后正是记下的 draft 与理由原文"]},
     {"id": "M-P2-j11", "req": "P2.j", "why": "render 不把任务里的已证实产品事实交给报告 —— 每封信前面都写「任务里没有已证实的产品事实可对」", "file": "scripts/render.ts", "find": "const facts = verifiedFacts(state.brand_calibration)", "replace": "const facts: string[] = []", "by": "test", "kills": ["P2.j 入口：报告里出现「产品说法核对：」那一行，按正本里 unsupported 的顺序逐条列，信里已经没有的那条注明", "P2.j 入口：任务里有已证实的产品事实时，render 把它们交给报告，这一行前面不写「任务里没有已证实的产品事实可对」"]},
     {"id": "M-P2-j12", "req": "P2.j", "why": "任务里已证实的产品事实把品牌偏好也算进去", "file": "scripts/lib/product-check.ts", "find": "filter(s => s.kind === 'verified_product_fact')", "replace": "filter(s => s.kind !== '')", "by": "test", "kills": ["P2.j 任务里已证实的产品事实：只取 kind=verified_product_fact 的原文、按原先后，品牌偏好不算", "P2.j 任务里一条已证实的产品事实都没有：校准缺席、sources 为空、只有品牌偏好，都是一条也没有"]},
+    {"id": "M-P2-j13", "req": "P2.j", "why": "没核时行尾也说「助手对照已证实的产品事实逐句核的」—— 扫一眼的人读成核过", "file": "scripts/lib/report.ts", "find": "const tail = entries === NOT_CHECKED ?", "replace": "const tail = false ?", "by": "test", "kills": ["P2.j 行尾那句说明：核过且有产品事实时说「对照逐句核的」；没核时说没有核对记录、不说核过；没有产品事实时不说「对照」"]},
+    {"id": "M-P2-j14", "req": "P2.j", "why": "任务里没有产品事实时行尾也说「对照已证实的产品事实」—— 说了没有的事", "file": "scripts/lib/report.ts", "find": "      : options.facts?.length ? '（助手", "replace": "      : true ? '（助手", "by": "test", "kills": ["P2.j 行尾那句说明：核过且有产品事实时说「对照逐句核的」；没核时说没有核对记录、不说核过；没有产品事实时不说「对照」"]},
+    {"id": "M-P2-i12", "req": "P2.i", "why": "draft、why 只有空白也照收 —— 报告里列出一条空的", "file": "scripts/lib/product-check.ts", "find": "typeof value === 'string' && value.trim() !== ''", "replace": "typeof value === 'string' && value !== ''", "by": "test", "kills": ["P2.i 只有空白的 draft、why 算空，拒绝并点名"]},
     {
       "id": "M-U1-a",
       "req": "U9.a",
@@ -47414,7 +47417,7 @@
       "scope": "「是否编造」这一半里机器判断不了的那几样：信里哪句产品说法没依据、Agent 核得全不全、已证实的产品事实本身写错",
       "why": "这几样要读懂句子意思、或要回到商品页核对底本，由 Agent 与人的判断决定，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。核的记录写没写、形状对不对、报告照列由 P2.i、P2.j 管，有自己的认领与负片。",
       "mitigation": "skill/references/outreach-draft.md 写明「不要编造品牌信息，不知道的留占位符」、写完换个角度拿已证实的产品事实逐句核，并要人看报告里「产品说法核对」一行；product-intake.md 写明读了商品页就把产品事实原文逐条记成已证实的产品事实；核得准不准由 docs/REGRESSION.md「产品说法核对抽查」拿答案已知的信定期抽查。见 ADR-01、ADR-290。",
-      "covered_by": ["P2.h", "P2.i"]
+      "covered_by": ["P2.i", "P2.j"]
     },
     {
       "req": "P2.d",

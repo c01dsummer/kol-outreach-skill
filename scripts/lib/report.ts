@@ -319,8 +319,11 @@ export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOp
     const body = entries === NOT_CHECKED ? html`${NOT_CHECKED}`
       : entries.length === 0 ? html`${NONE_FOUND}`
       : joinHtml(entries.map(e => html`「${e.draft}」（${e.why}）${e.inLetter ? '' : html`（${GONE}）`}`), html`；`)
+    // 行尾那句只说真有的事：没核不说「核的」，没有产品事实不说「对照」（ADR-290 复核第 4 条）
+    const tail = entries === NOT_CHECKED ? '（这封信没有核对记录，说产品的话请自己逐句看）'
+      : options.facts?.length ? '（助手对照已证实的产品事实逐句核的，准不准请自己看）' : '（说产品的话都没有可对的依据，请自己看）'
     return html`
-      <div class="bio" data-product-check="lines">产品说法核对：${prefix}${body}（助手对照已证实的产品事实逐句核的，准不准请自己看）</div>`
+      <div class="bio"><span data-product-check="lines">产品说法核对：${prefix}${body}</span>${tail}</div>`
   }
   const card = (c: Creator) => {
     // 分层是排序后才有的，本该总有（ADR-231）；平台、账号、昵称、主页链接缺了由 `html` 点名

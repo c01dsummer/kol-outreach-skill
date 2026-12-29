@@ -7,59 +7,87 @@
  *
  *   npx tsx scripts/product-check-eval.ts input <easy|hard>            打印给核对一方看的那份：产品事实与信，不带答案
  *   npx tsx scripts/product-check-eval.ts score <easy|hard> <结果.json> 照答案数：抓到几处、漏了哪几处、多报了哪几处
+ *   npx tsx scripts/product-check-eval.ts brief                        打印给核对一方的说明：写信说明里「写完以后逐句核产品说法」那一节原文，外加结果怎么交
  *
  * 结果文件是数组，每封信一项 `{ id, unsupported: [{ draft, why }] }`，和评审正本里的 `product_check` 同形（P2.i）。
- * 一处埋的错算抓到：某条 `draft` 在信里的位置和那处错的原文有重叠。没和任何一处错重叠的算多报。
+ * 比对前信、埋的错、标出的那段都照「逐行出处」的口径统一写法（`normalizeText`：NFKC、弯直引号、长短破折号、大小写、空白），一段在信里出现几次都认。
+ * - **抓到**：某条 `draft` 与那处错有重叠，而且不比它宽太多（不超过那处错原文的 3 倍加 40 个字）。
+ * - **标得太宽**：与错有重叠、但宽过上面那条线的（比如整封、整段标出来），不算抓到，另数一栏。
+ * - **多报**：和任何一处错都不重叠的；其中落在标好的「容易误报的真话」（`traps`）上的另数。
+ * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错。
  */
 import { readFileSync } from 'node:fs'
+import { normalizeText } from './lib/draft-sources.js'
 import { productCheckProblems, type UnsupportedClaim } from './lib/product-check.js'
 
-interface Letter { id: string; product: string; creator_posts?: string[]; text: string; errors: Array<{ quote: string; type: string }> }
+interface Letter { id: string; product: string; creator_posts?: string[]; text: string; errors: Array<{ quote: string; type: string }>; traps?: Array<{ quote: string }> }
 interface EvalSet { products: Array<{ id: string; facts: string[] }>; letters: Letter[] }
 
 export interface Score {
   caught: number; total: number
   byType: Record<string, { caught: number; missed: number }>
   missed: Array<{ id: string; quote: string }>
-  extra: Array<{ id: string; draft: string }>
+  tooWide: Array<{ id: string; draft: string }>
+  extra: Array<{ id: string; draft: string; onTrap: boolean }>
 }
 
-/** 一段在信里的位置（不分大小写）；找不到返回 undefined。 */
-function span(text: string, piece: string): [number, number] | undefined {
-  const at = text.toLowerCase().indexOf(piece.toLowerCase())
-  return at < 0 || piece === '' ? undefined : [at, at + piece.length]
+type Span = [number, number]
+/** 一段在信里（都已统一写法）每一次出现的位置。 */
+function spans(letter: string, piece: string): Span[] {
+  const out: Span[] = []
+  if (piece === '') return out
+  for (let at = letter.indexOf(piece); at >= 0; at = letter.indexOf(piece, at + 1)) out.push([at, at + piece.length])
+  return out
 }
-const overlaps = (a: [number, number], b: [number, number]) => a[0] < b[1] && b[0] < a[1]
+const overlaps = (a: Span[], b: Span[]) => a.some(x => b.some(y => x[0] < y[1] && y[0] < x[1]))
+/** 标出的那段比埋的错宽多少还算抓到。 */
+export const tooWideFor = (quote: string) => quote.length * 3 + 40
 
-/** 照答案数一份核对结果。`answers` 少了哪封信、形状不对，抛错点名。 */
+/** 照答案数一份核对结果。`answers` 形状不对、少了哪封、重复或多出不认得的信，抛错点名。 */
 export function scoreAnswers(set: EvalSet, answers: unknown): Score {
   if (!Array.isArray(answers)) throw new Error('结果必须是数组，每封信一项 { id, unsupported }')
+  const known = new Set(set.letters.map(l => l.id))
   const byId = new Map<string, UnsupportedClaim[]>()
   answers.forEach((entry, index) => {
     const id = (entry as { id?: unknown })?.id
     if (typeof id !== 'string') throw new Error(`结果第 ${index} 项没有 id`)
+    if (!known.has(id)) throw new Error(`结果里的信 ${id} 不在这一批里`)
+    if (byId.has(id)) throw new Error(`结果里信 ${id} 写了不止一次`)
     const problems = productCheckProblems({ unsupported: (entry as { unsupported?: unknown }).unsupported }, `结果 ${id}`)
     if (problems.length) throw new Error(problems.join('\n'))
     byId.set(id, (entry as { unsupported: UnsupportedClaim[] }).unsupported)
   })
-  const score: Score = { caught: 0, total: 0, byType: {}, missed: [], extra: [] }
+  const score: Score = { caught: 0, total: 0, byType: {}, missed: [], tooWide: [], extra: [] }
   for (const letter of set.letters) {
     const flags = byId.get(letter.id)
     if (flags === undefined) throw new Error(`结果里没有信 ${letter.id}`)
-    const errors = letter.errors.map(e => ({ ...e, at: span(letter.text, e.quote) }))
-    const flagged = flags.map(f => ({ draft: f.draft, at: span(letter.text, f.draft) }))
+    const text = normalizeText(letter.text)
+    const errors = letter.errors.map(e => ({ ...e, norm: normalizeText(e.quote), at: spans(text, normalizeText(e.quote)) }))
+    const traps = (letter.traps ?? []).map(t => spans(text, normalizeText(t.quote)))
+    const flagged = flags.map(f => ({ draft: f.draft, norm: normalizeText(f.draft), at: spans(text, normalizeText(f.draft)) }))
+    const fits = (f: typeof flagged[number], e: typeof errors[number]) => overlaps(f.at, e.at) && f.norm.length <= tooWideFor(e.norm)
     for (const e of errors) {
-      const hit = e.at !== undefined && flagged.some(f => f.at !== undefined && overlaps(f.at, e.at!))
       const type = score.byType[e.type] ??= { caught: 0, missed: 0 }
       score.total++
-      if (hit) { score.caught++; type.caught++ } else { type.missed++; score.missed.push({ id: letter.id, quote: e.quote }) }
+      if (flagged.some(f => fits(f, e))) { score.caught++; type.caught++ } else { type.missed++; score.missed.push({ id: letter.id, quote: e.quote }) }
     }
     for (const f of flagged) {
-      if (f.at === undefined || !errors.some(e => e.at !== undefined && overlaps(f.at!, e.at))) score.extra.push({ id: letter.id, draft: f.draft })
+      if (errors.some(e => fits(f, e))) continue
+      if (errors.some(e => overlaps(f.at, e.at))) score.tooWide.push({ id: letter.id, draft: f.draft })
+      else score.extra.push({ id: letter.id, draft: f.draft, onTrap: traps.some(t => overlaps(f.at, t)) })
     }
   }
   return score
 }
+
+/** 写信说明里核对那一节的原文（到下一个同级标题为止），抽查时原样交给核对一方。 */
+export function briefText(guide: string): string {
+  const start = guide.indexOf('### 写完以后逐句核产品说法')
+  if (start < 0) throw new Error('outreach-draft.md 里找不到「写完以后逐句核产品说法」那一节')
+  const end = guide.indexOf('\n### ', start + 4)
+  return guide.slice(start, end < 0 ? undefined : end).trim() + '\n\n---\n\n' + BRIEF_TAIL
+}
+const BRIEF_TAIL = '抽查：同目录 input.json 里有几份产品资料（products，每份的 facts 就是已证实的产品事实）和几封信（letters，product 指它说的是哪份资料，creator_posts 是博主自己的帖子）。照上面这一节逐封核，结果写成一个 JSON 数组，每封信一项 { "id": 信的 id, "unsupported": [{ "draft": …, "why": … }] }，没找到的写空数组。'
 
 /** 给核对一方看的那份：去掉答案。 */
 export function checkerInput(set: EvalSet): unknown {
@@ -70,16 +98,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const [command, name, file] = process.argv.slice(2)
   const sets = JSON.parse(readFileSync(new URL('../docs/产品说法核对抽查集.json', import.meta.url), 'utf8')).sets as Record<string, EvalSet>
   const set = name === undefined ? undefined : sets[name]
+  if (command === 'brief') { console.log(briefText(readFileSync(new URL('../skill/references/outreach-draft.md', import.meta.url), 'utf8'))); process.exit(0) }
   if (set === undefined || (command !== 'input' && command !== 'score') || (command === 'score' && file === undefined)) {
-    console.error(`用法：input <${Object.keys(sets).join('|')}>，或 score <${Object.keys(sets).join('|')}> <结果.json>`)
+    console.error(`用法：brief，或 input <${Object.keys(sets).join('|')}>，或 score <${Object.keys(sets).join('|')}> <结果.json>`)
     process.exit(2)
   }
   if (command === 'input') console.log(JSON.stringify(checkerInput(set), null, 1))
   else {
     const s = scoreAnswers(set, JSON.parse(readFileSync(file!, 'utf8')))
-    console.log(`抓到 ${s.caught} / ${s.total} 处，漏 ${s.total - s.caught} 处，多报 ${s.extra.length} 条`)
+    console.log(`抓到 ${s.caught} / ${s.total} 处，漏 ${s.total - s.caught} 处，多报 ${s.extra.length} 条（其中落在容易误报的真话上 ${s.extra.filter(x => x.onTrap).length} 条），标得太宽 ${s.tooWide.length} 条`)
     for (const [type, v] of Object.entries(s.byType).sort()) console.log(`  ${type}：抓到 ${v.caught}，漏 ${v.missed}`)
     for (const m of s.missed) console.log(`  漏：${m.id}「${m.quote}」`)
-    for (const x of s.extra) console.log(`  多报：${x.id}「${x.draft}」`)
+    for (const x of s.tooWide) console.log(`  标得太宽：${x.id}「${x.draft}」`)
+    for (const x of s.extra) console.log(`  多报${x.onTrap ? '（真话）' : ''}：${x.id}「${x.draft}」`)
   }
 }
