@@ -10826,7 +10826,8 @@ group('ig-search-plays', [], () => {
     rows(page).length === samples.length && checkCases(page, samples, (row, sample) => {
       const creator = row.creator, post = row.post, sources = creator.discovery_sources
       return creator.platform === 'instagram' && creator.handle === sample.handle
-        && post.desc === sample.desc
+        // 来源给的空文案存成 null（P1.t，ADR-289）
+        && post.desc === (sample.desc === '' ? null : sample.desc)
         && post.likes === (typeof sample.likes === 'number' ? sample.likes : undefined)
         && Array.isArray(sources) && sources.length === 1
         && sources[0].platform === 'instagram' && sources[0].handle === sample.handle
