@@ -72,8 +72,15 @@ void taskFieldsMatchType
  * 的问题一起报，同一道退出码 2，在建目录、预留与请求之前。render、enrich 不调它（ADR-288 第二节）。
  */
 /** 读到的值按 JSON 写法；嵌得太深、写出来就栈溢出的不让它带着调用栈崩掉入口（配置问题退 2），照实说写不出 */
+const NOT_FINITE = Symbol('不是有限的数')
+// 配置里写 1e400 这种超出范围的数，读进来是 Infinity，JSON 写出来却是 null —— 与真写了 null 分不开，所以也照实说写不出
+const finiteOnly = (_key: string, v: unknown): unknown => {
+  if (typeof v === 'number' && !Number.isFinite(v)) throw NOT_FINITE
+  return v
+}
 const writtenValue = (value: unknown): string => {
-  try { return JSON.stringify(value) } catch (e) {
+  try { return JSON.stringify(value, finiteOnly) } catch (e) {
+    if (e === NOT_FINITE) return '含超出范围的数（比如 1e400），按 JSON 写不出来'
     if (e instanceof RangeError) return '嵌得太深，写不出来'
     throw e
   }

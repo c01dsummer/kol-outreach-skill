@@ -9749,6 +9749,13 @@ suite('D16', '任务对象上只认五个字段')
   const deepGot = attempt(() => unknownTaskFieldProblems([tt('plainword'), tt('deepword', { nest: deep })]))
   eq('认不得的字段：读到的值嵌到二十万层时照样交回一句、点名第 2 个任务与这个字段，不抛出',
     Array.isArray(deepGot) && deepGot.length === 1 && deepGot[0].includes('任务 2') && deepGot[0].includes('"nest"'), true)
+  // 1e400 读进来是 Infinity，JSON 写出来是 null：照实说写不出，不报成「读到的值是 null」（与真写了 null 分得开）
+  const outOfRange = unknownTaskFieldProblems([tt('plainword'),
+    tt('rangeword', { huge: JSON.parse('1e400'), inside: [1, JSON.parse('-1e400')], plain: null })])
+  eq('认不得的字段：读到的值含超出范围的数时照实说写不出，不报成 null；真写了 null 的照常写 null',
+    [outOfRange.length, outOfRange.map(line => line.includes('写不出来') && !line.includes('读到的值是 null')),
+      outOfRange.some(line => line.includes('"plain"') && line.includes('读到的值是 null'))],
+    [3, [true, true, false], true])
   eq('认不得的字段：本组每一次调用前后，传入的值连键带值都没变', rewritten, [])
   criterion('D16.r')
 }

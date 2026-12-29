@@ -12546,7 +12546,7 @@
       "req": "D16.r",
       "why": "读到的值不按 JSON 写法写出 —— 字符串 \"4711\" 与数字 4711、字符串 \"null\" 与 null 写出来一样",
       "file": "scripts/lib/search-tasks.ts",
-      "find": "  try { return JSON.stringify(value) } catch (e) {",
+      "find": "  try { return JSON.stringify(value, finiteOnly) } catch (e) {",
       "replace": "  try { return String(value) } catch (e) {",
       "by": "test",
       "kills": ["认不得的字段：读到的字符串带引号，与长得一样的数字、null、布尔写出来不是同一句"]
@@ -12650,6 +12650,16 @@
       "replace": "",
       "by": "test",
       "kills": ["认不得的字段：读到的值嵌到二十万层时照样交回一句、点名第 2 个任务与这个字段，不抛出"]
+    },
+    {
+      "id": "M-D16-bl",
+      "req": "D16.r",
+      "why": "读到的值含超出范围的数时写成 null —— 与真写了 null 的那一处分不开",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "  if (typeof v === 'number' && !Number.isFinite(v)) throw NOT_FINITE\n",
+      "replace": "",
+      "by": "test",
+      "kills": ["认不得的字段：读到的值含超出范围的数时照实说写不出，不报成 null；真写了 null 的照常写 null"]
     },
     {
       "id": "M-D17-a",
