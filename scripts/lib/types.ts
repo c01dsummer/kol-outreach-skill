@@ -1,3 +1,4 @@
+import type { ProductCheck } from './product-check.js'
 import type { ManualFeedbackRow, ManualLevel, ManualVerdict } from './manual-feedback.js'
 import type { ProgressTable } from './progress-format.js'
 
@@ -418,7 +419,7 @@ export interface Creator {
   /** P2：由正本投影；草稿里每一句依据的出处：博主资料、已证实的产品事实或发件人自己的话（ADR-210、ADR-215）。 */
   draft_sources?: Array<{ draft: string; from: 'bio' | 'post' | 'nickname' | 'product' | 'self'; quote?: string; purpose?: 'schedule' | 'contact' }>
   /** P2：由正本投影；Agent 对照已证实的产品事实逐句核草稿，找不到依据的产品说法（ADR-290）。 */
-  product_check?: { unsupported: Array<{ draft: string; why: string }> }
+  product_check?: ProductCheck
   /** D21：由任务级 Agent 正本投影；不是采集原件字段。 */
   eligibility?: Eligibility
   adoption_priority?: AdoptionPriority

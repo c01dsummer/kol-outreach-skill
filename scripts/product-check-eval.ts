@@ -40,6 +40,8 @@ function spans(letter: string, piece: string): Span[] {
   return out
 }
 const overlaps = (a: Span[], b: Span[]) => a.some(x => b.some(y => x[0] < y[1] && y[0] < x[1]))
+/** 两段在信里各自哪一次出现搭得最多，搭上几个字。 */
+const covered = (a: Span[], b: Span[]) => Math.max(0, ...a.flatMap(x => b.map(y => Math.min(x[1], y[1]) - Math.max(x[0], y[0]))))
 /** 标出的那段比埋的错宽多少还算抓到。 */
 export const tooWideFor = (quote: string) => quote.length * 3 + 40
 
@@ -65,7 +67,9 @@ export function scoreAnswers(set: EvalSet, answers: unknown): Score {
     const errors = letter.errors.map(e => ({ ...e, norm: normalizeText(e.quote), at: spans(text, normalizeText(e.quote)) }))
     const traps = (letter.traps ?? []).map(t => spans(text, normalizeText(t.quote)))
     const flagged = flags.map(f => ({ draft: f.draft, norm: normalizeText(f.draft), at: spans(text, normalizeText(f.draft)) }))
-    const fits = (f: typeof flagged[number], e: typeof errors[number]) => overlaps(f.at, e.at) && f.norm.length <= tooWideFor(e.norm)
+    // 盖住埋的错一半以上才算标到了它（标一个字母不算）；标到了、又宽过上限的另数「标得太宽」
+    const reaches = (f: typeof flagged[number], e: typeof errors[number]) => covered(f.at, e.at) * 2 >= e.norm.length
+    const fits = (f: typeof flagged[number], e: typeof errors[number]) => reaches(f, e) && f.norm.length <= tooWideFor(e.norm)
     for (const e of errors) {
       const type = score.byType[e.type] ??= { caught: 0, missed: 0 }
       score.total++
@@ -73,7 +77,7 @@ export function scoreAnswers(set: EvalSet, answers: unknown): Score {
     }
     for (const f of flagged) {
       if (errors.some(e => fits(f, e))) continue
-      if (errors.some(e => overlaps(f.at, e.at))) score.tooWide.push({ id: letter.id, draft: f.draft })
+      if (errors.some(e => reaches(f, e))) score.tooWide.push({ id: letter.id, draft: f.draft })
       else score.extra.push({ id: letter.id, draft: f.draft, onTrap: traps.some(t => overlaps(f.at, t)) })
     }
   }
