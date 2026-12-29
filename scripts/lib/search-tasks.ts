@@ -71,6 +71,14 @@ void taskFieldsMatchType
  * 调用方是 collect（新建与续跑）与 probe：与 `taskListProblems`、`igRouteProblems`、`asHashtagProblems`
  * 的问题一起报，同一道退出码 2，在建目录、预留与请求之前。render、enrich 不调它（ADR-288 第二节）。
  */
+/** 读到的值按 JSON 写法；嵌得太深、写出来就栈溢出的不让它带着调用栈崩掉入口（配置问题退 2），照实说写不出 */
+const writtenValue = (value: unknown): string => {
+  try { return JSON.stringify(value) } catch (e) {
+    if (e instanceof RangeError) return '嵌得太深，写不出来'
+    throw e
+  }
+}
+
 export function unknownTaskFieldProblems(tasks: unknown): string[] {
   if (!Array.isArray(tasks)) return []
   // 用数组的 includes 比，不拿对象当查找表：`__proto__`、`toString` 这类原型链上的名字在查找表里会被当成认得的
@@ -81,10 +89,9 @@ export function unknownTaskFieldProblems(tasks: unknown): string[] {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
     for (const key of Object.keys(item)) {
       if (known.includes(key)) continue
-      const value = (item as Record<string, unknown>)[key]
-      // 一句只说这一处，不带合法字段的名单：名单里的 ig_route 会让「这一句提到了路线问题」凭空成立，
-      // probe 把各句连成一行时也不该一个字段重复五遍名单（合法的五个写在 README 与 SKILL.md）
-      out.push(`任务 ${taskOrdinal(index)} 有认不得的字段 ${JSON.stringify(key)}（读到的值是 ${JSON.stringify(value)}）`
+      const value = writtenValue((item as Record<string, unknown>)[key])
+      // 一句只说这一处，不带合法字段的名单：每句重复一遍名单，probe 把各句连成一行时更难读（合法的五个写在 README 与 SKILL.md）
+      out.push(`任务 ${taskOrdinal(index)} 有认不得的字段 ${JSON.stringify(key)}（读到的值是 ${value}）`
         + '，拼错了就改成认得的字段名，本不该有的就删掉')
     }
   }

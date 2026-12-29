@@ -9743,6 +9743,12 @@ suite('D16', '任务对象上只认五个字段')
   const frozenFine = problems(deepFreeze([tt('plainword'), ig('selfcare', { ig_route: 'hashtag', as_hashtag: true })]))
   eq('认不得的字段：冻住的任务列表照常校验，不因为想改它而抛出',
     [JSON.stringify(frozen) === JSON.stringify(keptGot), count(frozen), frozenFine], [true, 4, []])
+  // 读到的值嵌得极深（JSON 写得出、现实配置不会这样写）：照实说写不出，不带着调用栈崩掉入口。直接调，形状照会先栈溢出
+  let deep: unknown = 0
+  for (let i = 0; i < 200_000; i++) deep = [deep]
+  const deepGot = attempt(() => unknownTaskFieldProblems([tt('plainword'), tt('deepword', { nest: deep })]))
+  eq('认不得的字段：读到的值嵌到二十万层时照样交回一句、点名第 2 个任务与这个字段，不抛出',
+    Array.isArray(deepGot) && deepGot.length === 1 && deepGot[0].includes('任务 2') && deepGot[0].includes('"nest"'), true)
   eq('认不得的字段：本组每一次调用前后，传入的值连键带值都没变', rewritten, [])
   criterion('D16.r')
 }

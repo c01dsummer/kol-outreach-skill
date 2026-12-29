@@ -12546,8 +12546,8 @@
       "req": "D16.r",
       "why": "读到的值不按 JSON 写法写出 —— 字符串 \"4711\" 与数字 4711、字符串 \"null\" 与 null 写出来一样",
       "file": "scripts/lib/search-tasks.ts",
-      "find": "读到的值是 ${JSON.stringify(value)}",
-      "replace": "读到的值是 ${String(value)}",
+      "find": "  try { return JSON.stringify(value) } catch (e) {",
+      "replace": "  try { return String(value) } catch (e) {",
       "by": "test",
       "kills": ["认不得的字段：读到的字符串带引号，与长得一样的数字、null、布尔写出来不是同一句"]
     },
@@ -12566,8 +12566,8 @@
       "req": "D16.r",
       "why": "校验时顺手删掉认不得的字段 —— 拼错的键从此不见，人不知道自己写错了什么",
       "file": "scripts/lib/search-tasks.ts",
-      "find": "      const value = (item as Record<string, unknown>)[key]\n",
-      "replace": "      const value = (item as Record<string, unknown>)[key]\n      delete (item as Record<string, unknown>)[key]\n",
+      "find": "      const value = writtenValue((item as Record<string, unknown>)[key])\n",
+      "replace": "      const value = writtenValue((item as Record<string, unknown>)[key])\n      delete (item as Record<string, unknown>)[key]\n",
       "by": "test",
       "kills": ["认不得的字段：本组每一次调用前后，传入的值连键带值都没变"]
     },
@@ -12584,7 +12584,7 @@
     {
       "id": "M-D16-be",
       "req": "D16.s",
-      "why": "collect 只在新建时查认不得的字段 —— 手改过的旧 task.json 续跑时照样带着拼错的键花钱",
+      "why": "collect 只在新建时查认不得的字段 —— 旧任务目录的 task.json 上带着拼错的键，续跑时照样花钱",
       "file": "scripts/collect.ts",
       "find": "badTasks.push(...unknownTaskFieldProblems(state.tasks))",
       "replace": "if (!resume) badTasks.push(...unknownTaskFieldProblems(state.tasks))",
@@ -12640,6 +12640,16 @@
       "replace": "const badRoutes = unknownTaskFieldProblems(cfg.tasks).length ? [] : [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]",
       "by": "selfcheck",
       "kills": ["任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
+    },
+    {
+      "id": "M-D16-bk",
+      "req": "D16.r",
+      "why": "读到的值嵌得极深时，写出它就让入口带着调用栈崩掉，而不是以配置问题拒绝",
+      "file": "scripts/lib/search-tasks.ts",
+      "find": "    if (e instanceof RangeError) return '嵌得太深，写不出来'\n",
+      "replace": "",
+      "by": "test",
+      "kills": ["认不得的字段：读到的值嵌到二十万层时照样交回一句、点名第 2 个任务与这个字段，不抛出"]
     },
     {
       "id": "M-D17-a",
