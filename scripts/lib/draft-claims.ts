@@ -47,7 +47,7 @@ const NOT_UNITS = new Set(('a an the and or nor but of to on at for with by from
  */
 function foldUnit(word: string): string {
   const w = word.toLowerCase()
-  const alias = UNIT_ALIASES[w]
+  const alias = Object.hasOwn(UNIT_ALIASES, w) ? UNIT_ALIASES[w] : undefined
   if (alias !== undefined) return alias
   let f = w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w
   if (f.length > 3 && f.endsWith('ie')) f = `${f.slice(0, -2)}y`
@@ -268,7 +268,7 @@ const groupKey = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ')
 function numberUnit(m: RegExpExecArray): string {
   const [, , percent, degree, glued, word] = m
   // 括号里单独一个数后面只认单位表里的词：(400) ml 带单位，(1) Unbox、(2) above 是编号，照旧算裸数。
-  const spaced = word !== undefined && m[0].startsWith(`${m[1]})`) && UNIT_ALIASES[word.toLowerCase()] === undefined ? undefined : word
+  const spaced = word !== undefined && m[0].startsWith(`${m[1]})`) && !Object.hasOwn(UNIT_ALIASES, word.toLowerCase()) ? undefined : word
   return percent !== undefined ? '%'
     : degree !== undefined ? `°${degree.replace(/[°\s]/g, '').toLowerCase()}`
       : glued !== undefined ? foldUnit(glued)
