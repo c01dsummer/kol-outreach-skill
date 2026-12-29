@@ -69,8 +69,8 @@ async function main() {
     // D17.j/k、D16.l/m/u/v、D15.j/n：原市场、任务（含认不得的字段）、路线与 as_hashtag 一起查，在开预算、发请求之前停下。
     const badFields = configFieldProblems(cfg, 'probe')
     const badTasks = taskListProblems(cfg.tasks)
-    // D16.u/v：任务对象上认不得的字段与任务列表的问题一起报（ADR-288）
-    badTasks.push(...unknownTaskFieldProblems(cfg.tasks))
+    // D16.u/v：任务对象上认不得的字段与任务列表的问题一起报（ADR-288）；逐条放进去，不用 push(...)：认不得的字段上十万个时展开成参数会撑爆调用栈、抛出而不是退出 2
+    for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)
     const badRoutes = [...igRouteProblems(cfg.tasks), ...asHashtagProblems(cfg.tasks)]
     // D28.c：配置里任一层写重复的键与原市场、任务、路线问题同一道报；配置不续跑，根上的进度键照别的键报（不跳过 D19.k 那几处）
     const taskProblems = [...duplicateKeyProblems(sourceDuplicates(cfg)), ...badFields, ...badTasks, ...badRoutes]

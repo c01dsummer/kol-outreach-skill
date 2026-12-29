@@ -110,8 +110,8 @@ if (targetFlag !== undefined) {
 // D17.h/i、D16.j/k/s/t、D15.j/n：原字段、任务（含认不得的字段）、路线与 as_hashtag 一起查；先于缺省、进度、改额或任何副作用。
 const badFields = configFieldProblems(state, resume ? 'resume' : 'new')
 const badTasks = taskListProblems(state.tasks)
-// D16.s/t：任务对象上认不得的字段与任务列表的问题一起报（只有 collect 与 probe 查，render、enrich 不查，ADR-288）
-badTasks.push(...unknownTaskFieldProblems(state.tasks))
+// D16.s/t：任务对象上认不得的字段与任务列表的问题一起报（只有 collect 与 probe 查，render、enrich 不查，ADR-288）；逐条放进去，不用 push(...)：认不得的字段上十万个时展开成参数会撑爆调用栈、抛出而不是退出 2
+for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)
 // D27.b：续跑读的 task.json 写重复的键先写出 —— tasks 写重复时任务列表按最后那份判，两类一起报；
 // 任务列表有效时进度那一道照判，D19.k 那几处与坏进度在那里一起报，不因这里先拒而漏掉。
 // D28.b：新建读的配置同样先写出，配置不续跑，根上的进度键照别的键报；与原字段、任务、路线、品牌问题同一道退出

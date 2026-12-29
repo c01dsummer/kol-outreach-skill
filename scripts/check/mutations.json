@@ -12576,7 +12576,7 @@
       "req": "D16.s",
       "why": "collect 不查认不得的字段 —— 新建、续跑、改额续跑都带着拼错的键开抓、花钱",
       "file": "scripts/collect.ts",
-      "find": "badTasks.push(...unknownTaskFieldProblems(state.tasks))",
+      "find": "for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
       "replace": "void unknownTaskFieldProblems",
       "by": "selfcheck",
       "kills": ["任务字段：collect 新建遇到认不得的字段整份拒绝，退出2、零请求、不建任务目录", "任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留", "任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留"]
@@ -12586,8 +12586,8 @@
       "req": "D16.s",
       "why": "collect 只在新建时查认不得的字段 —— 旧任务目录的 task.json 上带着拼错的键，续跑时照样花钱",
       "file": "scripts/collect.ts",
-      "find": "badTasks.push(...unknownTaskFieldProblems(state.tasks))",
-      "replace": "if (!resume) badTasks.push(...unknownTaskFieldProblems(state.tasks))",
+      "find": "for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "replace": "if (!resume) for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
       "by": "selfcheck",
       "kills": ["任务字段：collect 续跑连已在 done 的任务也查，退出2、零请求、不留预留", "任务字段：collect 改额续跑连已在 done 的任务也查，退出2、零请求、不留预留"]
     },
@@ -12596,8 +12596,8 @@
       "req": "D16.t",
       "why": "collect 的任务列表另有问题时不报认不得的字段 —— 人改完缺席的字段再跑一次，才发现拼错的键",
       "file": "scripts/collect.ts",
-      "find": "badTasks.push(...unknownTaskFieldProblems(state.tasks))",
-      "replace": "if (!badTasks.length) badTasks.push(...unknownTaskFieldProblems(state.tasks))",
+      "find": "for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
+      "replace": "if (!badTasks.length) for (const problem of unknownTaskFieldProblems(state.tasks)) badTasks.push(problem)",
       "by": "selfcheck",
       "kills": ["任务字段：collect 新建把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报", "任务字段：collect 改额续跑把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
     },
@@ -12606,7 +12606,7 @@
       "req": "D16.u",
       "why": "probe 不查认不得的字段 —— 带着拼错的键付费试探",
       "file": "scripts/probe.ts",
-      "find": "badTasks.push(...unknownTaskFieldProblems(cfg.tasks))",
+      "find": "for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)",
       "replace": "void unknownTaskFieldProblems",
       "by": "selfcheck",
       "kills": ["任务字段：probe 遇到认不得的字段整份拒绝，退出2、零请求"]
@@ -12616,8 +12616,8 @@
       "req": "D16.v",
       "why": "probe 的任务列表另有问题时不报认不得的字段 —— 人改完缺席的字段再跑一次，才发现拼错的键",
       "file": "scripts/probe.ts",
-      "find": "badTasks.push(...unknownTaskFieldProblems(cfg.tasks))",
-      "replace": "if (!badTasks.length) badTasks.push(...unknownTaskFieldProblems(cfg.tasks))",
+      "find": "for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)",
+      "replace": "if (!badTasks.length) for (const problem of unknownTaskFieldProblems(cfg.tasks)) badTasks.push(problem)",
       "by": "selfcheck",
       "kills": ["任务字段：probe 把认不得的字段与必填字段、IG 路线、as_hashtag 问题一并报"]
     },
