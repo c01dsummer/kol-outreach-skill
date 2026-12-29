@@ -195,7 +195,7 @@ import {
 } from './providers/tikhub-pricing.js'
 import { LESSON_DRAFT_HINT, enrichedFlag, renderHtml } from './lib/report.js'
 import { productCheckProblems } from './lib/product-check.js'
-import { checkerInput, scoreAnswers } from './product-check-eval.js'
+import { checkerInput, scoreAnswers } from './check/product-check-eval.js'
 import { categoryProblem, currentRuleVersion, lessonProblems, lessonsBoundaryNote, lessonsFile, readLessonsSeen, useLessonsDir, useSkillDir, versionState, type LessonsSeen } from './lib/lessons.js'
 import { MissingValueError, SafeHtml, escapeText, html, joinHtml, need } from './lib/safe-html.js'
 import { marked, type Token, type Tokens } from 'marked'

@@ -5,20 +5,20 @@
  * 哪句产品说法没依据由 Agent 判，机器判断不了准不准（P2.a 靠自觉的那一半）；能做的是拿一批答案已知的信让它核，数它漏了几处、多报了几处。
  * `docs/产品说法核对抽查集.json` 里每封信埋了几处错（errors，quote 是信里那段原文）。这个脚本只做两件确定的事：
  *
- *   npx tsx scripts/product-check-eval.ts input <easy|hard>            打印给核对一方看的那份：产品事实与信，不带答案
- *   npx tsx scripts/product-check-eval.ts score <easy|hard> <结果.json> 照答案数：抓到几处、漏了哪几处、多报了哪几处
- *   npx tsx scripts/product-check-eval.ts brief                        打印给核对一方的说明：写信说明里「写完以后逐句核产品说法」那一节原文，外加结果怎么交
+ *   npx tsx scripts/check/product-check-eval.ts input <easy|hard>            打印给核对一方看的那份：产品事实与信，不带答案
+ *   npx tsx scripts/check/product-check-eval.ts score <easy|hard> <结果.json> 照答案数：抓到几处、漏了哪几处、多报了哪几处
+ *   npx tsx scripts/check/product-check-eval.ts brief                        打印给核对一方的说明：写信说明里「写完以后逐句核产品说法」那一节原文，外加结果怎么交
  *
  * 结果文件是数组，每封信一项 `{ id, unsupported: [{ draft, why }] }`，和评审正本里的 `product_check` 同形（P2.i）。
  * 比对前信、埋的错、标出的那段都照「逐行出处」的口径统一写法（`normalizeText`：NFKC、弯直引号、长短破折号、大小写、空白），一段在信里出现几次都认。
- * - **抓到**：某条 `draft` 与那处错有重叠，而且不比它宽太多（不超过那处错原文的 3 倍加 40 个字）。
- * - **标得太宽**：与错有重叠、但宽过上面那条线的（比如整封、整段标出来），不算抓到，另数一栏。
- * - **多报**：和任何一处错都不重叠的；其中落在标好的「容易误报的真话」（`traps`）上的另数。
+ * - **抓到**：某条 `draft` 盖住那处错原文一半以上（同一段出现几次时取搭得最多的那一次），而且不比它宽太多（不超过那处错原文的 3 倍加 40 个字）。
+ * - **标得太宽**：盖住了一半以上、但宽过上面那条线的（比如整封、整段标出来），不算抓到，另数一栏。
+ * - **多报**：其余的（包括只搭上一点、盖不到一半的）；其中落在标好的「容易误报的真话」（`traps`）上的另数。只标了埋错里一小截的，会同时记成漏一处、多报一条。
  * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错。
  */
 import { readFileSync } from 'node:fs'
-import { normalizeText } from './lib/draft-sources.js'
-import { productCheckProblems, type UnsupportedClaim } from './lib/product-check.js'
+import { normalizeText } from '../lib/draft-sources.js'
+import { productCheckProblems, type UnsupportedClaim } from '../lib/product-check.js'
 
 interface Letter { id: string; product: string; creator_posts?: string[]; text: string; errors: Array<{ quote: string; type: string }>; traps?: Array<{ quote: string }> }
 interface EvalSet { products: Array<{ id: string; facts: string[] }>; letters: Letter[] }
@@ -100,9 +100,9 @@ export function checkerInput(set: EvalSet): unknown {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [command, name, file] = process.argv.slice(2)
-  const sets = JSON.parse(readFileSync(new URL('../docs/产品说法核对抽查集.json', import.meta.url), 'utf8')).sets as Record<string, EvalSet>
+  const sets = JSON.parse(readFileSync(new URL('../../docs/产品说法核对抽查集.json', import.meta.url), 'utf8')).sets as Record<string, EvalSet>
   const set = name === undefined ? undefined : sets[name]
-  if (command === 'brief') { console.log(briefText(readFileSync(new URL('../skill/references/outreach-draft.md', import.meta.url), 'utf8'))); process.exit(0) }
+  if (command === 'brief') { console.log(briefText(readFileSync(new URL('../../skill/references/outreach-draft.md', import.meta.url), 'utf8'))); process.exit(0) }
   if (set === undefined || (command !== 'input' && command !== 'score') || (command === 'score' && file === undefined)) {
     console.error(`用法：brief，或 input <${Object.keys(sets).join('|')}>，或 score <${Object.keys(sets).join('|')}> <结果.json>`)
     process.exit(2)

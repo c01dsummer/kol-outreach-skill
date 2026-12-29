@@ -38,7 +38,7 @@
     "fast-lane": "tsx scripts/check/fast-lane.ts",
     "jargon": "tsx scripts/check/jargon.ts",
     "admission": "tsx scripts/check/admission.ts",
-    "product-check-eval": "tsx scripts/product-check-eval.ts",
+    "product-check-eval": "tsx scripts/check/product-check-eval.ts",
     "launches": "tsx scripts/check/launches.ts",
     "enrichment-schema": "tsx scripts/check/enrichment-schema.ts",
     "data-shapes": "tsx scripts/check/data-shapes.ts",
