@@ -3930,10 +3930,12 @@ await group('p2-product-check-isolated', async () => {
 suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）：没读过实现的会话照准入读物包写的那一份')
 // 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
 const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
-  let why = ''
-  try { await fn() } catch (error) { why = String(error instanceof Error ? error.message : error) }
-  if (why) console.log('    ' + why.split('\n').join('\n    '))
-  return why === ''
+  try { await fn(); return true } catch (error) {
+    // 抛出来就是没过，不管带的话是不是空的；话只拿来打印
+    const why = String(error instanceof Error ? error.message : error)
+    console.log('    ' + (why || '（抛出时没带说明）').split('\n').join('\n    '))
+    return false
+  }
 }
 const temps: string[] = []
 try {
@@ -4527,10 +4529,12 @@ await group('p2-product-check-isolated-entry', async () => {
 suite('P2', '开发信产品说法核对的记录与报告那一行（P2.i、P2.j）真起 render 的那一半：没读过实现的会话照准入读物包写的那一份')
 // 搬入时的接线：读物包里登记后再跑的写法，换成就地断言 —— 变异点名要在验证者源码里读得到字面量的名字（ADR-240）
 const passesPc = async (fn: () => void | Promise<void>): Promise<boolean> => {
-  let why = ''
-  try { await fn() } catch (error) { why = String(error instanceof Error ? error.message : error) }
-  if (why) console.log('    ' + why.split('\n').join('\n    '))
-  return why === ''
+  try { await fn(); return true } catch (error) {
+    // 抛出来就是没过，不管带的话是不是空的；话只拿来打印
+    const why = String(error instanceof Error ? error.message : error)
+    console.log('    ' + (why || '（抛出时没带说明）').split('\n').join('\n    '))
+    return false
+  }
 }
 const temps: string[] = []
 try {

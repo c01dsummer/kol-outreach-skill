@@ -17,6 +17,7 @@
  * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错。
  */
 import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { normalizeText } from '../lib/draft-sources.js'
 import { productCheckProblems, type UnsupportedClaim } from '../lib/product-check.js'
 
@@ -92,14 +93,14 @@ export function briefText(guide: string): string {
   const end = guide.indexOf('\n### ', start + 4)
   return guide.slice(start, end < 0 ? undefined : end).trim() + '\n\n---\n\n' + BRIEF_TAIL
 }
-const BRIEF_TAIL = '抽查：同目录 input.json 里有几份产品资料（products，每份的 facts 就是已证实的产品事实）和几封信（letters，product 指它说的是哪份资料，creator_posts 是博主自己的帖子）。照上面这一节逐封核，结果写成一个 JSON 数组，每封信一项 { "id": 信的 id, "unsupported": [{ "draft": …, "why": … }] }，没找到的写空数组。'
+const BRIEF_TAIL = '抽查：同目录 input.json 里有几份产品资料（products，每份的 facts 就是已证实的产品事实）和几封信（letters，product 指它说的是哪份资料，creator_posts 是博主自己的帖子）。照上面这一节逐封核，结果写成一个 JSON 数组，每封信一项 { "id": 信的 id, "unsupported": [{ "draft": …, "why": … }] }，没找到的写空数组。这些信照给出的原文核，不要先改信再核；draft 抄原文里的那一段。'
 
 /** 给核对一方看的那份：去掉答案。 */
 export function checkerInput(set: EvalSet): unknown {
   return { products: set.products, letters: set.letters.map(({ id, product, creator_posts, text }) => ({ id, product, creator_posts, text })) }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, name, file] = process.argv.slice(2)
   const sets = JSON.parse(readFileSync(new URL('../../docs/产品说法核对抽查集.json', import.meta.url), 'utf8')).sets as Record<string, EvalSet>
   const set = name === undefined ? undefined : sets[name]
