@@ -12516,8 +12516,8 @@
       "req": "D16.r",
       "why": "一个任务只报第一个认不得的字段 —— 同一个任务上另几个拼错的字段要等改完一个再跑一次才看得见",
       "file": "scripts/lib/search-tasks.ts",
-      "find": "        + `任务只认 ${TASK_FIELDS.join('、')}（区分大小写）`)\n",
-      "replace": "        + `任务只认 ${TASK_FIELDS.join('、')}（区分大小写）`)\n      break\n",
+      "find": "        + '，拼错了就改成认得的字段名，本不该有的就删掉')\n",
+      "replace": "        + '，拼错了就改成认得的字段名，本不该有的就删掉')\n      break\n",
       "by": "test",
       "kills": ["认不得的字段：同一个任务有五个认不得的字段就恰好五句、句句不同，都点名这个任务"]
     },
@@ -12536,8 +12536,8 @@
       "req": "D16.r",
       "why": "字段名不按 JSON 写法写出 —— 空串字段名在报错里什么都看不见，带空白的字段名看不出空白",
       "file": "scripts/lib/search-tasks.ts",
-      "find": "有认不得的字段 ${JSON.stringify(key)}，",
-      "replace": "有认不得的字段 ${key}，",
+      "find": "有认不得的字段 ${JSON.stringify(key)}（",
+      "replace": "有认不得的字段 ${key}（",
       "by": "test",
       "kills": ["认不得的字段：空串字段名写成带引号的 \"\"，不是空着不写"]
     },
