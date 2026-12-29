@@ -55,7 +55,7 @@
 | 写测试 | `process/4-VERIFY.md` —— **写测试前必读** |
 | 改模块边界、调用顺序或对外契约 | `process/5-DESIGN.md` + **`docs/ARCHITECTURE.md`** |
 | 改 Skill 的行为 | `skill/SKILL.md` + 对应的 `skill/references/*` —— 指向 `skill/` 的软链见 `docs/ARCHITECTURE.md`「新东西落在哪个目录」；判断类文字的产出回归见 `docs/REGRESSION.md` |
-| 要新建目录，或要存运行产物（接口响应原件、快照、日志） | `docs/ARCHITECTURE.md`「新东西落在哪个目录」 |
+| 要新建目录，或要存运行产物（接口响应原件、快照、日志） | `process/5-DESIGN.md`「目录要有落点」（通用的两条规矩）+ `docs/ARCHITECTURE.md`「新东西落在哪个目录」（本仓库的目录表） |
 | 改完了要同步 | `docs/SYNC.md` |
 | 开分支、切改动、回应评审、往主干合 | `process/6-INTEGRATE.md` |
 | 接手检查链或欠条相关的改动 | 先读回访台账（ADR-152）的最新一块（过了大小线挪过块的，历史文件接主文件两份一起看，取最后一块）；开欠条 PR 时正文怎么引它，见 `docs/adr/README.md` 前言 |
