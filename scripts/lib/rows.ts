@@ -1,4 +1,5 @@
 import type { AccountAssessmentSummary, AudienceRiskFlag, Creator, ManualMeasurement } from './types.js'
+import { captionState } from './post-caption.js'
 import { formatDiscoverySources } from './discovery.js'
 
 /** U1：列定义固定，顺序即 CSV 表头 */
@@ -67,7 +68,7 @@ const topGeo = (c: Creator): string => {
 
 /**
  * P1.e：没问过作品 →「未查询」；挑出的那条作品，来源说它没写文案（`null`）→ 空白，
- * 文案没取到（缺席）或是旧名单里分不清的空串 →「未知」，有文案 → 文案（P1.t，ADR-289）。
+ * 文案没取到（缺席）、旧名单里分不清的空串、写坏了的 →「未知」，有文案 → 文案（P1.u；文案是哪一种只问 `captionState`，ADR-289）。
  *
  * 不走 `cell()`：空数组也得落到「未查询」。盘上的旧数据里空数组全是 IG 按账号名搜人那条
  * 兜底路径凭空写的，意思是没问过（见 `Creator.recent_posts`、ADR-102）。
@@ -88,8 +89,8 @@ const bestPost = (c: Creator): string => {
     }
     return b.plays - a.plays
   })[0].desc
-  if (typeof desc === 'string' && desc !== '') return desc
-  return desc === null ? '' : '未知'
+  const state = captionState(desc)
+  return state.kind === 'text' ? state.text : state.kind === 'not_written' ? '' : '未知'
 }
 
 const metricCell = <T>(m: ManualMeasurement<T> | undefined, format: (value: T) => unknown): unknown => {

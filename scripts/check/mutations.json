@@ -739,7 +739,7 @@
     {"id": "M-P2-c128", "req": "P2.c", "why": "超长句按码元截 —— 表情切成半个，那一行出现乱码", "file": "scripts/lib/draft-claims.ts", "find": "const chars = Array.from(claim.text)", "replace": "const chars = claim.text.split('')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
     {"id": "M-P2-c129", "req": "P2.c", "why": "草稿只在分号后有空白时才分句 —— 资料原样写的 NSF certified;FDA registered 对不上，整句被列", "file": "scripts/lib/draft-claims.ts", "find": "[.;!?]+(?=\\\\s|$)|;|\\\\n`, 'giu')", "replace": "[.;!?]+(?=\\\\s|$)|\\\\n`, 'giu')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
     {"id": "M-P2-c130", "req": "P2.c", "why": "拼写数后面单个字母的单位不扫 —— 信里 five L、资料 1 L 对不上被放过", "file": "scripts/lib/draft-claims.ts", "find": "filter(u => u !== '%'))", "replace": "filter(u => u !== '%' && u.length > 1))", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
-    {"id": "M-P2-c131", "req": "P2.c", "why": "作品记录缺文案字段时原样传下去 —— 评审页生成时抛错", "file": "scripts/lib/report.ts", "find": "map(p => typeof p.desc === 'string' ? p.desc : ''),", "replace": "map(p => p.desc as string),", "by": "test", "kills": ["P2.c 作品记录缺文案字段时评审页照常出两行"]},
+    {"id": "M-P2-c131", "req": "P2.c", "why": "作品记录缺文案字段时原样传下去 —— 评审页生成时抛错", "file": "scripts/lib/report.ts", "find": "map(p => { const state = captionState(p.desc); return state.kind === 'text' ? state.text : '' }),", "replace": "map(p => p.desc as string),", "by": "test", "kills": ["P2.c 作品记录缺文案字段时评审页照常出两行"]},
     {"id": "M-P2-c132", "req": "P2.c", "why": "草稿分句时缩写分大小写 —— 信里 Tested by DR. Jones 只核到 DR，被资料 Tested by Dr. Smith 的开头作保", "file": "scripts/lib/draft-claims.ts", "find": "|;|\\\\n`, 'giu')", "replace": "|;|\\\\n`, 'gu')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
     {"id": "M-P2-c133", "req": "P2.c", "why": "资料分句时缩写分大小写 —— 资料 Approved by DR. Smith 被切成两半，照抄的那句对不上", "file": "scripts/lib/draft-claims.ts", "find": "|[;!?\\\\n]`, 'iu')", "replace": "|[;!?\\\\n]`, 'u')", "by": "test", "kills": ["P2.c 认证类说法核整句：带认证词的那一句要在资料某一句里原样出现；资料里否定、问句、还没拿到、说别家的不算出处"]},
     {"id": "M-P2-c134", "req": "P2.c", "why": "a 开头的拼写数读到 hundred 就停 —— 信里 a hundred and five hours 被拆成两条，资料 105 hours 对不上", "file": "scripts/lib/draft-claims.ts", "find": "(?:(?:(?:a|an)[\\\\s-]+(?:dozen|hundred|thousand|million)|(?:${NUM_WORDS}))(?:", "replace": "(?:(?:a|an)[\\\\s-]+(?:dozen|hundred|thousand|million)|(?:(?:${NUM_WORDS}))(?:", "by": "test", "kills": ["P2.c 比对口径：只认产品资料、单位按字面比、价钱只认价钱、拼写数量、承诺词表、整词与否定、噪音、日期、占位符、型号串、负数、去重"]},
@@ -24648,12 +24648,12 @@
       "req": "P2.f",
       "why": "作品文案只对第一条，后面几条里的原文都说对不上",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "fields = (given.posts ?? []).flatMap(",
-      "replace": "fields = (given.posts ?? []).slice(0, 1).flatMap(",
+      "find": "const states = (given.posts ?? []).map(captionState)",
+      "replace": "const states = (given.posts ?? []).slice(0, 1).map(captionState)",
       "by": "test",
       "kills": [
         "P2.f 分三段、要看的在前：原文对不上（博主资料与产品事实）、没登记的、信里已没有的在「要看」，按在信里出现的先后；对得上的并排原文（不分大小写、空白合并、弯直单双引号同等、长短破折号同连字符，作品文案任一条，产品事实任一条）；登记成 self 的单列；问候与落款也要登记",
-        "P2.g 坏字段当作没有：数字昵称 12345、数字简介 777、数字文案 42 不被当成字符串拿来对 —— 这三条都不是对得上；同一数组里是字符串的那条文案照常对得上"
+        "P2.h 坏字段当作没有：数字昵称 12345、数字简介 777、数字文案 42 不被当成字符串拿来对 —— 这三条都不是对得上；同一数组里是字符串的那条文案照常对得上"
       ]
     },
     {
@@ -24675,8 +24675,8 @@
       "req": "P2.f",
       "why": "作品文案查过了也不拿来对，一律说成没查过",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "fields = (given.posts ?? []).flatMap(post => { const desc = text(post); return desc === undefined ? [] : [desc] })",
-      "replace": "fields = []",
+      "find": "    fields = states.flatMap(state => state.kind === 'text' ? [state.text] : [])",
+      "replace": "    fields = []",
       "by": "test",
       "kills": [
         "P2.f 分三段、要看的在前：原文对不上（博主资料与产品事实）、没登记的、信里已没有的在「要看」，按在信里出现的先后；对得上的并排原文（不分大小写、空白合并、弯直单双引号同等、长短破折号同连字符，作品文案任一条，产品事实任一条）；登记成 self 的单列；问候与落款也要登记",
@@ -24737,28 +24737,28 @@
     },
     {
       "id": "M-P2-s20",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "草稿只有空白的卡片也出这一行",
       "file": "scripts/lib/draft-sources.ts",
       "find": "  if (draft === undefined || draft.trim() === '') return undefined",
       "replace": "  if (draft === undefined) return undefined",
       "by": "test",
       "kills": [
-        "P2.g 没草稿或草稿只有空白的卡片不出这一行",
-        "P2.g 不出这一行：草稿是空串时逐条结果与那一行都是 undefined（不是「无」）"
+        "P2.h 没草稿或草稿只有空白的卡片不出这一行",
+        "P2.h 不出这一行：草稿是空串时逐条结果与那一行都是 undefined（不是「无」）"
       ]
     },
     {
       "id": "M-P2-s21",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "默认模式（给发信人看的那版）也出这一行",
       "file": "scripts/lib/report.ts",
       "find": "    const line = options.mode === 'review'\n      ? draftSourceLine(",
       "replace": "    const line = true\n      ? draftSourceLine(",
       "by": "test",
       "kills": [
-        "P2.g 默认模式 HTML 不出这一行（U9.a）",
-        "P2.g 默认模式不出这一行：不传选项的旧 HTML 里没有 data-draft-sources，也没有「逐行出处」这几个字"
+        "P2.h 默认模式 HTML 不出这一行（U9.a）",
+        "P2.h 默认模式不出这一行：不传选项的旧 HTML 里没有 data-draft-sources，也没有「逐行出处」这几个字"
       ]
     },
     {
@@ -24784,7 +24784,7 @@
       "by": "test",
       "kills": [
         "P2.f 资料三态分开说：简介查过没写是对不上，简介或作品没查过是对不了、没查过，查过但没有这段是对不上；昵称照对",
-        "P2.g 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算"
+        "P2.h 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算"
       ]
     },
     {
@@ -24792,7 +24792,7 @@
       "req": "P2.f",
       "why": "作品没查过（缺席、空数组或没有一条文案是文字）时说成「他的作品文案里没有这段」",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'",
+      "find": "    if (!states.some(state => POST_QUERIED[state.kind])) return 'not_queried'",
       "replace": "",
       "by": "test",
       "kills": [
@@ -24863,7 +24863,7 @@
       "by": "test",
       "kills": [
         "P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一",
-        "P2.g 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
+        "P2.h 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
         "P2.f 好例子（outreach-draft.md）：十条登记全盖住整封信，没有一条要看的；对得上的是主题、第一句、产品那句这三条（按信里先后），其余七条是发件人自己的话"
       ]
     },
@@ -24894,15 +24894,15 @@
     },
     {
       "id": "M-P2-s37",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "名单里昵称、简介、作品文案不是字符串时照当字符串用，render 抛错",
       "file": "scripts/lib/draft-sources.ts",
       "find": "const text = (value: unknown): string | undefined => typeof value === 'string' ? value : undefined",
       "replace": "const text = (value: unknown): string | undefined => value as string | undefined",
       "by": "test",
       "kills": [
-        "P2.g 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错",
-        "P2.g 坏字段当作没有：数字昵称 12345、数字简介 777、数字文案 42 不被当成字符串拿来对 —— 这三条都不是对得上；同一数组里是字符串的那条文案照常对得上"
+        "P2.h 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错",
+        "P2.h 坏字段当作没有：数字昵称 12345、数字简介 777、数字文案 42 不被当成字符串拿来对 —— 这三条都不是对得上；同一数组里是字符串的那条文案照常对得上"
       ]
     },
     {
@@ -24940,7 +24940,7 @@
       "by": "test",
       "kills": [
         "P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一",
-        "P2.g 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
+        "P2.h 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
         "P2.f 对账：作品查过、唯一一条文案是空串时，登记成作品文案的原文是「原文对不上」（查过，不是没查过）"
       ]
     },
@@ -25312,28 +25312,28 @@
     },
     {
       "id": "M-P2-s72",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "只有一层（B 层）的工作表多出出处列：别的表里有表头、拼起来找词的检查照绿",
       "file": "scripts/lib/rows.ts",
       "find": "headers: [...REVIEW_HEADERS],",
       "replace": "headers: t === 'B' ? [...REVIEW_HEADERS, 'draft_sources'] : [...REVIEW_HEADERS],",
       "by": "test",
       "kills": [
-        "P2.g 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
-        "P2.g 不加列：评审模式的三张工作表（A、B、C 层各有人）表头各自都是这 65 列，每一行都是 65 格"
+        "P2.h 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
+        "P2.h 不加列：评审模式的三张工作表（A、B、C 层各有人）表头各自都是这 65 列，每一行都是 65 格"
       ]
     },
     {
       "id": "M-P2-s73",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "工作簿里第二张表的关系指到不存在的文件：只数读得到的那几张的检查照绿",
       "file": "scripts/lib/xlsx.ts",
       "find": "Target=\"worksheets/sheet${i + 1}.xml\"",
       "replace": "Target=\"worksheets/sheet${i === 1 ? 9 : i + 1}.xml\"",
       "by": "test",
       "kills": [
-        "P2.g 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
-        "P2.g 不加列（入口）：kol.xlsx 的工作簿关系指向三张各不相同、确实存在的工作表，每一张第一行都是 65 格；整个工作簿里没有只在登记里出现的字"
+        "P2.h 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
+        "P2.h 不加列（入口）：kol.xlsx 的工作簿关系指向三张各不相同、确实存在的工作表，每一张第一行都是 65 格；整个工作簿里没有只在登记里出现的字"
       ]
     },
     {
@@ -25509,15 +25509,15 @@
     },
     {
       "id": "M-P2-s80",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "工作簿里第二张表的关系指到第一张表的文件：两张读到的表头一样，逐张对表头照绿",
       "file": "scripts/lib/xlsx.ts",
       "find": "Target=\"worksheets/sheet${i + 1}.xml\"",
       "replace": "Target=\"worksheets/sheet${i === 1 ? 1 : i + 1}.xml\"",
       "by": "test",
       "kills": [
-        "P2.g 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
-        "P2.g 不加列（入口）：kol.xlsx 的工作簿关系指向三张各不相同、确实存在的工作表，每一张第一行都是 65 格；整个工作簿里没有只在登记里出现的字"
+        "P2.h 真起 render：以 0 结束不拦，报告里逐行对原文，kol.csv 里草稿原样、CSV 与 XLSX 都没有出处列",
+        "P2.h 不加列（入口）：kol.xlsx 的工作簿关系指向三张各不相同、确实存在的工作表，每一张第一行都是 65 格；整个工作簿里没有只在登记里出现的字"
       ]
     },
     {
@@ -36298,11 +36298,71 @@
       "req": "P2.f",
       "why": "逐行出处把作品文案全是 null 的人说成「没查过」—— 来源明说这几条没写，查过、里面没有，却印成文案没取回来",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'",
-      "replace": "    if (fields.length === 0) return 'not_queried'",
+      "find": "  text: true, not_written: true, unclear: true, not_fetched: false, broken: false,",
+      "replace": "  text: true, not_written: false, unclear: true, not_fetched: false, broken: false,",
       "by": "test",
       "kills": [
         "P2.f 逐行出处：作品文案有一条是 null（来源说没写）时算查过、标原文对不上；文案全没取到时标对不了、没查过"
+      ]
+    },
+    {
+      "id": "M-P2-s88",
+      "req": "P2.f",
+      "why": "逐行出处把文案全没取到的人说成「查过」—— 作品文案一条都没取回来，却印成他的文案里没有这段",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "  text: true, not_written: true, unclear: true, not_fetched: false, broken: false,",
+      "replace": "  text: true, not_written: true, unclear: true, not_fetched: true, broken: false,",
+      "by": "test",
+      "kills": [
+        "P2.f 逐行出处：作品文案有一条是 null（来源说没写）时算查过、标原文对不上；文案全没取到时标对不了、没查过"
+      ]
+    },
+    {
+      "id": "M-P2-s89",
+      "req": "P2.h",
+      "why": "逐行出处把写坏了的作品文案当成查过 —— 名单被手改坏的值不是文字，不能拿来说他的文案里没有这段",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "  text: true, not_written: true, unclear: true, not_fetched: false, broken: false,",
+      "replace": "  text: true, not_written: true, unclear: true, not_fetched: false, broken: true,",
+      "by": "test",
+      "kills": [
+        "P2.h 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算"
+      ]
+    },
+    {
+      "id": "M-P1-by",
+      "req": "P1.u",
+      "why": "文案的 null 被认成没取到 —— 平台明说这条没写，交付表却印「未知」",
+      "file": "scripts/lib/post-caption.ts",
+      "find": "  if (desc === null) return { kind: 'not_written' }",
+      "replace": "  if (desc === null) return { kind: 'not_fetched' }",
+      "by": "test",
+      "kills": [
+        "P1.u 来源说挑出的那条没写文案（null）→ 空白"
+      ]
+    },
+    {
+      "id": "M-P1-bz",
+      "req": "P1.u",
+      "why": "写坏了的文案被认成「来源说没写」—— 名单被手改出的怪值印成空白，替平台说了这条没写",
+      "file": "scripts/lib/post-caption.ts",
+      "find": "  if (typeof desc !== 'string') return { kind: 'broken' }",
+      "replace": "  if (typeof desc !== 'string') return { kind: 'not_written' }",
+      "by": "test",
+      "kills": [
+        "P1.u 文案写坏成不是字符串 → 未知"
+      ]
+    },
+    {
+      "id": "M-P1-ca",
+      "req": "P1.u",
+      "why": "缺席的文案被认成「来源说没写」—— 没取到的印成空白，又和没写落进同一格",
+      "file": "scripts/lib/post-caption.ts",
+      "find": "  if (desc === undefined) return { kind: 'not_fetched' }",
+      "replace": "  if (desc === undefined) return { kind: 'not_written' }",
+      "by": "test",
+      "kills": [
+        "P1.u 挑出的那条文案没取到（缺席）→ 未知，不是空白"
       ]
     },
     {
@@ -36340,8 +36400,8 @@
       "req": "P1.u",
       "why": "交付表把没取到的文案印成空白 —— 和「平台说这条没写」落进同一个格子，运营又分不清了",
       "file": "scripts/lib/rows.ts",
-      "find": "  return desc === null ? '' : '未知'",
-      "replace": "  return ''",
+      "find": "  return state.kind === 'text' ? state.text : state.kind === 'not_written' ? '' : '未知'",
+      "replace": "  return state.kind === 'text' ? state.text : ''",
       "by": "test",
       "kills": [
         "P1.u 挑出的那条文案没取到（缺席）→ 未知，不是空白",
@@ -36353,9 +36413,9 @@
       "id": "M-P1-bw",
       "req": "P1.u",
       "why": "旧名单里的空串照旧印成空白 —— 那个空串当年可能是没取到，印成空白就是替它说了「这条没写」",
-      "file": "scripts/lib/rows.ts",
-      "find": "  if (typeof desc === 'string' && desc !== '') return desc",
-      "replace": "  if (typeof desc === 'string') return desc",
+      "file": "scripts/lib/post-caption.ts",
+      "find": "  return desc === '' ? { kind: 'unclear' } : { kind: 'text', text: desc }",
+      "replace": "  return { kind: 'text', text: desc }",
       "by": "test",
       "kills": [
         "P1.u 旧名单里分不清的空串 → 未知，不是空白"
@@ -36366,8 +36426,8 @@
       "req": "P1.s",
       "why": "小样试探把没取到的文案印成空串 —— 和来源说没写混在一起，Agent 判方向时以为这条作品没写文案",
       "file": "scripts/probe.ts",
-      "find": "  return desc === null ? '' : '（文案未取到）'",
-      "replace": "  return ''",
+      "find": "  return state.kind === 'text' ? state.text.slice(0, 120) : state.kind === 'not_written' ? '' : '（文案未取到）'",
+      "replace": "  return state.kind === 'text' ? state.text.slice(0, 120) : ''",
       "by": "selfcheck",
       "kills": [
         "小样试探：来源没给文案时写文案未取到，不是空串"
@@ -41364,28 +41424,28 @@
     },
     {
       "id": "M-P2-s84",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "简介不是文字时当成查过、他没写，说成「原文对不上」，和昵称的算法不一样",
       "file": "scripts/lib/draft-sources.ts",
       "find": "if (given.bio === null) fields = []",
       "replace": "if (given.bio === null || (given.bio !== undefined && typeof given.bio !== 'string')) fields = []",
       "by": "test",
       "kills": [
-        "P2.g 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算",
-        "P2.g 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错"
+        "P2.h 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算",
+        "P2.h 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错"
       ]
     },
     {
       "id": "M-P2-s85",
-      "req": "P2.g",
+      "req": "P2.h",
       "why": "作品文案一条是文字的都没有（文案都不是文字）时当成查过、没有这段，说成「原文对不上」，和昵称的算法不一样",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "    if (fields.length === 0 && !given.posts?.includes(null)) return 'not_queried'",
+      "find": "    if (!states.some(state => POST_QUERIED[state.kind])) return 'not_queried'",
       "replace": "    if (given.posts === undefined || given.posts.length === 0) return 'not_queried'",
       "by": "test",
       "kills": [
-        "P2.g 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算",
-        "P2.g 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错"
+        "P2.h 坏字段当作没有：简介不是字符串时按「没查过」算（对不了，没查过），作品文案全不是字符串时也按「没查过」算",
+        "P2.h 名单里昵称、简介、作品文案不是字符串时这一行照出，不抛错"
       ]
     },
     {
@@ -47761,9 +47821,9 @@
     {
       "req": "P2.d",
       "scope": "逐句登记里机器判断不了的那几样：改写得准不准、来处填得对不对（比如把产品说法登记成发件人自己的话）、发件人自己的话有没有借机给博主安新说法或夹带产品说法",
-      "why": "这几样要读懂句子意思、拿去和博主原文比意思，由 Agent 与人的判断决定，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。登记的原文在不在、没登记的句子由 P2.e、P2.f、P2.g 管，有自己的认领与负片。",
+      "why": "这几样要读懂句子意思、拿去和博主原文比意思，由 Agent 与人的判断决定，没有可执行的判定可以认领。这是 process/README.md 第三层（只能靠自觉）—— 显式留在报告里，不假装它被保证了。登记的原文在不在、没登记的句子由 P2.e、P2.f、P2.h 管，有自己的认领与负片。",
       "mitigation": "skill/references/outreach-draft.md 写明写博主的话只能引用或准确改写他的简介、作品文案、昵称，整封信每句登记出处；报告里「逐行出处」一行把信里这段与资料原文并排放，交付或存邮箱前要人看两样：登记了原文的，对照原文看改写得准不准；登记成发件人自己的话的，看有没有借机给博主安新说法、有没有夹带产品说法。见 ADR-210、ADR-215。",
-      "covered_by": ["P2.e", "P2.f", "P2.g"]
+      "covered_by": ["P2.e", "P2.f", "P2.h"]
     },
     {
       "req": "P1.b",

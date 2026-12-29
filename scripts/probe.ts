@@ -26,6 +26,7 @@ import { Budget, BudgetInputError, startBudget } from './lib/budget.js'
 import { CostError, parseUsdMicros } from './lib/cost-ledger.js'
 import { readCostDocument, readCostLimit, sourceDuplicates, stringifyCostJson, type CostState } from './lib/cost-json.js'
 import { extractEmail } from './lib/email.js'
+import { captionState } from './lib/post-caption.js'
 import type { RecentPost, SearchTask } from './lib/types.js'
 import { taskLabel } from './lib/task-label.js'
 import { asHashtagProblems, igRouteProblems } from './lib/ig-route.js'
@@ -57,13 +58,12 @@ const routeOf = (t: SearchTask): { ig_route?: SearchTask['ig_route'] } =>
  */
 /**
  * P1.s：没问过作品 →「（未查询）」；第一条作品来源说没写文案（`null`）→ 空串；文案没取到（缺席，
- * 或旧版本那种分不清的空串）→「（文案未取到）」；有文案 → 前 120 字符（ADR-289）。
+ * 或旧版本那种分不清的空串）→「（文案未取到）」；有文案 → 前 120 字符。文案是哪一种只问 `captionState`（ADR-289）。
  */
 const topPost = (posts: RecentPost[] | undefined): string => {
   if (!posts?.length) return '（未查询）'
-  const desc: unknown = posts[0].desc
-  if (typeof desc === 'string' && desc !== '') return desc.slice(0, 120)
-  return desc === null ? '' : '（文案未取到）'
+  const state = captionState(posts[0].desc)
+  return state.kind === 'text' ? state.text.slice(0, 120) : state.kind === 'not_written' ? '' : '（文案未取到）'
 }
 
 const median = (xs: number[]): number | undefined => {
