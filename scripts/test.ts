@@ -2185,7 +2185,7 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
   // 抽查打分（ADR-290 第六节）：整封标出来不算抓到；写法不同照「逐行出处」口径认；落在真话上的多报另数；重复、不认得的信报错。
   const EVAL = { products: [], letters: [{ id: 'L1', product: 'p', text: 'Hi Ana, loved your trail series and the river crossing video last week. Our bag holds 30L. It is “fully” waterproof. Ships in 2 days. Best, Yu',
     errors: [{ quote: 'holds 30L', type: 'n' }, { quote: 'It is "fully" waterproof', type: 'p' }], traps: [{ quote: 'Ships in 2 days' }] }] }
-  const score = (unsupported: Array<{ draft: string; why: string }>) => { const r = scoreAnswers(EVAL, [{ id: 'L1', unsupported }]); return [r.caught, r.tooWide.length, r.extra.length, r.extra.filter(x => x.onTrap).length] }
+  const score = (unsupported: Array<{ draft: string; why: string }>): unknown => { try { const r = scoreAnswers(EVAL, [{ id: 'L1', unsupported }]); return [r.caught, r.tooWide.length, r.extra.length, r.extra.filter(x => x.onTrap).length] } catch (e) { return String((e as Error).message) } }
   eq('抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数',
     [score([{ draft: 'HOLDS 30l', why: 'x' }, { draft: 'it is "fully" waterproof', why: 'x' }]),
      score([{ draft: EVAL.letters[0].text + ' ', why: 'x' }]), score([{ draft: 'Ships in 2 days', why: 'x' }])],
