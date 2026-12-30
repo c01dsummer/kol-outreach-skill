@@ -89,9 +89,14 @@ export interface RowInput {
   replies: readonly string[]
 }
 
-/** 表里一格不许带竖线以外的结构字符：竖线转成 `\|`（渲染出来仍是竖线），换行一律拒绝 */
+/**
+ * 表里一格：竖线转成反斜杠加竖线（页面上仍是竖线，表不断）。换行、回车与几种会被当成断行的字符一律拒绝。
+ * 本来就写着反斜杠紧跟竖线的也拒绝：转写后成了两个反斜杠加竖线，两个反斜杠自己配成一对，竖线又成了分格的线，
+ * Markdown 没有一种写法能既不断表又原样显示它，所以不猜一种转法，请写的人换个说法。
+ */
 const cell = (s: string, name: string): string => {
-  if (/[\r\n]/.test(s)) throw new Error(`${name}不止一行（带换行或回车）`)
+  if (/[\r\n\u0085\u2028\u2029]/.test(s)) throw new Error(`${name}不止一行（带换行、回车或断行符）`)
+  if (s.includes('\\|')) throw new Error(`${name}里有反斜杠紧跟竖线，印进表会把这一格拆开；换个说法（比如用字写「反斜杠加竖线」）再印`)
   return s.replaceAll('|', '\\|')
 }
 
