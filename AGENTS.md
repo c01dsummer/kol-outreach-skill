@@ -72,8 +72,8 @@
 - **启动数摘要** `scripts/check/launches.json` 也是派生的：改了 `scripts/` 下的 `.ts`、`scripts/check/mutations.json` 或 `package-lock.json` 以后，
   在跑过 `npm run mutate` 的树上由 `npm run launches -- --write` 写回。检查链最后一步拿它与现算的比：PR 上不同或没有这个文件就红，主干上只报数；变异一步那份启动数文件的 `tally` 有一项认不得时两边都红（ADR-145 第三十五节、第四十四节）
 - **架构文档**：`docs/ARCHITECTURE.md` —— 模块边界、**顺序契约**、Agent↔scripts 的缝隙契约。
-  改这三样之前先读它；新增 `scripts/` 下的模块请在锚点表里登记 —— 那张表从 ADR-78 起
-  没有机器核了，忘了登记不会有任何东西提醒你
+  改这三样之前先读它；新增 `scripts/` 下的模块请在锚点表里登记 —— 忘了登记、删了模块没删那一行，
+  `npm run adr` 会红（ADR-292）；说明那一列写得对不对没有机器核
 - **决策记录**:`docs/adr/`,**一条一个文件**,编号 `ADR-NN`(数据需求用 `D` 前缀,两套不撞号)。
   `DECISIONS.md` 只做转发
 - **体量豁免**：超线时用提交信息里的 `size-ok:` 具名豁免 ——
