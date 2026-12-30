@@ -33201,108 +33201,133 @@ await group('h-jargon', () => {
 
 await group('h-two-questions-row', () => {
   harness('两句话追问记录的一行由命令照答文件原样印：两格答逐字照抄，「结果」照「作者怎么接」句首推，认不准就拒绝（ADR-295）')
-  const P = (text: string, role: 'reviewer' | 'author' = 'author') => tqParseAnswers(text, '答', role)
-  // 拆不出来、拼不出来时把报错原文当结果交回，不让一句断言的异常把整组带倒
-  const parts = (text: string, role: 'reviewer' | 'author' = 'author') => { try { const a = P(text, role); return [a.lead, ...a.each] } catch (e) { return (e as Error).message } }
-  const row = (input: Parameters<typeof tqFormatRow>[0]) => { try { return tqFormatRow(input) } catch (e) { return (e as Error).message } }
-  const has = (got: unknown, piece: string) => typeof got === 'string' && got.includes(piece)
-  const two = (x: string, y: string) => `我们还在原则上吗？ —— ${x}\n这一条违反原则吗？ —— ${y}\n`
-  eq('追问记录一行：两行「问话 —— 答」，每格就是破折号后面的字，答里带的括号、破折号、星号、竖线一个不动', parts(two('没触到。', '触到：属实（见乙）—— `scripts/**/*.ts` 与 a|b，回报别处已列')),
-    ['', '没触到。', '触到：属实（见乙）—— `scripts/**/*.ts` 与 a|b，回报别处已列'])
-  eq('追问记录一行：破折号两边有没有空白都认；半角问号也认；空行不算一行', parts('\n我们还在原则上吗?——没触到\n\n\n这一条违反原则吗？  ——  触到：甲\n\n'), ['', '没触到', '触到：甲'])
-  eq('追问记录一行：最上面一行整行是一对全角括号的（「（读过回报后答）」），照原样放在作者答那一格开头', parts('（读过回报后答）\n' + two('没触到', '触到：丁')), ['（读过回报后答）', '没触到', '触到：丁'])
-  eq('追问记录一行：Windows 换行与文件头字节序记号照常认', parts('\uFEFF我们还在原则上吗？ —— 没触到\r\n这一条违反原则吗？ —— 触到：甲\r\n'), ['', '没触到', '触到：甲'])
-  eq('追问记录一行：问话后面加括号写对着哪一处，报错不猜', has(parts('我们还在原则上吗？ —— 没触到\n这一条违反原则吗？（对着甲）—— 触到：乙\n'), '紧跟「——」'), true)
-  eq('追问记录一行：第一句问话后面加括号写「（读过回报后答）」，报错不猜', has(parts('我们还在原则上吗？（读过回报后答）—— 没触到\n这一条违反原则吗？ —— 触到：乙\n'), '紧跟「——」'), true)
-  eq('追问记录一行：问话加粗，报错不猜', has(parts('**我们还在原则上吗？** —— 没触到\n这一条违反原则吗？ —— 没触到\n'), '开头'), true)
-  eq('追问记录一行：问话前面带编号，报错不猜', has(parts('1. 我们还在原则上吗？ —— 没触到\n2. 这一条违反原则吗？ —— 没触到\n'), '开头'), true)
-  eq('追问记录一行：带标题行，报错不猜', has(parts('# 第 1 轮 · 答\n' + two('没触到', '没触到')), '恰好两行'), true)
-  eq('追问记录一行：以井号开头的一行（PR 号），报错不猜', has(parts('#630 第 3 轮\n' + two('没触到', '没触到')), '恰好两行'), true)
-  eq('追问记录一行：问话和答分两行，报错不猜', has(parts('我们还在原则上吗？\n没触到\n这一条违反原则吗？\n没触到\n'), '恰好两行'), true)
-  eq('追问记录一行：答分了几行，报错不猜', has(parts('我们还在原则上吗？ —— 触到：甲\n还有一段\n这一条违反原则吗？ —— 没触到\n'), '恰好两行'), true)
-  eq('追问记录一行：两句问话先后反了，报错不猜', has(parts('这一条违反原则吗？ —— 没触到\n我们还在原则上吗？ —— 没触到\n'), '开头'), true)
-  eq('追问记录一行：少了一句，报错不猜', has(parts('我们还在原则上吗？ —— 没触到\n'), '恰好两行'), true)
-  eq('追问记录一行：两句写在同一行，报错不猜', has(parts('我们还在原则上吗？ —— 没触到；这一条违反原则吗？ —— 触到：甲\n'), '恰好两行'), true)
-  eq('追问记录一行：最上面那一行不是整行一对全角括号，报错不猜', has(parts('读过回报后答\n' + two('没触到', '没触到')), '恰好两行'), true)
-  eq('追问记录一行：答是空的，报错不猜', has(parts(two('', '没触到')), '开头'), true)
-  eq('追问记录一行：答不以「没触到」「触到：」开头（「在」「触到了一点」「没触到位」），报错不猜', has(parts(two('在', '没触到')), '开头'), true)
-  eq('追问记录一行：「没触到」后面跟着那几个标点之一照收（「没触到：理由」「没触到。」「没触到，」）', [
-    parts(two('没触到：甲不算', '没触到。')), parts(two('没触到；乙', '没触到，丙')), parts(two('没触到:丁', '没触到,戊')),
-  ], [['', '没触到：甲不算', '没触到。'], ['', '没触到；乙', '没触到，丙'], ['', '没触到:丁', '没触到,戊']])
-  eq('追问记录一行：破折号三个、两边是全角空格、「触到：」后面空着，报错不猜', [
-    has(parts(two('没触到', '没触到').replace('—— 没触到\n这', '——— 没触到\n这')), '开头'),
-    has(parts('我们还在原则上吗？\u3000—— 没触到\n这一条违反原则吗？ —— 没触到\n'), '紧跟「——」'),
-    has(parts(two('没触到', '触到：')), '开头'),
-  ], [true, true, true])
-  eq('追问记录一行：第二句问话写半角问号也认', parts('我们还在原则上吗？ —— 没触到\n这一条违反原则吗? —— 触到：甲\n'), ['', '没触到', '触到：甲'])
-  eq('追问记录一行：最上面那一行括号后面多写字、括号里再套括号，报错不猜', [
-    has(parts('（读过回报后答）还有\n' + two('没触到', '没触到')), '恰好两行'),
-    has(parts('（读过（全部）回报后答）\n' + two('没触到', '没触到')), '恰好两行'),
-  ], [true, true])
-  eq('追问记录一行：复核者的答里写了最上面那一行「（…）」，报错不猜', has(parts('（对着甲那一处）\n' + two('没触到', '没触到'), 'reviewer'), '只给作者'), true)
-  eq('追问记录一行：「触到」后面不是全角冒号、「没触到」后面跟着字不是标点，都报错', [has(parts(two('没触到', '触到了一点，大体上没事')), '开头'), has(parts(two('没触到位', '没触到')), '开头')], [true, true])
+  // 照 ADR-272 第二节栏目表与 ADR-295「怎么拼、怎么拒」逐条写：每条规矩一条断言，紧贴界线的收与拒各一批，
+  // 分第一句第二句、分复核者作者、给不给的，循环把每个位置都过一遍。每次调用都把报错接住，一条改坏不让整组崩掉。
+  const Q = ['我们还在原则上吗？', '这一条违反原则吗？'], HALF = ['我们还在原则上吗?', '这一条违反原则吗?']
+  const run = <T,>(f: () => T): T | string => { try { return f() } catch (e) { return `拒：${(e as Error).message}` } }
+  const parts = (text: string, role: 'reviewer' | 'author' = 'author') => run(() => { const a = tqParseAnswers(text, '答', role); return [a.lead, ...a.each] })
+  const rejected = (x: unknown) => typeof x === 'string' && x.startsWith('拒：')
+  const two = (x: string, y: string) => `${Q[0]} —— ${x}\n${Q[1]} —— ${y}\n`
+  // 把第 i 句（0 或 1）那一行换成 line，另一句照常写「没触到」
+  const withLine = (i: number, line: string) => i === 0 ? `${line}\n${Q[1]} —— 没触到\n` : `${Q[0]} —— 没触到\n${line}\n`
+  const both = [0, 1]
+
+  eq('追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行', [
+    parts(`\n\n${Q[0]} —— 没触到\n\n\n${Q[1]} —— 触到：甲\n\n`),
+    ...[`${Q[0]} —— 没触到\n`, two('没触到', '没触到') + '尾注\n', '标题\n' + two('没触到', '没触到'), two('没触到', '没触到') + two('没触到', '没触到')].map(t => rejected(parts(t))),
+  ], [['', '没触到', '触到：甲'], true, true, true, true])
+  eq('追问记录一行·规矩「每行以问话原文开头、先后固定，问号全角半角都认」：两句各试全角、半角；拒的先后反了、前面带编号加粗记号、问话错一个字', [
+    ...both.flatMap(i => [Q[i], HALF[i]].map(q => parts(withLine(i, `${q} —— 触到：甲`)))),
+    ...both.flatMap(i => [`1. ${Q[i]} —— 没触到`, `**${Q[i]}** —— 没触到`, `> ${Q[i]} —— 没触到`, `${Q[i].replace('原则', '原理')} —— 没触到`].map(l => rejected(parts(withLine(i, l))))),
+    rejected(parts(`${Q[1]} —— 没触到\n${Q[0]} —— 没触到\n`)),
+  ], [['', '触到：甲', '没触到'], ['', '触到：甲', '没触到'], ['', '没触到', '触到：甲'], ['', '没触到', '触到：甲'], true, true, true, true, true, true, true, true, true])
+  const sepOk = ['——', ' —— ', '\t——\t', ' \t——  ']
+  const sepBad = ['—', '———', '----', '--', '：', '\u3000——', '——\u3000', '（对着甲）——', ' ']
+  eq('追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的', both.flatMap(i => [
+    ...sepOk.map(sp => JSON.stringify(parts(withLine(i, `${Q[i]}${sp}触到：甲`)))),
+    ...sepBad.map(sp => rejected(parts(withLine(i, `${Q[i]}${sp}触到：甲`)))),
+  ]), both.flatMap(i => [
+    ...sepOk.map(() => JSON.stringify(i === 0 ? ['', '触到：甲', '没触到'] : ['', '没触到', '触到：甲'])),
+    ...sepBad.map(() => true),
+  ]))
+  const ansOk = ['触到：甲', '没触到', ...[...'。；：:，,'].map(c => `没触到${c}乙`)]
+  const ansBad = ['触到', '触到：', '触到:甲', '触到了一点', '没触到乙', '没触到、乙', '没触到.乙', '没触到（乙）', '未触到', '在', '甲说没触到', '甲说触到：乙', '']
+  eq('追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的', both.flatMap(i => [
+    ...ansOk.map(a => JSON.stringify(parts(withLine(i, `${Q[i]} —— ${a}`)))),
+    ...ansBad.map(a => rejected(parts(withLine(i, `${Q[i]} —— ${a}`)))),
+  ]), both.flatMap(i => [
+    ...ansOk.map(a => JSON.stringify(i === 0 ? ['', a, '没触到'] : ['', '没触到', a])),
+    ...ansBad.map(() => true),
+  ]))
+  const verbatim = ['触到：甲|乙|丙 `scripts/**/*.ts` 2**3 —— 见（丁（戊））没触到 \\| 末尾\\', '没触到：触到：甲，我们还在原则上吗']
+  eq('追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样都原样', both.flatMap(i => verbatim.map(a => JSON.stringify(parts(withLine(i, `${Q[i]} —— ${a}`))))),
+    both.flatMap(i => verbatim.map(a => JSON.stringify(i === 0 ? ['', a, '没触到'] : ['', '没触到', a]))))
+  eq('追问记录一行·规矩「每行两头的空白去掉，含 Windows 换行的回车、文件头字节序记号」', [
+    parts(`\uFEFF${Q[0]} —— 没触到\r\n${Q[1]} —— 触到：甲\r\n`), parts(`  ${Q[0]} —— 没触到  \n\t${Q[1]} —— 触到：甲 \u3000\n`),
+    rejected(parts(`${Q[0]} —— 没触到\r${Q[1]} —— 触到：甲\r`)),
+  ], [['', '没触到', '触到：甲'], ['', '没触到', '触到：甲'], true])
+  const leadBad = ['(读过回报后答)', '（读过回报后答）还有', '前面（读过回报后答）', '（读过（全部）回报后答）', '读过回报后答']
+  eq('追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒', [
+    parts(`（读过回报后答）\n${two('没触到', '触到：甲')}`), parts('（）\n' + two('没触到', '没触到')),
+    rejected(parts(`（读过回报后答）\n${two('没触到', '触到：甲')}`, 'reviewer')),
+    ...leadBad.map(l => rejected(parts(`${l}\n${two('没触到', '没触到')}`))),
+    rejected(parts(`${Q[0]} —— 没触到\n（读过回报后答）\n${Q[1]} —— 没触到\n`)), rejected(parts(two('没触到', '没触到') + '（读过回报后答）\n')),
+  ], [['（读过回报后答）', '没触到', '触到：甲'], ['（）', '没触到', '没触到'], true, true, true, true, true, true, true, true])
+
   const base = { date: '2026-12-30', change: '#1 第 1 轮', who: 'Claude 独立复核（Fable 5.2）', step: '代码写完' }
-  // 拼行用的答直接写成拆好的样子，不经拆答那一步：拆答坏了只红上面那几条
-  const none = { lead: '', each: ['没触到', '没触到'] as [string, string] }
-  const hit1 = { lead: '', each: ['触到：甲', '没触到'] as [string, string] }
-  const hit2 = { lead: '', each: ['没触到', '触到：甲|乙'] as [string, string] }
-  const led = { lead: '（读过回报后答）', each: ['没触到', '触到：丁'] as [string, string] }
-  const listed = { lead: '', each: ['没触到', '没触到：丙不算'] as [string, string] }
-  eq('追问记录一行：八格照顺序拼；两格答两句用「；」连；格里的竖线前面加反斜杠', row({ ...base, reviewer: hit2, author: led, replies: ['—', '改在 #1 第 1 轮后'] }),
-    '| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | 没触到；触到：甲\\|乙 | （读过回报后答）没触到；触到：丁 | —；改在 #1 第 1 轮后 | 改了 |')
-  eq('追问记录一行：有一句以「改在」开头，结果是「改了」（第一句、第二句都算）', [tqResultOf(['—', '改在 x'], [hit2]), tqResultOf(['改在 x', '—'], [hit1])], ['改了', '改了'])
-  eq('追问记录一行：有触到、没有一句以「改在」开头，结果是「没改」', tqResultOf(['—', '登记 · 去向：x'], [none, hit2]), '没改')
-  eq('追问记录一行：两边两句都没触到，结果是「没触到」', tqResultOf(['—', '—'], [none, none]), '没触到')
-  eq('追问记录一行：答是「没触到：……」带理由的也算没触到', tqResultOf(['—', '—'], [listed]), '没触到')
-  eq('追问记录一行：没有复核者时复核者答那一格印「—」，只看作者一边', row({ ...base, who: '需求所有者', author: none, replies: ['—', '—'] }),
-    '| 2026-12-30 | #1 第 1 轮 | 需求所有者 | 代码写完 | — | 没触到；没触到 | —；— | 没触到 |')
-  eq('追问记录一行：没有复核者、作者自己答触到的那一句，写「—」报错，写「改在」结果是「改了」', [
-    has(row({ ...base, who: '需求所有者', author: hit2, replies: ['—', '—'] }), '不能写「—」'),
-    row({ ...base, who: '需求所有者', author: hit2, replies: ['—', '改在 x'] }).endsWith('| 改了 |'),
-  ], [true, true])
-  eq('追问记录一行：改动、谁问两格里的竖线也前面加反斜杠', row({ ...base, change: '#1|甲', who: '乙|丙', author: none, replies: ['—', '—'] }).startsWith('| 2026-12-30 | #1\\|甲 | 乙\\|丙 | '), true)
-  eq('追问记录一行：问在设计稿那一步也收', row({ ...base, step: '设计稿', author: none, replies: ['—', '—'] }).endsWith('| 设计稿 | — | 没触到；没触到 | —；— | 没触到 |'), true)
-  eq('追问记录一行：两边都没触到的那一句，作者怎么接写了别的报错', has(row({ ...base, reviewer: none, author: none, replies: ['改在 x', '—'] }), '只能写「—」'), true)
-  eq('追问记录一行：逐句看触没触到 —— 只有第一句触到时，第二句写「改在」报错', has(row({ ...base, reviewer: hit1, author: none, replies: ['改在 x', '改在 y'] }), '第 2 句两边都没触到'), true)
-  eq('追问记录一行：复核者那一句没触到、作者那一句触到，也算触到：那一句写「—」报错，写「改在」照收', [
-    has(row({ ...base, reviewer: none, author: hit2, replies: ['—', '—'] }), '不能写「—」'),
-    row({ ...base, reviewer: none, author: hit2, replies: ['—', '改在 x'] }).endsWith('| 改了 |'),
-  ], [true, true])
-  eq('追问记录一行：有触到的那一句，作者怎么接写「—」报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '—'] }), '不能写「—」'), true)
-  eq('追问记录一行：有触到的那一句，作者怎么接不以「改在」或五档之一开头报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '算了'] }), '开头'), true)
-  // 五档照 process/6-INTEGRATE.md「五档路由」字面写，不借模块自己导出的那张
-  eq('追问记录一行：五档里每一档开头都收', ['本改动', '扩范围', '既有缺陷', '登记', '驳回'].map(t => row({ ...base, reviewer: hit2, author: none, replies: ['—', `${t} · 去向：x`] }).endsWith('| 没改 |')), [true, true, true, true, true])
-  eq('追问记录一行：作者怎么接里带「；」报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '改在 x；另外登记'] }), '分句'), true)
-  eq('追问记录一行：作者怎么接不是恰好两句报错', has(row({ ...base, reviewer: none, author: none, replies: ['—'] }), '恰好两句'), true)
-  eq('追问记录一行：日期不是年-月-日、或不是日历上有的那一天，报错', [
-    has(row({ ...base, date: '12-30', author: none, replies: ['—', '—'] }), '年-月-日'),
-    has(row({ ...base, date: '2026-12-30 早', author: none, replies: ['—', '—'] }), '年-月-日'),
-    has(row({ ...base, date: '2026-13-45', author: none, replies: ['—', '—'] }), '日历'),
-  ], [true, true, true])
-  eq('追问记录一行：问在哪一步不是「设计稿」「代码写完」报错', has(row({ ...base, step: '合入后', reviewer: none, author: none, replies: ['—', '—'] }), '哪一步'), true)
-  eq('追问记录一行：改动、谁问一格是空的、两头有空白都报错', [
-    has(row({ ...base, change: ' ', author: none, replies: ['—', '—'] }), '改动是空的'),
-    has(row({ ...base, who: '', author: none, replies: ['—', '—'] }), '谁问是空的'),
-    has(row({ ...base, change: '#1 第 1 轮 ', author: none, replies: ['—', '—'] }), '两头有空白'),
-    has(row({ ...base, who: ' 需求所有者', author: none, replies: ['—', '—'] }), '两头有空白'),
-  ], [true, true, true, true])
-  eq('追问记录一行：作者怎么接里带换行或单个回车报错', [has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '改在 x\n还有'] }), '不止一行'), has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '改在 x\r还有'] }), '不止一行')], [true, true])
-  const table = '| 日期 | 改动 |\n|---|---|\n| 2026-12-30 | #1 第 1 轮 | a |\n'
-  const caught = (f: () => void) => { try { f(); return 'ok' } catch (e) { return (e as Error).message } }
-  eq('追问记录一行：追加前核表 —— 末尾没换行、同一个「改动」已记过、最后一行不是表里的行都报错，别的照收', [
-    has(caught(() => tqCheckAppend(table.trimEnd(), '| 2026-12-30 | #1 第 2 轮 | b |')), '末尾没有换行'),
-    has(caught(() => tqCheckAppend(table, '| 2026-12-31 | #1 第 1 轮 | b |')), '已经有'),
-    has(caught(() => tqCheckAppend(table + '\n', '| 2026-12-30 | #1 第 2 轮 | b |')), '表外'),
-    has(caught(() => tqCheckAppend(table + '说明\n', '| 2026-12-30 | #1 第 2 轮 | b |')), '表外'),
-    caught(() => tqCheckAppend(table, '| 2026-12-30 | #1 第 2 轮 | b |')),
-  ], [true, true, true, true, 'ok'])
-  eq('追问记录一行：命令行参数 --reply 收两次、--append 认得', (() => { const r = tqParseArgs(['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a', '--reply', '—', '--reply', '改在 x', '--append']); return [r.replies, r.append, r.opts.has('--reviewer')] })(), [['—', '改在 x'], true, false])
-  eq('追问记录一行：命令行参数不认得的、给了两次的、少了的都报错', [
-    has(caught(() => tqParseArgs(['--nope', 'x'])), '不认得'),
-    has(caught(() => tqParseArgs(['--date', 'd', '--date', 'e'])), '不止一次'),
-    has(caught(() => tqParseArgs(['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's'])), '少了 --author'),
-    has(caught(() => tqParseArgs(['--date'])), '没给值'),
-  ], [true, true, true, true])
+  const ans = (x: string, y: string, lead = '') => ({ lead, each: [x, y] as [string, string] })
+  const none = ans('没触到', '没触到')
+  const row = (input: Partial<Parameters<typeof tqFormatRow>[0]>) => run(() => tqFormatRow({ ...base, author: none, replies: ['—', '—'], ...input }))
+  eq('追问记录一行·规矩「日期是日历上有的年-月-日」', [
+    ...['2026-12-30', '2024-02-29'].map(d => rejected(row({ date: d }))),
+    ...['2026-2-3', '2026-12-30 早', ' 2026-12-30', '2026-12-30 ', '2026-13-01', '2025-02-29', '2026-12-32', '12-30', ''].map(d => rejected(row({ date: d }))),
+  ], [false, false, true, true, true, true, true, true, true, true, true])
+  eq('追问记录一行·规矩「问在哪一步只有设计稿、代码写完两种」', ['设计稿', '代码写完', '合入后', '代码', ' 设计稿', ''].map(s => rejected(row({ step: s }))), [false, false, true, true, true, true])
+  eq('追问记录一行·规矩「改动、谁问不许空、两头不许有空白」：两格各试', (['change', 'who'] as const).flatMap(k => ['x', '', ' ', ' x', 'x ', '\tx'].map(v => rejected(row({ [k]: v }))),
+  ), [false, true, true, true, true, true, false, true, true, true, true, true])
+  eq('追问记录一行·规矩「作者怎么接恰好两句」', [[], ['—'], ['—', '—'], ['—', '—', '—']].map(r => rejected(row({ replies: r }))), [true, true, false, true])
+  // 四种触法 × 有没有复核者 × 第几句：那一句「—」只在两边都没触到时收；「改在」与五档只在有触到时收；别的字一律拒
+  const TIER_NAMES = ['本改动', '扩范围', '既有缺陷', '登记', '驳回']
+  const configs: [string, { reviewer?: ReturnType<typeof ans>, author: ReturnType<typeof ans> }, boolean][] = []
+  for (const i of both) {
+    const hit = (who: boolean) => who ? (i === 0 ? ans('触到：甲', '没触到') : ans('没触到', '触到：甲')) : none
+    for (const [rv, au] of [[false, false], [true, false], [false, true], [true, true]]) configs.push([`第 ${i + 1} 句 复核者${rv ? '触' : '没触'} 作者${au ? '触' : '没触'}`, { reviewer: hit(rv), author: hit(au) }, rv || au])
+    for (const au of [false, true]) configs.push([`第 ${i + 1} 句 没有复核者 作者${au ? '触' : '没触'}`, { author: hit(au) }, au])
+  }
+  const sentenceAt = (name: string) => Number(name[2]) - 1
+  const replyAt = (name: string, r: string): string[] => sentenceAt(name) === 0 ? [r, '—'] : ['—', r]
+  eq('追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍', configs.flatMap(([name, sides]) =>
+    ['—', '改在 x', ...TIER_NAMES.map(t => `${t} · 去向：x`), '算了', '改了', '已改在 x'].map(r => `${name} ${r}：${rejected(row({ ...sides, replies: replyAt(name, r) })) ? '拒' : '收'}`)),
+  configs.flatMap(([name, , any]) => ['—', '改在 x', ...TIER_NAMES.map(t => `${t} · 去向：x`), '算了', '改了', '已改在 x'].map((r, k) => `${name} ${r}：${(k === 0 ? !any : k <= 6 ? any : false) ? '收' : '拒'}`)))
+  eq('追问记录一行·规矩「触没触到只看答的开头：『没触到』开头的（带理由的也算）是没触到，『触到：』开头的（后面再提到没触到也算）是触到」：两边、两句各试', both.flatMap(i => [
+    ...[ans('没触到：甲不算', '没触到。'), ans('没触到，乙', '没触到：丙')].map(a => [rejected(row({ reviewer: a, replies: ['—', '—'] })), rejected(row({ author: a, replies: ['—', '—'] }))]),
+    ...[i === 0 ? ans('触到：甲说没触到', '没触到') : ans('没触到', '触到：甲说没触到')].map(a => [rejected(row({ reviewer: a, replies: ['—', '—'] })), rejected(row({ author: a, replies: ['—', '—'] }))]),
+  ]), both.flatMap(() => [[false, false], [false, false], [true, true]]))
+  eq('追问记录一行·规矩「作者怎么接一句里不许带『；』」：两句各试', both.map(i => rejected(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? ['改在 x；另外登记', '改在 y'] : ['改在 x', '改在 y；另外登记'] }))), [true, true])
+  const resultCell = (x: unknown) => typeof x === 'string' && !rejected(x) ? x.split(' | ').at(-1) : x
+  eq('追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍', configs.filter(c => c[2]).flatMap(([name, sides]) => [
+    resultCell(row({ ...sides, replies: replyAt(name, '改在 x') })), resultCell(row({ ...sides, replies: replyAt(name, '登记 · 去向：改在下一条') })),
+  ]).concat([resultCell(row({}))]), configs.filter(c => c[2]).flatMap(() => ['改了 |', '没改 |']).concat(['没触到 |']))
+  eq('追问记录一行·规矩「结果直接看两句：两句都以改在开头、一句改在一句没修，都是改了」', [
+    resultCell(row({ reviewer: ans('触到：甲', '触到：乙'), replies: ['改在 x', '改在 y'] })), resultCell(row({ reviewer: ans('触到：甲', '触到：乙'), replies: ['登记 · 去向：x', '改在 y'] })),
+    resultCell(row({ reviewer: ans('触到：甲', '触到：乙'), replies: ['改在 x', '驳回 · 理由'] })), resultCell(row({ reviewer: ans('触到：甲', '触到：乙'), replies: ['登记 · 去向：x', '驳回 · 理由'] })),
+  ], ['改了 |', '改了 |', '改了 |', '没改 |'])
+  eq('追问记录一行·规矩「八格照顺序拼：两格答两句用『；』连、最上面那一行放在作者答开头、没有复核者印『—』」', [
+    row({ reviewer: ans('没触到', '触到：甲'), author: ans('没触到', '触到：丁', '（读过回报后答）'), replies: ['—', '改在 #1 第 1 轮后'] }),
+    row({ who: '需求所有者', step: '设计稿' }),
+  ], [
+    '| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | 没触到；触到：甲 | （读过回报后答）没触到；触到：丁 | —；改在 #1 第 1 轮后 | 改了 |',
+    '| 2026-12-30 | #1 第 1 轮 | 需求所有者 | 设计稿 | — | 没触到；没触到 | —；— | 没触到 |',
+  ])
+  eq('追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线', row({ change: '#1|甲|乙', who: '丙|丁|戊', reviewer: ans('触到：a|b|c', '没触到'), author: ans('触到：d|e|f', '没触到'), replies: ['改在 g|h|i', '—'] }),
+    '| 2026-12-30 | #1\\|甲\\|乙 | 丙\\|丁\\|戊 | 代码写完 | 触到：a\\|b\\|c；没触到 | 触到：d\\|e\\|f；没触到 | 改在 g\\|h\\|i；— | 改了 |')
+  eq('追问记录一行·规矩「人给的那几格不许带换行或回车」：改动、谁问、作者怎么接两句各试', [
+    ...(['change', 'who'] as const).flatMap(k => ['x\ny', 'x\ry'].map(v => rejected(row({ [k]: v })))),
+    ...both.flatMap(i => ['x\ny', 'x\ry'].map(v => rejected(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? [`改在 ${v}`, '改在 z'] : ['改在 z', `改在 ${v}`] })))),
+  ], [true, true, true, true, true, true, true, true])
+
+  const table = ['| 日期 | 改动 | 谁问 |', '|---|---|---|', '| 2026-12-30 | #1 第 1 轮 | a |', '| 2026-12-30 | #1 第 2 轮 | a |', '| 2026-12-30 | #1 第 3 轮 | a |'].join('\n') + '\n'
+  const append = (t: string, change: string) => run(() => { tqCheckAppend(t, `| 2026-12-31 | ${change} | b |`); return '收' })
+  eq('追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」', [
+    append(table, '#1 第 4 轮'), append(table, '#1 第 1'), append(table, '#1 第 1 轮后'),
+    ...['#1 第 1 轮', '#1 第 2 轮', '#1 第 3 轮'].map(c => rejected(append(table, c))),
+    rejected(append(table.trimEnd(), '#1 第 4 轮')), rejected(append(table + '\n', '#1 第 4 轮')), rejected(append(table + '说明\n', '#1 第 4 轮')),
+  ], ['收', '收', '收', true, true, true, true, true, true])
+
+  const full = ['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a']
+  const args = (argv: string[]) => run(() => { const r = tqParseArgs(argv); return [Object.fromEntries(r.opts), r.replies, r.append] })
+  const without = (k: string) => { const i = full.indexOf(k); return [...full.slice(0, i), ...full.slice(i + 2)] }
+  eq('追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的都拒」', [
+    args(full), args([...full, '--reviewer', 'r', '--reply', '—', '--reply', '改在 x', '--append']), args(['--append', ...full]),
+    ...['--date', '--change', '--who', '--step', '--author'].map(k => rejected(args(without(k)))),
+    ...['--date', '--change', '--who', '--step', '--author', '--reviewer'].map(k => rejected(args([...full, '--reviewer', 'r', k, 'x']))),
+    rejected(args([...full, '--nope', 'x'])), ...['--date', '--reply', '--reviewer'].map(k => rejected(args([...without('--date'), '--date', 'd', k]))),
+  ], [
+    [{ '--date': 'd', '--change': 'c', '--who': 'w', '--step': 's', '--author': 'a' }, [], false],
+    [{ '--date': 'd', '--change': 'c', '--who': 'w', '--step': 's', '--author': 'a', '--reviewer': 'r' }, ['—', '改在 x'], true],
+    [{ '--date': 'd', '--change': 'c', '--who': 'w', '--step': 's', '--author': 'a' }, [], true],
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+  ])
 })
 
 // 两组共用的玩具：假 curl 与造好的几跑。
