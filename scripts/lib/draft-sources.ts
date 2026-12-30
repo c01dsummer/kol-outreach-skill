@@ -250,7 +250,7 @@ export function draftSourceItems(
 export function draftSourceText(item: DraftSourceItem): string {
   // 每一项缺了（或出处种类认不得）就拒绝、点名是哪一项，不印成 undefined（ADR-294）
   const draft = need(item.draft, '开发信逐行出处里信里那一段')
-  const from = (k: QuotedKind) => need(KIND_LABEL[k], `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)
+  const from = (k: QuotedKind) => need(Object.hasOwn(KIND_LABEL, k) ? KIND_LABEL[k] : undefined, `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)
   const quote = (q: string) => need(q, `开发信逐行出处「${draft}」登记的原文`)
   switch (item.status) {
     case 'matched': return `「${draft}」← ${from(item.from)}原文「${quote(item.quote)}」`

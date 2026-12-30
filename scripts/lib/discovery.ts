@@ -26,9 +26,10 @@ const ROUTES: Record<DiscoveryEndpoint, string> = {
 /** 展示只陈述已有观察；HTML 调用方负责转义，不修改原数据。 */
 export function formatDiscoverySources(sources?: readonly DiscoverySource[]): string {
   if (!sources?.length) return '来源未知'
+  // 只认表里自己的键：`constructor`、`toString` 这类字眼从对象原型上也取得到东西，不算认得（ADR-294）
   // 每一项缺了（或接口名认不得）就拒绝、点名是哪一项，不印成 undefined（ADR-294）
   return sources.map((s, i) => {
     const at = (what: string) => `发现来源第 ${i + 1} 条的${what}`
-    return `${need(ROUTES[s.endpoint], at('接口（认不得或缺了）'))} · ${need(s.platform, at('平台'))}:@${need(s.handle, at('账号'))} · ${need(s.keyword, at('关键词'))} · ${need(s.dimension, at('维度'))}`
+    return `${need(Object.hasOwn(ROUTES, s.endpoint) ? ROUTES[s.endpoint] : undefined, at('接口（认不得或缺了）'))} · ${need(s.platform, at('平台'))}:@${need(s.handle, at('账号'))} · ${need(s.keyword, at('关键词'))} · ${need(s.dimension, at('维度'))}`
   }).join('；')
 }

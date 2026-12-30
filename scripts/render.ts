@@ -28,7 +28,7 @@ import { REVIEW_HEADERS, toReviewRow, sortForReviewOutput, buildSheets } from '.
 import { writeXlsx, type Sheet } from './lib/xlsx.js'
 import { mailboxDrafts } from './lib/mailbox-drafts.js'
 import { enrichedFlag, renderHtml } from './lib/report.js'
-import { MissingValueError } from './lib/safe-html.js'
+import { MissingValueError, forAccount } from './lib/safe-html.js'
 import { verifiedFacts } from './lib/product-check.js'
 import { readLessonsSeen } from './lib/lessons.js'
 import { attachAssessments, currentEnrichmentView } from './lib/assessment.js'
@@ -140,16 +140,18 @@ attachAssessments(creators, enrichment)
 creators = rankCreators(creators, state.market)
 creators = sortForReviewOutput(creators)
 // 两份表格先算好再写任何东西：表格里引用的别处拼好的文字（发现来源、样本范围）缺了值会拒绝（ADR-294），
-// 拒在这里，名单、表格、记忆、报告都还没动，和报告缺值一样退 2、点名那一格
+// 拒在这里，评审正本、名单、任务文件、表格、记忆、报告都还没动，和报告缺值一样退 2、点名那一格和账号。
+// 这一段挪到下面任何一处写盘之后，就成了「写了一半再拒」，入口测试比对拒绝前后整个任务目录与记忆会红（M-P1n-p）。
+// 不是缺值的错不在这里接：原样往外抛、退 1，同样什么都没写（ADR-294「拦不住的」）。
 let csvRows: ReturnType<typeof toReviewRow>[]
 let sheets: Sheet[]
 try {
-  csvRows = creators.map(toReviewRow)
+  csvRows = creators.map(c => forAccount(c.handle, () => toReviewRow(c)))
   sheets = buildSheets(creators, { mode: 'review' }) as Sheet[]
 } catch (e) {
   if (!(e instanceof MissingValueError)) throw e
-  console.error(e.message)
-  console.error('名单（creators.json）、表格（kol.csv、kol.xlsx）、联系记忆、meta.json 与 report.html 都没动，上一份原样留着；先查名单、任务文件（task.json）、增强结果（enrichment.json）里这一项为什么缺。')
+  console.error(`名单表格里这一格没有值，表格与报告都没有生成（缺的值不写成空，也不替它编一个）：${e.where}`)
+  console.error('评审正本、名单（creators.json）、任务文件（task.json）、表格（kol.csv、kol.xlsx）、联系记忆、meta.json 与 report.html 都没动，上一份原样留着；先查名单、任务文件、增强结果（enrichment.json）里这一项为什么缺。')
   process.exit(EXIT.input)
 }
 try { reviews.save(new Date().toISOString()) }

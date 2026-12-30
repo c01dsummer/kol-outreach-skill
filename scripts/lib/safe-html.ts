@@ -23,7 +23,8 @@ const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '
  * 报告不出，入口把这句原样报给用户（退 2）。
  */
 export class MissingValueError extends Error {
-  constructor(readonly where: string) {
+  /** `located`：`where` 里已经写了是哪个账号（`forAccount` 补过），外层不再补第二次。 */
+  constructor(readonly where: string, readonly located = false) {
     super(`报告里这一格没有值，报告没有生成（缺的值不写成空，也不替它编一个）：${where}`)
     this.name = 'MissingValueError'
   }
@@ -36,6 +37,17 @@ export class MissingValueError extends Error {
 export const need = <T>(value: T | undefined | null, name: string): T => {
   if (value === undefined || value === null) throw new MissingValueError(name)
   return value
+}
+
+/**
+ * 跑一段给某个账号拼文字的代码；里面缺值抛出的 `MissingValueError` 没写是哪个账号时，补上账号再抛（ADR-294）。
+ * 名单有一两百人时，报错只说「发现来源第 1 条的关键词」，得把整份名单扫一遍才知道是谁。别的错原样往外抛。
+ */
+export const forAccount = <T>(account: string, run: () => T): T => {
+  try { return run() } catch (e) {
+    if (e instanceof MissingValueError && !e.located) throw new MissingValueError(`${e.where}（账号 ${account}）`, true)
+    throw e
+  }
 }
 
 /**

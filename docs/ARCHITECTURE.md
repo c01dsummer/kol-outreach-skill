@@ -94,7 +94,7 @@
 | 模块 | 层 | 服务的需求 | 它保证什么 |
 |---|---|---|---|
 | `scripts/probe.ts` | 入口 | F3 D28 P1 P3 | 每词每平台只抓一页，供 Agent 判读方向；拿不到粉丝数报「未知」而不是 0；配置任一层写重复的键与原市场、任务、路线问题同一道拒绝 |
-| `scripts/lib/discovery.ts` | 逻辑 | D15 | 实际观察来源的稳定并集与人读投影；不从任务配置或 profile 推断历史，不控制请求或评分 |
+| `scripts/lib/discovery.ts` | 逻辑 | D15 P1 | 实际观察来源的稳定并集与人读投影；不从任务配置或 profile 推断历史，不控制请求或评分；人读投影里每一项缺了或接口认不得就以 `need` 拒绝、点名第几条的哪一项（ADR-294） |
 | `scripts/lib/ig-route.ts` | 逻辑 | D15 | IG 路线配置的校验与话题请求词；collect 与 probe 共用这一份，在任何请求之前调用 |
 | `scripts/lib/search-tasks.ts` | 逻辑 | D16 P1 | 任务列表与三个必填字段的判定，任务对象上认不得的字段；不补、不改写 |
 | `scripts/lib/progress-format.ts` | 逻辑 | D6 D19 P1 | `task.json` 四张进度表的两种记法：新建任务怎么写（每个任务一格，还没有记录写 `"none_yet"`）、一格算不算有记录、往上加从哪个数起，只此一份；用这几张表的地方不自己看键在不在（ADR-283） |
@@ -148,10 +148,10 @@
 | `scripts/lib/csv.ts` | 逻辑 | D5 D4 | UTF-8 with BOM 与转义；名单里可能被当成公式的文字格先加 `'`；落盘走整体替换 |
 | `scripts/lib/xlsx.ts` | 逻辑 | U5 U9 D4 | 零依赖 ZIP 与 CRC32；空分层也建 sheet；显式评审模式复用三层表、表内按有效建议排序，落盘走整体替换 |
 | `scripts/lib/report.ts` | 逻辑 | P1 P2 P5 U2 U3 U4 U9 U10 U11 U12 | 单文件内联 HTML，用 `safe-html.ts` 的 `html` 模板拼，取值默认转义、缺值拒绝（可能缺的格先写明说法）；展示平台各自的判断、证据和人工来源；显式双筛选默认全部交付候选，保留阅读位置与数据边界；旧公共单层视图由 U9.a 兼容 |
-| `scripts/lib/safe-html.ts` | 逻辑 | P1 U12 | 报告网页的默认转义：带标签的模板 `html` 把插进去的取值一律转义，只有它自己拼出来的片段（`SafeHtml`）原样插入；`joinHtml` 把一串片段连起来；插进去的值缺了时拒绝（`MissingValueError`），报错点名那一格；`need` 给本该总有的取值用 |
+| `scripts/lib/safe-html.ts` | 逻辑 | P1 U12 | 报告网页的默认转义：带标签的模板 `html` 把插进去的取值一律转义，只有它自己拼出来的片段（`SafeHtml`）原样插入；`joinHtml` 把一串片段连起来；插进去的值缺了时拒绝（`MissingValueError`），报错点名那一格；`need` 给本该总有的取值用（报告与交付表格引用的几段别处拼好的文字也用它，ADR-294）；`forAccount` 给缺值报错补上是哪个账号 |
 | `scripts/lib/product-check.ts` | 逻辑 | P2 | 评审里 `product_check`（Agent 写完草稿逐句核出的没依据的产品说法）的形状校验与报告那一行「产品说法核对」；不判断哪句有没有依据，只照 Agent 的记录列，并核列出的那段还在不在信里（P2.i、P2.j、ADR-290） |
 | `scripts/lib/post-caption.ts` | 逻辑 | P1 | 一条作品文案是哪一种（有字、来源说没写、没取到、旧名单里分不清的空串、写坏了）只此一处判；交付表、小样试探、逐行出处都问它（ADR-289） |
-| `scripts/lib/draft-sources.ts` | 逻辑 | P2 | 拿评审正本里登记的出处，核开发信每一句所引原文是否真在他的简介、作品文案、昵称或任务里已证实的产品事实里，并列出有字没登记的行；只给评审 HTML 并排列出，不改草稿、不拦交付（ADR-210、ADR-215） |
+| `scripts/lib/draft-sources.ts` | 逻辑 | P2 | 拿评审正本里登记的出处，核开发信每一句所引原文是否真在他的简介、作品文案、昵称或任务里已证实的产品事实里，并列出有字没登记的行；只给评审 HTML 并排列出，不改草稿、不拦交付（ADR-210、ADR-215）；拼那一行时缺值或出处种类认不得就以 `need` 拒绝（P1，ADR-294） |
 | `scripts/lib/task.ts` | 逻辑 | D6 D4 D14 D21 D23 D29 U9 | 任务目录的读写；读增强结果时整份对照格式说明，不合规以 2 拒收（D21.w）；新任务的目录名由产品名拼成，含 `/`、`\` 或 NUL 的产品名拼不成（`productDirProblem`，D29）；费用检查点只替换盘上任务的账目与次数，保留根预算和业务字段；**累加器与交付物是两个文件**，名单与去重状态分三步落盘，肯定的声明最后写 |
 | `scripts/lib/types.ts` | 逻辑 | P1 D1 D8 D11 | 三态模型的定义处 —— 它把「没查到」和「查了没有」在类型层面分开；**D1 的身份键与支持的平台列表只此一份**，采集去重、记忆读写、账号评估都调它 —— 各写一份表达式时的「一致」只是巧合 |
 | `scripts/lib/counts.ts` | 逻辑 | P1 | 同一个人又被查到一次时，粉丝数、作品数两项读数与「未取得有效值」记号怎么合；搜索页内去重与跨关键词合并共用 |
@@ -497,7 +497,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 保留原任务下标 → 再筛选可展示的标签 | `scripts/lib/pipeline.ts` | 剩余任务按新位置重新编号，用户不能把提示指回原任务 | M-U8-a M-U8-b M-U8-o M-U3-a |
 | 实际返回账号时记录来源 → 合页/同人合并保留 → probe 与交付展示 | `scripts/providers/tikhub.ts`、`scripts/lib/pipeline.ts`、`scripts/lib/identity.ts`、`scripts/probe.ts`、`scripts/lib/rows.ts` | 配置替代真实来源、首次或后页观察被吞、关联账号来源丢失，或保存后到交付时消失 | M-D15-a M-D15-b M-D15-d M-D15-e M-D15-f M-D15-g M-D15-i M-D15-k |
 | `finalize` 不得就地修改传入的累加器 | `scripts/lib/pipeline.ts` | 「累加器只增不减」退回成依赖调用方记得先落盘 —— ADR-08 那个数据丢失 bug 的形状 | M-D6-c |
-| 算分 → 基础分层（待重评先 B，其余按明确 fit）→ 地域降级 → 风险降级 → 公共默认排序；生产 render 再选择评审排序 | `scripts/lib/pipeline.ts`、`scripts/lib/score.ts` | 降级跑在 `tierOf` 之前会被重新计算的 tier 覆盖，地域不达标或高风险的人照样留在 A 级被直接发信；排序跑在降级之前，A 区里混着已经掉到 B 的人。基础 B 不保证最终仍为 B：地域或风险仍可降到 C，地域占比低于 15% 仍可剔除 | M-D21-w M-D21-x M-F5-a M-F8-a M-U1-b |
+| 算分 → 基础分层（待重评先 B，其余按明确 fit）→ 地域降级 → 风险降级 → 公共默认排序；生产 render 再选择评审排序 | `scripts/lib/pipeline.ts`、`scripts/lib/score.ts`、`scripts/lib/rows.ts`、`scripts/render.ts` | 降级跑在 `tierOf` 之前会被重新计算的 tier 覆盖，地域不达标或高风险的人照样留在 A 级被直接发信；排序跑在降级之前，A 区里混着已经掉到 B 的人。基础 B 不保证最终仍为 B：地域或风险仍可降到 C，地域占比低于 15% 仍可剔除 | M-D21-w M-D21-x M-F5-a M-F8-a M-U1-b M-U9-b |
 | 记忆过滤只排除**别的任务**推荐过的人 | `scripts/lib/memory.ts` | render 写回记忆之后再 `--resume`，本任务已付费采集的人全被判成「已推荐过」，产出一份空名单 | M-D6-b |
 | collect 的几道闸（分页记录表整张缺失、跨运行页数已达上限、IG 抓过页却没有这一跑的续页令牌）→ 才轮到达标判断与搜索请求 | `scripts/collect.ts` | 闸写进达标判断里面，没达标那条路就走不到它，与拿掉一样：开跑时就已达上限的任务先多买一页才被拦下，上一版留下的目录更糟，每次续跑都重新给一份满配额；分页记录表缺失时每个关键词被记成查完了，后面那道令牌关口哪天挪走，就从第一页整批重买已经付过钱的那几页；抓过页却没令牌的 IG 任务被当成还能翻，页数记上一页而一条都没拿回 | M-F9-f M-D6-a M-D6-ay |
 | 补没抓过的第一页 → 才轮到达标判断停下 | `scripts/collect.ts`（「哪些还欠着第一页」的判定在 `scripts/lib/pipeline.ts`，两边共用） | 达标判断跑在每一次请求之前时，前面几个词各抓一页就填满目标，排在后面的关键词×平台一个请求都不发 —— 而报告里「查了没人」和「一次都没查」长得一模一样；反过来把它放宽成无视达标一直翻，多翻出来的页花的是用户没打算花的钱 | M-F9-a M-F9-d M-F9-i |
@@ -525,6 +525,7 @@ catalog 为 `scripts/check/mutations.json`，lock 为 `package-lock.json`；均�
 | 补发件人姓名：姓名过 D30 那一道 → 既有 `task.json` 读成对象、任一层没有写重复的键 → 才只换根上 `sender_name` 整份写回 | `scripts/sender.ts` | 空串或只有空白的姓名写进任务；写重复的键被整份写回悄悄只留最后一处；其余键被丢掉；姓名被修剪后才写 | M-D30-i、M-D30-j、M-D30-k、M-D30-l |
 | render 按当前记忆滤掉已联系、已屏蔽的人并排好序 → 才从这份名单写存邮箱用的逐封清单 `mailbox-drafts.json` | `scripts/render.ts`、`scripts/lib/mailbox-drafts.ts` | 从滤之前的名单出清单，已联系的人也会被存进草稿箱、再打扰一次；先后与交付名单不同，用户对着两份对不上 | M-U14-c |
 | render 先在内存里把报告整份拼好（有本该总有的值缺了就以 2 拒绝）→ 才写 `meta.json` 与 `report.html` | `scripts/render.ts` | 拒绝之前先写了新的 `meta.json`，留在盘上的旧报告与它对不上（ADR-231） | M-P1-bb |
+| render 先在内存里把两份表格算好（表格引用的别处拼好的文字缺了值就以 2 拒绝）→ 才存评审正本、名单与任务状态、表格、逐封清单、记忆 | `scripts/render.ts` | 拒绝之前先存了名单、任务状态或评审正本，退 2 时盘上已经写了一半，stderr 却说都没动（ADR-294） | M-P1n-p M-P1n-q |
 | 写一条经验：带 `--confirmed-by-user` → 品类名合规 → 草稿不带版本与时间、五项齐 → 那一份经验库读得出来（或还没有） → 才追加写回 | `scripts/lessons.ts`、`scripts/lib/lessons.ts` | 用户没确认的草稿进库；经验写到别的目录；起草的一方替经验报版本；读不出来的经验库被只剩新一条的文件盖掉 | M-D31-a、M-D31-c、M-D31-d、M-D31-e、M-D31-n、M-D31-m |
 <!-- END:ORDER -->
 
