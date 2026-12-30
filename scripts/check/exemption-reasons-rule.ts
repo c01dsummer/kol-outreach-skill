@@ -84,6 +84,11 @@ export const SELFCHECK_EXEMPT: Readonly<Record<string, SelfcheckExemption>> = {
     why: '产品说法核对抽查的入口（npm run product-check-eval）：要一份核对会话交回的结果，只在定期抽查时由人跑；打分、给核对一方的那份不带答案，由需求测试组 p2-draft-sources 调同一个模块的函数守（ADR-290）',
     guardedBy: { group: 'p2-draft-sources', module: 'scripts/check/product-check-eval.ts' },
   },
+  // 要一轮复核落下的两份答文件，只在作者往追问记录里记一行时由人跑（ADR-295）
+  'scripts/check/two-questions-row.ts': {
+    why: '两句话追问记录印一行的入口（npm run two-questions-row）：要一轮复核落下的两份答文件，只在作者往 docs/两句话追问记录.md 记一行时由人跑；拆答、拼行、推「结果」与命令行参数由需求测试组 h-two-questions-row 调同一个模块的函数守（ADR-295）',
+    guardedBy: { group: 'h-two-questions-row', module: 'scripts/check/two-questions-row.ts' },
+  },
   // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）
   'scripts/check/selfcheck-compare.ts': {
     why: '拆进程跑与单进程跑的自检结果对照入口：只在 CI 上跑（要两种跑法各一份输出）；需求测试组 h-selfcheck-compare-entry 拿两份写好的输出真起',

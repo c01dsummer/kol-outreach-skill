@@ -47572,6 +47572,390 @@
       "kills": [
         "找谁要那一节：一份里两处不对，两处各列一行，末尾数出 2 处"
       ]
+    },
+    {
+      "id": "M-H295-a",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "半角问号写的问话认不出",
+      "find": "for (const form of [q, q.replace('？', '?')])",
+      "replace": "for (const form of [q])",
+      "by": "test",
+      "kills": [
+        "追问记录一行：第一句问话前面的字照原样放在这一格开头；半角问号也认"
+      ]
+    },
+    {
+      "id": "M-H295-b",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "一句问话出现两次也照收，挑一处当答",
+      "find": "if (at[i].length !== 1)",
+      "replace": "if (at[i].length === 0)",
+      "by": "test",
+      "kills": [
+        "追问记录一行：一句问话出现两次报错，不挑一处猜"
+      ]
+    },
+    {
+      "id": "M-H295-c",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两句问话先后反了不报这件事",
+      "find": "  if (a > b) throw new Error(`${who}：两句问话先后反了`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：两句问话先后反了报错"
+      ]
+    },
+    {
+      "id": "M-H295-d",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "第二句问话前面的编号记号留在第一句的答里",
+      "find": "const piece = clean.slice(start + q.length, end).replace(LIST_MARK, '')",
+      "replace": "const piece = clean.slice(start + q.length, end)",
+      "by": "test",
+      "kills": [
+        "追问记录一行：问话前面的编号记号不进前一句的答，也不进开头"
+      ]
+    },
+    {
+      "id": "M-H295-e",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答文件开头的标题行被当成作者写在问话前面的字，印进那一格",
+      "find": "split('\\n').filter(l => !/^\\s*#/.test(l)).join('\\n')",
+      "replace": "split('\\n').join('\\n')",
+      "by": "test",
+      "kills": [
+        "追问记录一行：问话加粗单占一行、答在下一行也认；标题行和加粗记号去掉"
+      ]
+    },
+    {
+      "id": "M-H295-f",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答文件里的加粗记号照抄进表",
+      "find": "const clean = text.replace(/\\r\\n/g, '\\n').replaceAll('**', '')",
+      "replace": "const clean = text.replace(/\\r\\n/g, '\\n')",
+      "by": "test",
+      "kills": [
+        "追问记录一行：问话加粗单占一行、答在下一行也认；标题行和加粗记号去掉"
+      ]
+    },
+    {
+      "id": "M-H295-g",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "一句的答不止一行也照收，表里一格被拆断",
+      "find": "    if (answer.includes('\\n')) throw new Error(`${who}：「${q}」的答不止一行，表里一格装不下，先把答文件改成一行`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：答不止一行报错，不替人拼成一行"
+      ]
+    },
+    {
+      "id": "M-H295-h",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答是空的也照收",
+      "find": "    if (answer === '') throw new Error(`${who}：「${q}」的答是空的`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：答是空的报错"
+      ]
+    },
+    {
+      "id": "M-H295-i",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "问话单占一行、答在下一行的那种答文件认不出",
+      "find": "[ \\t]*(——|\\n)/",
+      "replace": "[ \\t]*(——)/",
+      "by": "test",
+      "kills": [
+        "追问记录一行：问话加粗单占一行、答在下一行也认；标题行和加粗记号去掉"
+      ]
+    },
+    {
+      "id": "M-H295-j",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "问话后面括号里写的「对着哪一处」认不出",
+      "find": "/^[ \\t]*([（(][^\\n]*[）)])?[ \\t]*",
+      "replace": "/^[ \\t]*",
+      "by": "test",
+      "kills": [
+        "追问记录一行：「问话 —— 答」两句拆开，括号里写的那一处（括号里再套括号也算）不进答，答原样留着句号"
+      ]
+    },
+    {
+      "id": "M-H295-k",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「结果」要两句都以「改在」开头才算改了",
+      "find": "if (replies.some(r => r.startsWith('改在'))) return '改了'",
+      "replace": "if (replies.every(r => r.startsWith('改在'))) return '改了'",
+      "by": "test",
+      "kills": [
+        "追问记录一行：有一句以「改在」开头，结果是「改了」"
+      ]
+    },
+    {
+      "id": "M-H295-l",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答「没触到：……」带了理由就被当成触到",
+      "find": "const touched = (answer: string): boolean => !answer.startsWith('没触到')",
+      "replace": "const touched = (answer: string): boolean => answer !== '没触到'",
+      "by": "test",
+      "kills": [
+        "追问记录一行：答是「没触到：……」带理由的也算没触到"
+      ]
+    },
+    {
+      "id": "M-H295-m",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「作者怎么接」与「结果」只看作者一边的答，复核者触到的不算",
+      "find": "const sides = input.reviewer === undefined ? [input.author] : [input.reviewer, input.author]",
+      "replace": "const sides = [input.author]",
+      "by": "test",
+      "kills": [
+        "追问记录一行：有触到的那一句，作者怎么接写「—」报错"
+      ]
+    },
+    {
+      "id": "M-H295-n",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两边都没触到的那一句，作者怎么接写什么都收",
+      "find": "    if (!any && r !== '—') throw new Error(`第 ${i + 1} 句两边都没触到，作者怎么接只能写「—」：${r}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：两边都没触到的那一句，作者怎么接写了别的报错"
+      ]
+    },
+    {
+      "id": "M-H295-o",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "有触到的那一句，作者怎么接写「—」不点明是这件事",
+      "find": "    if (any && r === '—') throw new Error(`第 ${i + 1} 句有触到，作者怎么接不能写「—」`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：有触到的那一句，作者怎么接写「—」报错"
+      ]
+    },
+    {
+      "id": "M-H295-p",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "有触到的那一句，作者怎么接写什么都收，不必是「改在」或五档之一",
+      "find": "if (any && !r.startsWith('改在') && !TIERS.some(t => r.startsWith(t)))",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "追问记录一行：有触到的那一句，作者怎么接不以「改在」或五档之一开头报错"
+      ]
+    },
+    {
+      "id": "M-H295-q",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接少写一句也照印",
+      "find": "  if (input.replies.length !== 2) throw new Error(`作者怎么接要恰好两句（每句问话一句），实际 ${input.replies.length} 句`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：作者怎么接不是恰好两句报错"
+      ]
+    },
+    {
+      "id": "M-H295-r",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "日期写法不对也照印",
+      "find": "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.date)) throw new Error(`日期要写成年-月-日：${input.date}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：日期不是年-月-日报错"
+      ]
+    },
+    {
+      "id": "M-H295-s",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "问在哪一步写了别的也照印",
+      "find": "  if (!(STEPS as readonly string[]).includes(input.step)) throw new Error(`问在哪一步只能是「设计稿」或「代码写完」：${input.step}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：问在哪一步不是「设计稿」「代码写完」报错"
+      ]
+    },
+    {
+      "id": "M-H295-t",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "改动、谁问是空的也照印",
+      "find": "if (v.trim() === '') throw new Error(`${name}是空的`)",
+      "replace": "if (false) throw new Error(`${name}是空的`)",
+      "by": "test",
+      "kills": [
+        "追问记录一行：改动一格是空的报错"
+      ]
+    },
+    {
+      "id": "M-H295-u",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "格里的竖线不转写，表被拆成多格",
+      "find": "return s.replaceAll('|', '\\\\|')",
+      "replace": "return s",
+      "by": "test",
+      "kills": [
+        "追问记录一行：八格照顺序拼；两格答两句用「；」连；格里的竖线前面加反斜杠"
+      ]
+    },
+    {
+      "id": "M-H295-v",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两句的答用半角分号连，和表里别的行不一样",
+      "find": "const joined = (a: Answers) => a.lead + a.each.join('；')",
+      "replace": "const joined = (a: Answers) => a.lead + a.each.join(';')",
+      "by": "test",
+      "kills": [
+        "追问记录一行：八格照顺序拼；两格答两句用「；」连；格里的竖线前面加反斜杠"
+      ]
+    },
+    {
+      "id": "M-H295-w",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "没有复核者时复核者答那一格留空，不印「—」",
+      "find": "input.reviewer === undefined ? '—' : joined(input.reviewer)",
+      "replace": "input.reviewer === undefined ? '' : joined(input.reviewer)",
+      "by": "test",
+      "kills": [
+        "追问记录一行：没有复核者时复核者答那一格印「—」，只看作者一边"
+      ]
+    },
+    {
+      "id": "M-H295-x",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "第一句问话前面写的「（读过回报后答）」丢了",
+      "find": "return { lead, each: [body(a, b, QUESTIONS[0])",
+      "replace": "return { lead: '', each: [body(a, b, QUESTIONS[0])",
+      "by": "test",
+      "kills": [
+        "追问记录一行：第一句问话前面的字照原样放在这一格开头；半角问号也认"
+      ]
+    },
+    {
+      "id": "M-H295-y",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "第一句问话前面的字不止一行也照收",
+      "find": "  if (lead.includes('\\n')) throw new Error(`${who}：第一句问话前面的字不止一行`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：第一句问话前面的字不止一行报错"
+      ]
+    },
+    {
+      "id": "M-H295-z",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "一格里带换行也照印，表被拆断",
+      "find": "  if (s.includes('\\n')) throw new Error(`${name}不止一行`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：作者怎么接里带换行报错"
+      ]
+    },
+    {
+      "id": "M-H295-aa",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行同一个参数给两次，后一个悄悄盖掉前一个",
+      "find": "    if (opts.has(k)) throw new Error(`${k} 给了不止一次`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：命令行参数不认得的、给了两次的、少了的都报错"
+      ]
+    },
+    {
+      "id": "M-H295-ab",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行少了必给的参数也照跑",
+      "find": "  for (const k of known.filter(k => k !== '--reviewer')) if (!opts.has(k)) throw new Error(`少了 ${k}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：命令行参数不认得的、给了两次的、少了的都报错"
+      ]
+    },
+    {
+      "id": "M-H295-ac",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行不认得的参数悄悄当成认得",
+      "find": "    if (k !== '--reply' && !known.includes(k)) throw new Error(`不认得的参数：${k}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：命令行参数不认得的、给了两次的、少了的都报错"
+      ]
+    },
+    {
+      "id": "M-H295-ad",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行参数后面没给值也照收",
+      "find": "    if (v === undefined) throw new Error(`${k} 后面没给值`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行：命令行参数不认得的、给了两次的、少了的都报错"
+      ]
+    },
+    {
+      "id": "M-H295-ae",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "给了 --append 也不追加",
+      "find": "if (k === '--append') { append = true; continue }",
+      "replace": "if (k === '--append') { continue }",
+      "by": "test",
+      "kills": [
+        "追问记录一行：命令行参数 --reply 收两次、--append 认得"
+      ]
+    },
+    {
+      "id": "M-H295-af",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "--reply 给两次只留最后一次",
+      "find": "if (k === '--reply') { replies.push(v); continue }",
+      "replace": "if (k === '--reply') { replies.splice(0, replies.length, v); continue }",
+      "by": "test",
+      "kills": [
+        "追问记录一行：命令行参数 --reply 收两次、--append 认得"
+      ]
     }
   ],
   "exemptions": [
