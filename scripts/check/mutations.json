@@ -48789,7 +48789,7 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "命令行参数后面没给值也照收",
-      "find": "    if (v === undefined) throw new Error(`${k} 后面没给值`)\n",
+      "find": "    if (v === undefined || v.startsWith('--')) throw new Error(`${k} 后面没给值`)\n",
       "replace": "",
       "by": "test",
       "kills": [
