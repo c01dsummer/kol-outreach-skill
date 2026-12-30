@@ -33366,8 +33366,8 @@ await group('h-two-questions-row', () => {
     ...[i === 0 ? ans('触到：甲说没触到', '没触到') : ans('没触到', '触到：甲说没触到')].map(a => [verdict(row({ reviewer: a, replies: ['—', '—'] })), verdict(row({ author: a, replies: ['—', '—'] }))]),
   ]), both.flatMap(() => [[false, false], [false, false], [true, true]]))
   eq('追问记录一行·规矩「作者怎么接一句里不许带『；』」：两句各试', both.map(i => rejected(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? ['改在 x；另外登记', '改在 y'] : ['改在 x', '改在 y；另外登记'] }))), [true, true])
-  eq('追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处', both.flatMap(i => [' ', '\u3000', '\t'].flatMap(w => [w + '改在 x', '改在 x' + w].map(v =>
-    rejected(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? [v, '改在 y'] : ['改在 x', v] }))))), Array(12).fill(true))
+  eq('追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处，报错点名两头有空白', both.flatMap(i => [' ', '\u3000', '\t'].flatMap(w => [w + '改在 x', '改在 x' + w].map(v =>
+    (x => rejected(x) && (x as string).includes('两头有空白'))(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? [v, '改在 y'] : ['改在 x', v] }))))), Array(12).fill(true))
   const resultCell = (x: unknown) => typeof x === 'string' && !rejected(x) ? x.split(' | ').at(-1) : x
   eq('追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍', configs.filter(c => c[2]).flatMap(([name, sides]) => [
     resultCell(row({ ...sides, replies: replyAt(name, '改在 x') })), resultCell(row({ ...sides, replies: replyAt(name, '登记 · 去向：改在下一条') })),
@@ -33412,8 +33412,8 @@ await group('h-two-questions-row', () => {
     why(append(table.replace('| #1 第 2 轮 |', '| #1 第 2 轮 | x |'), '#1 第 4 轮')), why(append(table.replace('| 日期 |', '|日期 |'), '#1 第 4 轮')),
     why(append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|乙')), append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|丙'),
     why(appendRow('| 2026-12-31 | #1 第 4 轮 | b | c |')), why(appendRow('| 2026-12-31 | #1 第 4 轮 |')),
-    why(appendRow('| 2026-12-31 | #1 第 4 轮 | b |\n| 2026-12-31 | #1 第 5 轮 | b |')),
-  ], ['收', '收', '收', '记过', '记过', '记过', '换行', '多一行', '一张表', '一张表', '一张表', '一张表', '收', '一张表', '一张表', '一张表', '记过', '收', '多一行', '多一行', '多一行'])
+    why(appendRow('| 2026-12-31 | #1 第 4 轮 | b |\n| 2026-12-31 | #1 第 5 轮 | b |')), why(append('说明\n', '#1 第 4 轮')), why(appendRow('')),
+  ], ['收', '收', '收', '记过', '记过', '记过', '换行', '多一行', '一张表', '一张表', '一张表', '一张表', '收', '一张表', '一张表', '一张表', '记过', '收', '多一行', '多一行', '多一行', '一张表', '多一行'])
 
   const full = ['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a']
   const args = (argv: string[]) => run(() => { const r = tqParseArgs(argv); return [Object.fromEntries(r.opts), r.replies, r.append] })

@@ -48889,7 +48889,31 @@
       "replace": "    if (false) throw",
       "by": "test",
       "kills": [
-        "追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处"
+        "追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处，报错点名两头有空白"
+      ]
+    },
+    {
+      "id": "M-H295-ce",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "整份只有一块、这一块不是表也往下读",
+      "find": "blocks.length !== 1 || blocks[0]!.type !== 'table'",
+      "replace": "blocks.length !== 1",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cf",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "接上以后行数没多也照往下走",
+      "find": "after.rows.length !== before.rows.length + 1",
+      "replace": "after.rows.length > before.rows.length + 1",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
       ]
     }
   ],
