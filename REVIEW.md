@@ -11,7 +11,7 @@
 | 一条测试算不算数（红→绿→变异；expected 不许来自运行结果） | [`process/4-VERIFY.md`](process/4-VERIFY.md) |
 | 需求与判据能不能这么改（编号不改含义、不回收复用）；新加或改了的判据是不是只说一件事、该不该拆（[「拆到多细」那一问](process/1-REQUIREMENTS.md#验收标准是一组判据不是一段话)） | [`process/1-REQUIREMENTS.md`](process/1-REQUIREMENTS.md) |
 | 这里哪些「通用最佳实践」是错的 | [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md) |
-| 模块边界与契约 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) —— **人维护；只有[顺序契约表](docs/ARCHITECTURE.md#顺序契约)点名的变异有机器核（[ADR-148](docs/adr/ADR-148-顺序契约表的字面绑定接进变异一步：点名的变异要在，file-要在.md)），别的当索引读别当证据读** |
+| 模块边界与契约 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) —— **人维护；只有[顺序契约表](docs/ARCHITECTURE.md#顺序契约)点名的变异（[ADR-148](docs/adr/ADR-148-顺序契约表的字面绑定接进变异一步：点名的变异要在，file-要在.md)）与[模块锚点表](docs/ARCHITECTURE.md#模块锚点表)的路径两头（[ADR-292](docs/adr/ADR-292-架构说明的模块锚点表由-npm-run-adr-核路径两头都在，.md)）有机器核，别的当索引读别当证据读** |
 | 某个决定为什么长这样；PR 新增了决策记录时，要不要提同类候选、怎么提 | [`docs/adr/`](docs/adr/) 与它的 [`README.md`](docs/adr/README.md)（索引；[「同类」一节](docs/adr/README.md#同类)） |
 
 **这里特别在意的几条**：可算的数不许写进散文和注释，要么钉一棵不会再动的树、
