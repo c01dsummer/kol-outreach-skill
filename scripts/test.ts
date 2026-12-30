@@ -33081,6 +33081,7 @@ await group('h-module-table', () => {
     eq('模块锚点表：目录没以「/」结尾报红', one('scripts/lib 磁盘上是目录', ...head, ...rows, '| `scripts/lib` | 无 |'), [1, true])
     eq('模块锚点表：同一路径写了两行报红', one('scripts/a.ts 写了不止一行', ...head, ...rows, rows[0]), [1, true])
     eq('模块锚点表：第一格的路径带空白报红', one('第一格不是一段反引号括起来的路径：`scripts/a .ts`', ...head, ...rows, '| `scripts/a .ts` | 无 |'), [1, true])
+    eq('模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试', ['./scripts/', './scripts/a.ts', 'scripts/../scripts/a.ts', '/scripts/a.ts', 'scripts//a.ts', 'scripts/./a.ts'].map(p => one(`${p} 要写成从仓库根起的路径`, ...head, ...rows, `| \`${p}\` | 无 |`)), Array(6).fill([1, true]))
     eq('模块锚点表：第一格不是一段反引号路径报红', one('第一格不是一段反引号括起来的路径：scripts/x.ts', ...head, ...rows, '| scripts/x.ts | 无 |'), [1, true])
     // 表中间空一行：空行后面那几行在页面上已经不是表了，检查跟页面一样不认它们
     eq('模块锚点表：表中间空一行，后面那几行不算表里的行，它们管的 .ts 报红', one('scripts/pack/deep/c.ts 在', ...head, rows[0], rows[1], '', rows[2]), [1, true])

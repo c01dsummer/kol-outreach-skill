@@ -87,6 +87,9 @@ export function moduleTableFaults(root: string): string[] {
     if (!m) { faults.push(`${ARCH_FILE}「${TABLE_HEADING}」里有一行第一格不是一段反引号括起来的路径：${cell === '' ? '（空）' : cell}`); continue }
     const path = m[1]
     const isDir = path.endsWith('/')
+    // 同一路径只认一种写法：从仓库根起、不带「./」「..」、开头的「/」或连着的「//」，否则覆盖检查会和磁盘检查认得不一样
+    const segs = (isDir ? path.slice(0, -1) : path).split('/')
+    if (segs.some(s => s === '' || s === '.' || s === '..')) { faults.push(`${ARCH_FILE}「${TABLE_HEADING}」里 ${path} 要写成从仓库根起的路径，不带「./」「..」、开头的「/」或连着的「//」`); continue }
     const key = isDir ? path.slice(0, -1) : path
     const seen = isDir ? dirs : files
     if (seen.has(key)) { faults.push(`${ARCH_FILE}「${TABLE_HEADING}」里 ${path} 写了不止一行`); continue }

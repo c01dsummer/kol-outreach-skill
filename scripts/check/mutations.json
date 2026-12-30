@@ -45309,6 +45309,54 @@
       ]
     },
     {
+      "id": "M-H292-u",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "「./」「..」、开头的「/」、连着的「//」照收",
+      "find": "if (segs.some(s => s === '' || s === '.' || s === '..'))",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
+      "id": "M-H292-v",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "「./」开头照收",
+      "find": "s === '' || s === '.' || s === '..'",
+      "replace": "s === '' || s === '..'",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
+      "id": "M-H292-w",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "「..」照收",
+      "find": "s === '' || s === '.' || s === '..'",
+      "replace": "s === '' || s === '.'",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
+      "id": "M-H292-x",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "开头的「/」、连着的「//」照收",
+      "find": "s === '' || s === '.' || s === '..'",
+      "replace": "s === '.' || s === '..'",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
       "id": "M-H271-j",
       "req": "harness",
       "file": "scripts/check/adr-sync.ts",
