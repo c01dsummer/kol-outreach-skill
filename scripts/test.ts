@@ -33083,7 +33083,18 @@ await group('h-module-table', () => {
     // 表中间空一行：空行后面那几行在页面上已经不是表了，检查跟页面一样不认它们
     eq('模块锚点表：表中间空一行，后面那几行不算表里的行，它们管的 .ts 报红', one('scripts/pack/deep/c.ts 在', ...head, rows[0], rows[1], '', rows[2]), [1, true])
     eq('模块锚点表：没有那一节报红', one('没有标题正好是「模块锚点表」的二级标题', '# 架构', '', '## 别的', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
-    eq('模块锚点表：那一节里没有表报红', one('那一节里没有表', '# 架构', '', '## 模块锚点表', '', '只有字'), [1, true])
+    // 后面另一节有表：那一节自己没有表时，取到别节的表就会露出来
+    eq('模块锚点表：那一节里没有表报红，后面别的节里的表不顶替', one('那一节里没有表', '# 架构', '', '## 模块锚点表', '', '只有字', '', '## 别的', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    eq('模块锚点表：标题是三级的不算那一节', one('没有标题正好是「模块锚点表」的二级标题', '# 架构', '', '### 模块锚点表', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    eq('模块锚点表：标题多了字的不算那一节', one('没有标题正好是「模块锚点表」的二级标题', '# 架构', '', '## 模块锚点表（旧）', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    // scripts/ 读不到：不当成「里面没有 .ts」
+    const bare = mkdtempSync(join(tmpdir(), 'kol-module-table-bare-'))
+    try {
+      mkdirSync(join(bare, 'docs'), { recursive: true })
+      writeFileSync(join(bare, ARCH_FILE), [...head, '| `docs/` | 文档 |'].join('\n') + '\n')
+      const r = moduleTableFaults(bare)
+      eq('模块锚点表：scripts/ 读不到报红，不当成里面没有 .ts', [r.length, r[0]?.includes('scripts/ 读不到')], [1, true])
+    } finally { rmSync(bare, { recursive: true, force: true }) }
     rmSync(join(root, ARCH_FILE))
     const none = moduleTableFaults(root)
     eq('模块锚点表：架构说明读不到报红', [none.length, none[0]?.includes('读不到')], [1, true])

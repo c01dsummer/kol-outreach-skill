@@ -44,13 +44,16 @@ function findTable(tokens: readonly Token[]): { heading: boolean, table: Tokens.
   return { heading: inSection, table: undefined }
 }
 
-/** `dir`（相对 `root`）下全部 `.ts` 文件，相对 `root`、用「/」分隔，排好序 */
-function tsFiles(root: string, dir: string): string[] {
+/**
+ * `dir`（相对 `root`）下全部 `.ts` 文件，相对 `root`、用「/」分隔，排好序。读不到的目录记进 `unreadable`，
+ * 不当成「里面没有 `.ts`」。只认真文件、真目录：符号链接不跟（今天 `scripts/` 下没有，ADR-292「拦不住的」）。
+ */
+function tsFiles(root: string, dir: string, unreadable: string[]): string[] {
   let entries
-  try { entries = readdirSync(join(root, dir), { withFileTypes: true }) } catch { return [] }
+  try { entries = readdirSync(join(root, dir), { withFileTypes: true }) } catch { unreadable.push(dir); return [] }
   return entries.flatMap(e => {
     const rel = `${dir}/${e.name}`
-    if (e.isDirectory()) return tsFiles(root, rel)
+    if (e.isDirectory()) return tsFiles(root, rel, unreadable)
     return e.isFile() && e.name.endsWith('.ts') ? [rel] : []
   }).sort()
 }
@@ -98,7 +101,10 @@ export function moduleTableFaults(root: string): string[] {
     for (let i = f.lastIndexOf('/'); i > 0; i = f.lastIndexOf('/', i - 1)) if (dirs.has(f.slice(0, i))) return true
     return false
   }
-  for (const f of tsFiles(root, CODE_ROOT)) {
+  const unreadable: string[] = []
+  const code = tsFiles(root, CODE_ROOT, unreadable)
+  for (const d of unreadable) faults.push(`${d}/ 读不到：它下面有没有没登记的 .ts 无从核起（ADR-292）`)
+  for (const f of code) {
     if (!covered(f)) faults.push(`${f} 在 ${ARCH_FILE}「${TABLE_HEADING}」里没有一行 —— 新加模块时同一条改动里补上（写它自己，或写包住它的目录、以「/」结尾）`)
   }
   return faults

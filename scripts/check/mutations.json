@@ -45237,6 +45237,42 @@
       ]
     },
     {
+      "id": "M-H292-o",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "二级以外的标题也当成那一节",
+      "find": "      if (h.depth === 2) {",
+      "replace": "      if (h.depth >= 1) {",
+      "by": "test",
+      "kills": [
+        "模块锚点表：标题是三级的不算那一节"
+      ]
+    },
+    {
+      "id": "M-H292-p",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "标题包含那几个字就算那一节",
+      "find": "        inSection = h.text.trim() === TABLE_HEADING",
+      "replace": "        inSection = h.text.includes(TABLE_HEADING)",
+      "by": "test",
+      "kills": [
+        "模块锚点表：标题多了字的不算那一节"
+      ]
+    },
+    {
+      "id": "M-H292-q",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "scripts/ 读不到当成里面没有 .ts",
+      "find": "  for (const d of unreadable) faults.push(",
+      "replace": "  for (const d of unreadable) void (",
+      "by": "test",
+      "kills": [
+        "模块锚点表：scripts/ 读不到报红，不当成里面没有 .ts"
+      ]
+    },
+    {
       "id": "M-H271-j",
       "req": "harness",
       "file": "scripts/check/adr-sync.ts",
