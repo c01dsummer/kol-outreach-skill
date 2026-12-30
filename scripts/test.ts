@@ -33245,9 +33245,11 @@ await group('h-two-questions-row', () => {
     ...ansOk.map(a => JSON.stringify(i === 0 ? ['', a, '没触到'] : ['', '没触到', a])),
     ...ansBad.map(() => true),
   ]))
-  const verbatim = ['触到：甲|乙|丙 `scripts/**/*.ts` 2**3 —— 见（丁（戊））没触到 \\| 末尾\\', '没触到：触到：甲，我们还在原则上吗']
+  // 长样本照真答的样子：几百字、句号或括号结尾、带「回报别处已列」、连着的空格、制表符、不换行空格、零宽空格、大写字母、直角引号、分开写的重音字母
+  const longAns = ['触到：`process/4-VERIFY.md`「变异存活 = 那个测试是假的」，连同写下的话要属实。哪一处：测试组  里那条断言\t和拼行那一步\u00a0（ADR-295 写 Case 与 CASE 不同）\u200b，起因是手抄一抄就缩、\u0065\u0301 分开写的重音字母也照原样；这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，这一句故意写长，回报别处已列', '没触到。（我照「先读后答」读过 PR 正文、ADR-295 全文与 ADR-272 第二节栏目表，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，逐句对过，没有一处偏离）', '触到：答以句号结尾。']
+  const verbatim = ['触到：甲|乙|丙 `scripts/**/*.ts` 2**3 —— 见（丁（戊））没触到 \\| 末尾\\', '没触到：触到：甲，我们还在原则上吗', ...longAns]
   // 拆答一步原样；拼行时反斜杠紧跟竖线另有一条规矩（下面「每一格的竖线」那条）
-  eq('追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样都原样', both.flatMap(i => verbatim.map(a => JSON.stringify(parts(withLine(i, `${Q[i]} —— ${a}`))))),
+  eq('追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样、几百字的长答、各种空白和大小写都原样', both.flatMap(i => verbatim.map(a => JSON.stringify(parts(withLine(i, `${Q[i]} —— ${a}`))))),
     both.flatMap(i => verbatim.map(a => JSON.stringify(i === 0 ? ['', a, '没触到'] : ['', '没触到', a]))))
   eq('追问记录一行·规矩「每行两头的空白去掉，含 Windows 换行的回车、文件头字节序记号」', [
     parts(`\uFEFF${Q[0]} —— 没触到\r\n${Q[1]} —— 触到：甲\r\n`), parts(`  ${Q[0]} —— 没触到  \n\t${Q[1]} —— 触到：甲 \u3000\n`),
@@ -33266,6 +33268,15 @@ await group('h-two-questions-row', () => {
   const ans = (x: string, y: string, lead = '') => ({ lead, each: [x, y] as [string, string] })
   const none = ans('没触到', '没触到')
   const verdict = (x: unknown) => rejected(x) ? true : accepted(x) ? false : '崩'
+  eq('追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠结尾都照原样；两格答里带断行符拒', [
+    run(() => tqFormatRow({ ...base, reviewer: ans(longAns[0], longAns[1]), author: ans(longAns[2], longAns[1], '（先答后读）'), replies: ['改在 #1 第 1 轮后（补长样本）', '—'] })),
+    run(() => tqFormatRow({ ...base, reviewer: ans('触到：a|b\\', '没触到'), author: ans('触到：a|b\\', '没触到'), replies: ['登记 · x\\', '—'] })),
+    ...both.flatMap(i => (['reviewer', 'author'] as const).map(k => rejected(run(() => tqFormatRow({ ...base, author: none, [k]: ans(i === 0 ? '触到：x\u0085y' : '没触到', i === 1 ? '触到：x\u0085y' : '没触到'), replies: i === 0 ? ['改在 z', '—'] : ['—', '改在 z'] }))))),
+  ], [
+    `| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | ${longAns[0]}；${longAns[1]} | （先答后读）${longAns[2]}；${longAns[1]} | 改在 #1 第 1 轮后（补长样本）；— | 改了 |`,
+    '| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | 触到：a\\|b\\；没触到 | 触到：a\\|b\\；没触到 | 登记 · x\\；— | 没改 |',
+    true, true, true, true,
+  ])
   const row = (input: Partial<Parameters<typeof tqFormatRow>[0]>) => run(() => tqFormatRow({ ...base, author: none, replies: ['—', '—'], ...input }))
   eq('追问记录一行·规矩「日期是日历上有的年-月-日」', [
     ...['2026-12-30', '2024-02-29'].map(d => verdict(row({ date: d }))),
