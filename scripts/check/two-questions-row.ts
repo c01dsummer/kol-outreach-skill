@@ -96,10 +96,11 @@ export interface RowInput {
  * 本来就写着反斜杠紧跟竖线的也拒绝：转写后成了两个反斜杠加竖线，两个反斜杠自己配成一对，竖线又成了分格的线，
  * 放在反引号里时 Markdown 没有一种写法能既不断表又原样显示它，命令又不认哪些字在反引号里，所以不猜一种转法，请写的人换个说法。
  */
+const escapePipes = (s: string): string => s.replaceAll('|', '\\|')
 const cell = (s: string, name: string): string => {
   if (/[\r\n\u0085\u2028\u2029]/.test(s)) throw new Error(`${name}不止一行（带换行、回车或断行符）`)
   if (s.includes('\\|')) throw new Error(`${name}里有反斜杠紧跟竖线，印进表会把这一格拆开；换个说法（比如用字写「反斜杠加竖线」）再印`)
-  return s.replaceAll('|', '\\|')
+  return escapePipes(s)
 }
 
 export function formatRow(input: RowInput): string {
@@ -115,6 +116,7 @@ export function formatRow(input: RowInput): string {
   if (input.replies.length !== 2) throw new Error(`作者怎么接要恰好两句（每句问话一句），实际 ${input.replies.length} 句`)
   const sides = input.reviewer === undefined ? [input.author] : [input.reviewer, input.author]
   input.replies.forEach((r, i) => {
+    if (r !== r.trim()) throw new Error(`第 ${i + 1} 句作者怎么接两头有空白，追加时会和表里的写法对不上：「${r}」`)
     if (r.includes('；')) throw new Error(`第 ${i + 1} 句作者怎么接里有「；」，这一格按「；」分句，读起来会多出一句：${r}`)
     const any = sides.some(s => touched(s.each[i]))
     if (!any && r !== '—') throw new Error(`第 ${i + 1} 句两边都没触到，作者怎么接只能写「—」：${r}`)
@@ -140,19 +142,19 @@ export function formatRow(input: RowInput): string {
  */
 export function checkAppend(table: string, row: string): void {
   if (!table.endsWith('\n')) throw new Error(`${LOG_FILE} 末尾没有换行，先补上再追加`)
-  const canon = (cells: Tokens.TableCell[]) => `| ${cells.map(c => c.text.replaceAll('|', '\\|')).join(' | ')} |`
+  const canon = (cells: Tokens.TableCell[]) => `| ${cells.map(c => escapePipes(c.text)).join(' | ')} |`
   // 整份只装一张表（ADR-272 第二节）：除空白外恰好一张表；表头与每一行都照拼回去的样子写
   const only = (text: string): Tokens.Table | undefined => {
     const blocks = marked.lexer(text).filter(t => t.type !== 'space')
     if (blocks.length !== 1 || blocks[0]!.type !== 'table') return undefined
     const t = blocks[0] as Tokens.Table, lines = t.raw.replace(/\n+$/, '').split('\n')
-    return lines.length === t.rows.length + 2 && [t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1]) ? t : undefined
+    return [t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1]) ? t : undefined
   }
   const before = only(table)
   if (!before) throw new Error(`${LOG_FILE} 不是只装一张照规矩写的表（表前表后另有一段、空了一行又接着写、有一行格数或写法不对之类），追加的那一行会落在表外`)
   // 接上这一行再读一次：仍是同一张表、恰好多了这一行
   const after = only(table + row + '\n')
-  if (!after || after.rows.length !== before.rows.length + 1) throw new Error(`${LOG_FILE} 接上这一行后不再是原来那张表多一行（格数和表头不一样之类）`)
+  if (!after || after.rows.length !== before.rows.length + 1) throw new Error(`${LOG_FILE} 接上这一行后不再是原来那张表多一行（表末尾多了空行、格数和表头不一样之类）`)
   // 查重：解析出来的每一行「改动」那一格（第 2 格）
   const mine = after.rows.at(-1)![1]!.text
   if (before.rows.some(r => r[1]!.text === mine)) throw new Error(`${LOG_FILE} 里已经有「${mine}」那一行`)

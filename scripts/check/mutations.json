@@ -48094,8 +48094,8 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "一格里的竖线只转写第一个，表被拆断",
-      "find": "return s.replaceAll('|', '\\\\|')",
-      "replace": "return s.replace('|', '\\\\|')",
+      "find": "s.replaceAll('|', '\\\\|')",
+      "replace": "s.replace('|', '\\\\|')",
       "by": "test",
       "kills": [
         "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线"
@@ -48464,8 +48464,8 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "格里的竖线不转写，表被拆成多格",
-      "find": "return s.replaceAll('|', '\\\\|')",
-      "replace": "return s",
+      "find": "  return escapePipes(s)\n",
+      "replace": "  return s\n",
       "by": "test",
       "kills": [
         "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
@@ -48849,11 +48849,47 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "拼回去时不把竖线转回反斜杠竖线，带转义竖线的行被当成写法不对",
-      "find": "c.text.replaceAll('|', '\\\\|')",
-      "replace": "c.text",
+      "find": "cells.map(c => escapePipes(c.text))",
+      "replace": "cells.map(c => c.text)",
       "by": "test",
       "kills": [
         "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cb",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "表头写法不对也当照规矩写的表",
+      "find": "[t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1])",
+      "replace": "t.rows.every((cells, i) => canon(cells) === lines[i + 2])",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cc",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "接上的不止一行也照追加",
+      "find": "!after || after.rows.length !== before.rows.length + 1",
+      "replace": "!after",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cd",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接两头带空白也照印",
+      "find": "    if (r !== r.trim()) throw",
+      "replace": "    if (false) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处"
       ]
     }
   ],

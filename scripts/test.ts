@@ -33366,6 +33366,8 @@ await group('h-two-questions-row', () => {
     ...[i === 0 ? ans('触到：甲说没触到', '没触到') : ans('没触到', '触到：甲说没触到')].map(a => [verdict(row({ reviewer: a, replies: ['—', '—'] })), verdict(row({ author: a, replies: ['—', '—'] }))]),
   ]), both.flatMap(() => [[false, false], [false, false], [true, true]]))
   eq('追问记录一行·规矩「作者怎么接一句里不许带『；』」：两句各试', both.map(i => rejected(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? ['改在 x；另外登记', '改在 y'] : ['改在 x', '改在 y；另外登记'] }))), [true, true])
+  eq('追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处', both.flatMap(i => [' ', '\u3000', '\t'].flatMap(w => [w + '改在 x', '改在 x' + w].map(v =>
+    rejected(row({ reviewer: ans('触到：甲', '触到：乙'), replies: i === 0 ? [v, '改在 y'] : ['改在 x', v] }))))), Array(12).fill(true))
   const resultCell = (x: unknown) => typeof x === 'string' && !rejected(x) ? x.split(' | ').at(-1) : x
   eq('追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍', configs.filter(c => c[2]).flatMap(([name, sides]) => [
     resultCell(row({ ...sides, replies: replyAt(name, '改在 x') })), resultCell(row({ ...sides, replies: replyAt(name, '登记 · 去向：改在下一条') })),
@@ -33397,16 +33399,21 @@ await group('h-two-questions-row', () => {
 
   const table = ['| 日期 | 改动 | 谁问 |', '|---|---|---|', '| 2026-12-30 | #1 第 1 轮 | a |', '| 2026-12-30 | #1 第 2 轮 | a |', '| 2026-12-30 | #1 第 3 轮 | a |'].join('\n') + '\n'
   const append = (t: string, change: string) => run(() => { tqCheckAppend(t, `| 2026-12-31 | ${change} | b |`); return '收' })
+  const appendRow = (r: string) => run(() => { tqCheckAppend(table, r); return '收' })
+  // 拒的那一批各核是哪一条规矩拒的（报错里的关键几个字）：几条规矩互相兜着，只看拒没拒，删掉一条也照样拒
+  const why = (x: unknown) => typeof x !== 'string' || !x.startsWith('拒：') ? x
+    : x.includes('末尾没有换行') ? '换行' : x.includes('不是只装一张') ? '一张表' : x.includes('多一行') ? '多一行' : x.includes('已经有') ? '记过' : x
   eq('追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」', [
     append(table, '#1 第 4 轮'), append(table, '#1 第 1'), append(table, '#1 第 1 轮后'),
-    ...['#1 第 1 轮', '#1 第 2 轮', '#1 第 3 轮'].map(c => rejected(append(table, c))),
-    rejected(append(table.trimEnd(), '#1 第 4 轮')), rejected(append(table + '\n', '#1 第 4 轮')), rejected(append(table + '说明\n', '#1 第 4 轮')),
-    rejected(append(table + '\n| 备注 | x | y |\n', '#1 第 4 轮')), rejected(append(table + '| 备注 |\n', '#1 第 4 轮')),
-    rejected(append('说明\n\n' + table, '#1 第 4 轮')), rejected(append(table + '|2026-12-30 | #1 第 4 轮 | a |\n', '#1 第 4 轮')),
-    rejected(append(table.replace('| #1 第 2 轮 |', '| #1 第 2 轮 | x |'), '#1 第 4 轮')),
-    rejected(append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|乙')), append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|丙'),
-    rejected(run(() => { tqCheckAppend(table, '| 2026-12-31 | #1 第 4 轮 | b | c |'); return '收' })), rejected(run(() => { tqCheckAppend(table, '| 2026-12-31 | #1 第 4 轮 |'); return '收' })),
-  ], ['收', '收', '收', true, true, true, true, true, true, true, true, true, true, true, true, '收', true, true])
+    ...['#1 第 1 轮', '#1 第 2 轮', '#1 第 3 轮'].map(c => why(append(table, c))),
+    why(append(table.trimEnd(), '#1 第 4 轮')), why(append(table + '\n', '#1 第 4 轮')), why(append(table + '说明\n', '#1 第 4 轮')),
+    why(append(table + '\n| 备注 | x | y |\n', '#1 第 4 轮')), why(append(table + '| 备注 |\n', '#1 第 4 轮')),
+    why(append('说明\n\n' + table, '#1 第 4 轮')), append('\n' + table, '#1 第 4 轮'), why(append(table + '|2026-12-30 | #1 第 4 轮 | a |\n', '#1 第 4 轮')),
+    why(append(table.replace('| #1 第 2 轮 |', '| #1 第 2 轮 | x |'), '#1 第 4 轮')), why(append(table.replace('| 日期 |', '|日期 |'), '#1 第 4 轮')),
+    why(append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|乙')), append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|丙'),
+    why(appendRow('| 2026-12-31 | #1 第 4 轮 | b | c |')), why(appendRow('| 2026-12-31 | #1 第 4 轮 |')),
+    why(appendRow('| 2026-12-31 | #1 第 4 轮 | b |\n| 2026-12-31 | #1 第 5 轮 | b |')),
+  ], ['收', '收', '收', '记过', '记过', '记过', '换行', '多一行', '一张表', '一张表', '一张表', '一张表', '收', '一张表', '一张表', '一张表', '记过', '收', '多一行', '多一行', '多一行'])
 
   const full = ['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a']
   const args = (argv: string[]) => run(() => { const r = tqParseArgs(argv); return [Object.fromEntries(r.opts), r.replies, r.append] })
