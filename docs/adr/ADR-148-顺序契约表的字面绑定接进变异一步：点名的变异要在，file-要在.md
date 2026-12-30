@@ -334,3 +334,5 @@ export function orderBindingFaults(doc: string | undefined, mutations: readonly 
 > 决定加行的是需求所有者：2026-10-23 的欠条分派里这张推荐「加一行」，他北京时间 11:08 在那条线程里答「照你说的做」（[项目线程](https://claude.ai/code/project/chan_01V8CPC1XJhsKFwyzKEPWVgL?thread=cmsg_01V8CPC1XJhsKFwyzKEPWVgLRpJNUkdfnoipXqtq23KUVJ)）。
 
 > ⚠️ 欠条：M-H14-w 的 why 与 mutate-rule.ts 中 wiringFault 的 unknown-verifier 注释仍说写错的验证者名到跑变异时才抛，实际在建清册时已抛；本次表格使用当前事实，未修改那两处代码措辞 · 重启条件：本顺序契约表补行 PR 合入后，下一条修改 M-H14-w 或 wiringFault 的 PR，或同一过时说法再次被指出
+
+> ⚠️ 已还：ADR-148 第 174 行 · 还在 ADR-292：锚点表那一半由 `npm run adr` 核路径两头都在（`module-table.ts`）；绑定那一半 ADR-148 第十六节已还，整张关上
