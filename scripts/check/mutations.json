@@ -25239,7 +25239,7 @@
       "req": "P2.f",
       "why": "逐行出处里标了约时间、联系方式的登记不印用途，运营看不出这一段是 Agent 标的",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ? `「${draft}」` : `「${draft}」（${PURPOSE_LABEL[item.purpose]}）`",
+      "find": "item.purpose === undefined || !Object.hasOwn(PURPOSE_LABEL, item.purpose) ? `「${draft}」` : `「${draft}」（${PURPOSE_LABEL[item.purpose]}）`",
       "replace": "`「${draft}」`",
       "by": "test",
       "kills": [
@@ -25276,7 +25276,7 @@
       "req": "P2.f",
       "why": "认不得的用途照印：逐行出处里印出「（undefined）」",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ?",
+      "find": "item.purpose === undefined || !Object.hasOwn(PURPOSE_LABEL, item.purpose) ?",
       "replace": "item.purpose === undefined ?",
       "by": "test",
       "kills": [
@@ -47574,7 +47574,7 @@
       ]
     },
     {
-      "id": "M-P1n-a",
+      "id": "M-P1-cb",
       "req": "P1.n",
       "why": "发现来源的接口缺了照印成 undefined",
       "file": "scripts/lib/discovery.ts",
@@ -47586,7 +47586,7 @@
       ]
     },
     {
-      "id": "M-P1n-b",
+      "id": "M-P1-cc",
       "req": "P1.n",
       "why": "发现来源的平台缺了照印成 undefined",
       "file": "scripts/lib/discovery.ts",
@@ -47598,7 +47598,7 @@
       ]
     },
     {
-      "id": "M-P1n-c",
+      "id": "M-P1-cd",
       "req": "P1.n",
       "why": "发现来源的账号缺了照印成 undefined",
       "file": "scripts/lib/discovery.ts",
@@ -47610,7 +47610,7 @@
       ]
     },
     {
-      "id": "M-P1n-d",
+      "id": "M-P1-ce",
       "req": "P1.n",
       "why": "发现来源的关键词缺了照印成 undefined",
       "file": "scripts/lib/discovery.ts",
@@ -47622,7 +47622,7 @@
       ]
     },
     {
-      "id": "M-P1n-e",
+      "id": "M-P1-cf",
       "req": "P1.n",
       "why": "发现来源的维度缺了照印成 undefined",
       "file": "scripts/lib/discovery.ts",
@@ -47634,7 +47634,7 @@
       ]
     },
     {
-      "id": "M-P1n-f",
+      "id": "M-P1-cg",
       "req": "P1.n",
       "why": "点名第几条时一律说第 1 条",
       "file": "scripts/lib/discovery.ts",
@@ -47646,7 +47646,7 @@
       ]
     },
     {
-      "id": "M-P1n-g",
+      "id": "M-P1-ch",
       "req": "P1.n",
       "why": "样本范围不可用的原因缺了照印成 undefined",
       "file": "scripts/lib/rows.ts",
@@ -47658,7 +47658,7 @@
       ]
     },
     {
-      "id": "M-P1n-k",
+      "id": "M-P1-ci",
       "req": "P1.n",
       "why": "信里那一段缺了照印成 undefined",
       "file": "scripts/lib/draft-sources.ts",
@@ -47670,7 +47670,7 @@
       ]
     },
     {
-      "id": "M-P1n-l",
+      "id": "M-P1-cj",
       "req": "P1.n",
       "why": "出处种类认不得照印成 undefined",
       "file": "scripts/lib/draft-sources.ts",
@@ -47682,7 +47682,7 @@
       ]
     },
     {
-      "id": "M-P1n-m",
+      "id": "M-P1-ck",
       "req": "P1.n",
       "why": "登记的原文缺了照印成 undefined",
       "file": "scripts/lib/draft-sources.ts",
@@ -47694,7 +47694,7 @@
       ]
     },
     {
-      "id": "M-P1n-n",
+      "id": "M-P1-cl",
       "req": "P1.n",
       "why": "没登记的那一段缺了照印成 undefined",
       "file": "scripts/lib/draft-sources.ts",
@@ -47706,7 +47706,7 @@
       ]
     },
     {
-      "id": "M-P1n-o",
+      "id": "M-P1-cm",
       "req": "P1.n",
       "why": "表格缺值时不退 2、不点名，直接崩",
       "file": "scripts/render.ts",
@@ -47718,7 +47718,7 @@
       ]
     },
     {
-      "id": "M-P1n-p",
+      "id": "M-P1-cn",
       "req": "P1.n",
       "why": "表格缺值拒绝之前先把名单与任务状态存了一遍 —— 退 2 时名单、任务文件已经换成新的，stderr 却还说都没动",
       "file": "scripts/render.ts",
@@ -47730,7 +47730,7 @@
       ]
     },
     {
-      "id": "M-P1n-q",
+      "id": "M-P1-co",
       "req": "P1.n",
       "why": "表格缺值拒绝之前先存了评审正本 —— 退 2 时任务目录里已经多出一份新的评审正本，stderr 却还说都没动",
       "file": "scripts/render.ts",
@@ -47742,7 +47742,7 @@
       ]
     },
     {
-      "id": "M-P1n-r",
+      "id": "M-P1-cp",
       "req": "P1.n",
       "why": "表格缺值时报错不点账号 —— 名单一两百人时得逐个翻才知道是谁缺了",
       "file": "scripts/render.ts",
@@ -47754,7 +47754,7 @@
       ]
     },
     {
-      "id": "M-P1n-s",
+      "id": "M-P1-cq",
       "req": "P1.n",
       "why": "发现来源的接口名写成 constructor 这类字眼时，从对象原型上取到一个函数，印成「function Object() { [native code] }」",
       "file": "scripts/lib/discovery.ts",
@@ -47766,15 +47766,39 @@
       ]
     },
     {
-      "id": "M-P1n-t",
+      "id": "M-P1-cr",
       "req": "P1.n",
-      "why": "出处种类写成 toString 这类字眼时，从对象原型上取到一个函数，印进逐行出处",
+      "why": "出处种类写成对象原型上自带的那类字眼时，取到一个函数，印进逐行出处",
       "file": "scripts/lib/draft-sources.ts",
       "find": "need(Object.hasOwn(KIND_LABEL, k) ? KIND_LABEL[k] : undefined, `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)",
       "replace": "need(KIND_LABEL[k], `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)",
       "by": "test",
       "kills": [
         "P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-cs",
+      "req": "P1.n",
+      "why": "报告里发现来源缺值时报错不说是哪个账号 —— 名单一两百人时得逐个翻",
+      "file": "scripts/lib/report.ts",
+      "find": "已观察发现来源：${forAccount(c.handle, () => formatDiscoverySources(c.discovery_sources))}",
+      "replace": "已观察发现来源：${formatDiscoverySources(c.discovery_sources)}",
+      "by": "test",
+      "kills": [
+        "P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号"
+      ]
+    },
+    {
+      "id": "M-P1-ct",
+      "req": "P1.n",
+      "why": "报告里逐行出处缺值时报错不说是哪个账号 —— 名单一两百人时得逐个翻",
+      "file": "scripts/lib/report.ts",
+      "find": "const sourcesLine = (c: Creator) => forAccount(c.handle, () => {",
+      "replace": "const sourcesLine = (c: Creator) => (<T>(run: () => T) => run())(() => {",
+      "by": "test",
+      "kills": [
+        "P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号"
       ]
     }
   ],

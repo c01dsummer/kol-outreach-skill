@@ -141,7 +141,7 @@ creators = rankCreators(creators, state.market)
 creators = sortForReviewOutput(creators)
 // 两份表格先算好再写任何东西：表格里引用的别处拼好的文字（发现来源、样本范围）缺了值会拒绝（ADR-294），
 // 拒在这里，评审正本、名单、任务文件、表格、记忆、报告都还没动，和报告缺值一样退 2、点名那一格和账号。
-// 这一段挪到下面任何一处写盘之后，就成了「写了一半再拒」，入口测试比对拒绝前后整个任务目录与记忆会红（M-P1n-p）。
+// 这一段挪到下面任何一处写盘之后，就成了「写了一半再拒」，入口测试比对拒绝前后整个任务目录与记忆会红（M-P1-cn）。
 // 不是缺值的错不在这里接：原样往外抛、退 1，同样什么都没写（ADR-294「拦不住的」）。
 let csvRows: ReturnType<typeof toReviewRow>[]
 let sheets: Sheet[]

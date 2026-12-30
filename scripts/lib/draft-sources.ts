@@ -258,7 +258,7 @@ export function draftSourceText(item: DraftSourceItem): string {
       ? `「${draft}」← 产品事实原文「${quote(item.quote)}」（原文对不上：任务里已证实的产品事实没有这段）`
       : `「${draft}」← ${from(item.from)}原文「${quote(item.quote)}」（原文对不上：他的${from(item.from)}里没有这段）`
     case 'not_queried': return `「${draft}」← ${from(item.from)}原文「${quote(item.quote)}」（对不了，没查过：他的${from(item.from)}没取回来）`
-    case 'self': return item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ? `「${draft}」` : `「${draft}」（${PURPOSE_LABEL[item.purpose]}）`
+    case 'self': return item.purpose === undefined || !Object.hasOwn(PURPOSE_LABEL, item.purpose) ? `「${draft}」` : `「${draft}」（${PURPOSE_LABEL[item.purpose]}）`
     case 'not_in_draft': return `「${draft}」（登记了出处，但信里已经没有这段）`
     case 'partial': return `「${draft}」（只登记了其中一段，没登记的：「${need(item.rest, `开发信逐行出处「${draft}」没登记的那一段`)}」）`
     case 'unregistered': return `「${draft}」（没登记出处）`

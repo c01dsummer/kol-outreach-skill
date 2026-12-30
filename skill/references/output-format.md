@@ -185,7 +185,7 @@ round_id,platform,handle,manual_eligible,manual_adopted,manual_content_fit,manua
 | `best_post_desc` | 搜索命中的作品里播放最高那条的文案；没查到播放数的作品排在有数字的后面（播放 0 的也在它前面）。`未查询` = 没问过他的作品（IG 按账号名搜到的人）；空白 = 平台对所选作品给的文案就是空的（这条没写文案）；`未知` = 平台没给所选作品的文案，或是旧名单里分不清没写还是没取到的那种（P1.u） |
 | `outreach_draft` | ★ 仅 A 级填写 |
 | `previously_recommended` | 曾推荐过则填「{product} @ {date}」 |
-| `discovery_sources` | 已观察发现来源，每项为「路线 · 平台:@账号 · 关键词 · 维度」，以 `；` 分隔；缺席或空数组显示「来源未知」 |
+| `discovery_sources` | 已观察发现来源，每项为「路线 · 平台:@账号 · 关键词 · 维度」，以 `；` 分隔；缺席或空数组显示「来源未知」；有一条缺了其中一项（或路线认不得），render 在写任何文件之前以 2 拒绝、点名第几条的哪一项和账号，表格和报告都不出（ADR-294） |
 | `metrics_sample_scope` | 旧表头最后一列；Instagram 公开指标的主页样本范围：本次端点返回前最多 12 条／旧版仅视频窗口／旧范围未知。未查询保持未查询；不能把后两者显示为未标记的新窗口数字 |
 
 实际来源也在 HTML 账号卡片展示，原始集合保留在名单 JSON 及 probe 样本中。只含已记录的账号发现来源，可能不含完整历史；不对应具体作品、请求次数或费用。路线不能由 `source_keyword`、任务标签或 `as_hashtag` 推断（D15）。
@@ -541,7 +541,7 @@ stderr 每处一行，有几处出几行，两个文件各自查完一起报。`
 | `platform`、`handle` | 字符串 |
 | `bio_links` | 字符串数组（没有外链时写 []） |
 | `recent_posts` | 作品对象的数组（未查询时删掉这个字段） |
-| `discovery_sources` | 来源对象的数组（来源未知时删掉这个字段） |
+| `discovery_sources` | 来源对象的数组（来源未知时删掉这个字段；写了就每一项都要有，缺一项 render 拒绝出表） |
 | `followers`、`post_count` | 非负整数（未查询时删掉这个字段；旧版本可能把供应商给的怪值原样存了进来，不知道真值就删掉这个字段，再在 invalid_from_provider 里写上它的名字，报告就显示未知） |
 | `invalid_from_provider` | 只含 "followers"、"post_count" 且不重复的数组（都取到了有效值时删掉这个字段） |
 | `bio` | 非空字符串（查过、对方没写简介时写 null；没查过或拿不准时删掉这个字段；旧版本可能把供应商回的空字符串原样存了进来） |

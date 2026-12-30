@@ -751,6 +751,16 @@ suite('P1', '报告与表格引用的别处拼好的文字，取值缺了就拒�
     '拒：开发信逐行出处里信里那一段', '拒：开发信逐行出处「Hi Ana」登记的原文', '拒：开发信逐行出处「Hi Ana」的出处种类（认不得或缺了）', '拒：开发信逐行出处「Hi Ana」的出处种类（认不得或缺了）',
     '拒：开发信逐行出处「Hi Ana」登记的原文', '拒：开发信逐行出处「Hi Ana」没登记的那一段',
   ])
+  // 报告那一道也补账号（ADR-294）：直接调 renderHtml，不经 render 入口（入口那里表格一道先拒，走不到这两处）
+  const page = (c: Creator, mode?: 'review') => said(() => renderHtml([c],
+    { product: 'p', market: 'US', platforms: ['tiktok'], keywords: [], total: 1, tiers: { A: 1, B: 0, C: 0 }, email_count: 0,
+      cross_platform_count: 0, ...testCostMeta(1, 2000000), enriched: false }, mode === undefined ? {} : { mode }).slice(0, 0))
+  const { keyword: _kw, ...srcNoKeyword } = src
+  eq('P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号', [
+    page(mk('tiktok', 'p1n_rep_src', { tier: 'A', score: 1, discovery_sources: [srcNoKeyword as DiscoverySource] })),
+    page(mk('tiktok', 'p1n_rep_ds', { tier: 'A', score: 1, outreach_draft: 'Hi,\n\nYour bio.', bio: 'Your bio.',
+      draft_sources: [{ draft: 'Your bio.', from: 'weird' as never, quote: 'Your bio.' }] }), 'review'),
+  ], ['拒：发现来源第 1 条的关键词（账号 p1n_rep_src）', '拒：开发信逐行出处「Your bio.」的出处种类（认不得或缺了）（账号 p1n_rep_ds）'])
   criterion('P1.n')
 }
 })
