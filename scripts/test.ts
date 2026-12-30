@@ -33268,13 +33268,15 @@ await group('h-two-questions-row', () => {
   const ans = (x: string, y: string, lead = '') => ({ lead, each: [x, y] as [string, string] })
   const none = ans('没触到', '没触到')
   const verdict = (x: unknown) => rejected(x) ? true : accepted(x) ? false : '崩'
-  eq('追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠结尾都照原样；两格答里带断行符拒', [
+  eq('追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒', [
     run(() => tqFormatRow({ ...base, reviewer: ans(longAns[0], longAns[1]), author: ans(longAns[2], longAns[1], '（先答后读）'), replies: ['改在 #1 第 1 轮后（补长样本）', '—'] })),
     run(() => tqFormatRow({ ...base, reviewer: ans('触到：a|b\\', '没触到'), author: ans('触到：a|b\\', '没触到'), replies: ['登记 · x\\', '—'] })),
+    run(() => tqFormatRow({ ...base, change: '#1\\', who: '甲\\', reviewer: ans('没触到：理由 `**粗**` a；；b。', '触到： 乙\\'), author: ans('没触到', '触到：丙。'), replies: ['—', '登记 · 以反斜杠结尾的一句，写长一点超过二十个字\\'] })),
     ...both.flatMap(i => (['reviewer', 'author'] as const).map(k => rejected(run(() => tqFormatRow({ ...base, author: none, [k]: ans(i === 0 ? '触到：x\u0085y' : '没触到', i === 1 ? '触到：x\u0085y' : '没触到'), replies: i === 0 ? ['改在 z', '—'] : ['—', '改在 z'] }))))),
   ], [
     `| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | ${longAns[0]}；${longAns[1]} | （先答后读）${longAns[2]}；${longAns[1]} | 改在 #1 第 1 轮后（补长样本）；— | 改了 |`,
     '| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | 触到：a\\|b\\；没触到 | 触到：a\\|b\\；没触到 | 登记 · x\\；— | 没改 |',
+    '| 2026-12-30 | #1\\ | 甲\\ | 代码写完 | 没触到：理由 `**粗**` a；；b。；触到： 乙\\ | 没触到；触到：丙。 | —；登记 · 以反斜杠结尾的一句，写长一点超过二十个字\\ | 没改 |',
     true, true, true, true,
   ])
   const row = (input: Partial<Parameters<typeof tqFormatRow>[0]>) => run(() => tqFormatRow({ ...base, author: none, replies: ['—', '—'], ...input }))
