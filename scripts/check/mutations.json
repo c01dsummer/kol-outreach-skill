@@ -47911,6 +47911,96 @@
       "id": "M-H295-ab",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
+      "why": "拆出来的那一格开头丢了「（读过回报后答）」",
+      "find": "  return { lead, each }",
+      "replace": "  return { lead: '', each }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-ac",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两句的答对调了",
+      "find": "  return { lead, each }",
+      "replace": "  return { lead, each: [each[1], each[0]] }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行",
+        "追问记录一行·规矩「每行以问话原文开头、先后固定，问号全角半角都认」：两句各试全角、半角；拒的先后反了、前面带编号加粗记号、问话错一个字",
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的",
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的",
+        "追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样都原样",
+        "追问记录一行·规矩「每行两头的空白去掉，含 Windows 换行的回车、文件头字节序记号」",
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-ad",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行给的那几样丢了",
+      "find": "  return { opts, replies, append }",
+      "replace": "  return { opts: new Map(), replies, append }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ae",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接那几句丢了",
+      "find": "  return { opts, replies, append }",
+      "replace": "  return { opts, replies: [], append }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-af",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "给不给 --append 读反了",
+      "find": "  return { opts, replies, append }",
+      "replace": "  return { opts, replies, append: !append }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ag",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答文件只有一行时不点明行数不对，往下取第二行取不到",
+      "find": "if (lines.length !== 2) fail(",
+      "replace": "if (lines.length > 2) fail(",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行"
+      ]
+    },
+    {
+      "id": "M-H295-ah",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接给了三句时不点明句数不对",
+      "find": "if (input.replies.length !== 2)",
+      "replace": "if (input.replies.length < 2)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接恰好两句」"
+      ]
+    },
+    {
+      "id": "M-H295-ai",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
       "why": "「结果」要两句都以「改在」开头才算改了",
       "find": "if (replies.some(r => r.startsWith('改在'))) return '改了'",
       "replace": "if (replies.every(r => r.startsWith('改在'))) return '改了'",
@@ -47923,7 +48013,7 @@
       ]
     },
     {
-      "id": "M-H295-ac",
+      "id": "M-H295-aj",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "答「没触到：……」带了理由就被当成触到",
@@ -47935,7 +48025,7 @@
       ]
     },
     {
-      "id": "M-H295-ad",
+      "id": "M-H295-ak",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "「作者怎么接」与「结果」只看作者一边的答，复核者触到的不算",
@@ -47950,7 +48040,7 @@
       ]
     },
     {
-      "id": "M-H295-ae",
+      "id": "M-H295-al",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "两边都没触到的那一句，作者怎么接写什么都收",
@@ -47962,7 +48052,7 @@
       ]
     },
     {
-      "id": "M-H295-af",
+      "id": "M-H295-am",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "触没触到按整份看、不逐句看：一句触到了，另一句也当触到",
@@ -47977,7 +48067,7 @@
       ]
     },
     {
-      "id": "M-H295-ag",
+      "id": "M-H295-an",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "有触到的那一句，作者怎么接写什么都收，不必是「改在」或五档之一",
@@ -47989,7 +48079,7 @@
       ]
     },
     {
-      "id": "M-H295-ah",
+      "id": "M-H295-ao",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "作者怎么接里带「；」也照印，那一格读起来多出一句",
@@ -48001,7 +48091,7 @@
       ]
     },
     {
-      "id": "M-H295-ai",
+      "id": "M-H295-ap",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "作者怎么接少写一句也照印",
@@ -48013,7 +48103,7 @@
       ]
     },
     {
-      "id": "M-H295-aj",
+      "id": "M-H295-aq",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "日历上没有的日子也照印",
@@ -48025,7 +48115,7 @@
       ]
     },
     {
-      "id": "M-H295-ak",
+      "id": "M-H295-ar",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "问在哪一步写了别的也照印",
@@ -48037,7 +48127,7 @@
       ]
     },
     {
-      "id": "M-H295-al",
+      "id": "M-H295-as",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "问在设计稿那一步的不收",
@@ -48050,7 +48140,7 @@
       ]
     },
     {
-      "id": "M-H295-am",
+      "id": "M-H295-at",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "改动是空的也照印",
@@ -48062,7 +48152,7 @@
       ]
     },
     {
-      "id": "M-H295-an",
+      "id": "M-H295-au",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "谁问是空的也照印",
@@ -48074,7 +48164,7 @@
       ]
     },
     {
-      "id": "M-H295-ao",
+      "id": "M-H295-av",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "格里的竖线不转写，表被拆成多格",
@@ -48086,7 +48176,7 @@
       ]
     },
     {
-      "id": "M-H295-ap",
+      "id": "M-H295-aw",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "两句的答用半角分号连，和表里别的行不一样",
@@ -48099,7 +48189,7 @@
       ]
     },
     {
-      "id": "M-H295-aq",
+      "id": "M-H295-ax",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "没有复核者时复核者答那一格留空，不印「—」",
@@ -48111,7 +48201,7 @@
       ]
     },
     {
-      "id": "M-H295-ar",
+      "id": "M-H295-ay",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "一格里带换行也照印，表被拆断",
@@ -48123,7 +48213,7 @@
       ]
     },
     {
-      "id": "M-H295-as",
+      "id": "M-H295-az",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "一格里带单个回车照印",
@@ -48135,7 +48225,7 @@
       ]
     },
     {
-      "id": "M-H295-at",
+      "id": "M-H295-ba",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "「结果」只看第二句有没有以「改在」开头",
@@ -48149,7 +48239,7 @@
       ]
     },
     {
-      "id": "M-H295-au",
+      "id": "M-H295-bb",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "没有复核者的行连作者一边也不看，作者自己答触到的被当成没触到",
@@ -48163,7 +48253,7 @@
       ]
     },
     {
-      "id": "M-H295-av",
+      "id": "M-H295-bc",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "「没触到」后面带全角冒号的理由不收",
@@ -48176,7 +48266,7 @@
       ]
     },
     {
-      "id": "M-H295-aw",
+      "id": "M-H295-bd",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "破折号写三个也收，多出来的那个被吃掉",
@@ -48188,7 +48278,7 @@
       ]
     },
     {
-      "id": "M-H295-ax",
+      "id": "M-H295-be",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "破折号两边的全角空格也收",
@@ -48200,7 +48290,7 @@
       ]
     },
     {
-      "id": "M-H295-ay",
+      "id": "M-H295-bf",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "第二句问话写半角问号认不出",
@@ -48212,7 +48302,7 @@
       ]
     },
     {
-      "id": "M-H295-az",
+      "id": "M-H295-bg",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "最上面那一行括号后面多写了字也收，那些字进了那一格",
@@ -48224,7 +48314,7 @@
       ]
     },
     {
-      "id": "M-H295-ba",
+      "id": "M-H295-bh",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "最上面那一行括号里再套括号也收",
@@ -48236,7 +48326,7 @@
       ]
     },
     {
-      "id": "M-H295-bb",
+      "id": "M-H295-bi",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "复核者的答里写了最上面那一行也收，印进复核者答那一格",
@@ -48248,7 +48338,7 @@
       ]
     },
     {
-      "id": "M-H295-bc",
+      "id": "M-H295-bj",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "改动、谁问两格里的竖线不转写，表被拆成多格",
@@ -48261,7 +48351,7 @@
       ]
     },
     {
-      "id": "M-H295-bd",
+      "id": "M-H295-bk",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "表文件末尾没有换行也照追加，新的一行粘在上一行后面",
@@ -48273,7 +48363,7 @@
       ]
     },
     {
-      "id": "M-H295-be",
+      "id": "M-H295-bl",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "同一个「改动」已经记过一行还照追加，记重",
@@ -48285,7 +48375,7 @@
       ]
     },
     {
-      "id": "M-H295-bf",
+      "id": "M-H295-bm",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "命令行同一个参数给两次，后一个悄悄盖掉前一个",
@@ -48297,7 +48387,7 @@
       ]
     },
     {
-      "id": "M-H295-bg",
+      "id": "M-H295-bn",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "命令行少了必给的参数也照跑",
@@ -48309,7 +48399,7 @@
       ]
     },
     {
-      "id": "M-H295-bh",
+      "id": "M-H295-bo",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "命令行不认得的参数悄悄当成认得",
@@ -48321,7 +48411,7 @@
       ]
     },
     {
-      "id": "M-H295-bi",
+      "id": "M-H295-bp",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "命令行参数后面没给值也照收",
@@ -48333,7 +48423,7 @@
       ]
     },
     {
-      "id": "M-H295-bj",
+      "id": "M-H295-bq",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "给了 --append 也不追加",
@@ -48345,7 +48435,7 @@
       ]
     },
     {
-      "id": "M-H295-bk",
+      "id": "M-H295-br",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "--reply 给两次只留最后一次",
