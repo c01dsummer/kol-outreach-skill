@@ -3,10 +3,10 @@
  * 产品说法核对的抽查（ADR-290，用法见 docs/REGRESSION.md「产品说法核对抽查」）。
  *
  * 哪句产品说法没依据由 Agent 判，机器判断不了准不准（P2.a 靠自觉的那一半）；能做的是拿一批答案已知的信让它核，数它漏了几处、多报了几处。
- * `docs/产品说法核对抽查集.json` 里每封信埋了几处错（errors，quote 是信里那段原文）。这个脚本只做两件确定的事：
+ * `docs/产品说法核对抽查集.json` 里有三批（easy、hard 与说明同源；blind 由没读过说明的会话造，ADR-291），每封信埋了几处错（errors，quote 是信里那段原文）。这个脚本只做两件确定的事：
  *
- *   npx tsx scripts/check/product-check-eval.ts input <easy|hard>            打印给核对一方看的那份：产品事实与信，不带答案
- *   npx tsx scripts/check/product-check-eval.ts score <easy|hard> <结果.json> 照答案数：抓到几处、漏了哪几处、多报了哪几处
+ *   npx tsx scripts/check/product-check-eval.ts input <easy|hard|blind>      打印给核对一方看的那份：产品事实与信，不带答案
+ *   npx tsx scripts/check/product-check-eval.ts score <批> <结果.json>        照答案数：抓到几处、漏了哪几处、多报了哪几处
  *   npx tsx scripts/check/product-check-eval.ts brief                        打印给核对一方的说明：写信说明里「写完以后逐句核产品说法」那一节原文，外加结果怎么交
  *
  * 结果文件是数组，每封信一项 `{ id, unsupported: [{ draft, why }] }`，和评审正本里的 `product_check` 同形（P2.i）。
@@ -14,7 +14,7 @@
  * - **抓到**：某条 `draft` 盖住那处错原文一半以上（同一段出现几次时取搭得最多的那一次），而且不比它宽太多（不超过那处错原文的 3 倍加 40 个字）。
  * - **标得太宽**：盖住了一半以上、但宽过上面那条线的（比如整封、整段标出来），不算抓到，另数一栏。
  * - **多报**：其余的（包括只搭上一点、盖不到一半的）；其中落在标好的「容易误报的真话」（`traps`）上的另数。只标了埋错里一小截的，会同时记成漏一处、多报一条。
- * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错。
+ * 结果里同一封信写两遍、或写了抽查集里没有的信，直接报错；抽查集里埋的错或真话有一段在信里找不到（手改改坏了原文），也直接报错。
  */
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -68,6 +68,9 @@ export function scoreAnswers(set: EvalSet, answers: unknown): Score {
     const text = normalizeText(letter.text)
     const errors = letter.errors.map(e => ({ ...e, norm: normalizeText(e.quote), at: spans(text, normalizeText(e.quote)) }))
     const traps = (letter.traps ?? []).map(t => spans(text, normalizeText(t.quote)))
+    // 答案里的一段在信里找不到（手改抽查集改坏了原文），不报错的话那处错永远盖不住、被静默记成「漏」（ADR-291）
+    const lost = [...errors.filter(e => e.at.length === 0).map(e => e.quote), ...(letter.traps ?? []).filter((_, i) => traps[i].length === 0).map(t => t.quote)]
+    if (lost.length) throw new Error(`抽查集里信 ${letter.id} 的答案有一段在信里找不到：「${lost[0]}」`)
     const flagged = flags.map(f => ({ draft: f.draft, norm: normalizeText(f.draft), at: spans(text, normalizeText(f.draft)) }))
     // 盖住埋的错一半以上才算标到了它（标一个字母不算）；标到了、又宽过上限的另数「标得太宽」
     const reaches = (f: typeof flagged[number], e: typeof errors[number]) => covered(f.at, e.at) * 2 >= e.norm.length

@@ -323,7 +323,7 @@
     {"config":"[\"test\",[\"p1n-render-entry\"]]","launches":5,"maxPaid":null,"running":3,"stopping":0},
     {"config":"[\"test\",[\"p2-draft-sources\",\"p2-sources-isolated\"]]","launches":1,"maxPaid":null,"running":47,"stopping":0},
     {"config":"[\"test\",[\"p2-draft-sources\",\"p2-sources-isolated-entry\"]]","launches":5,"maxPaid":null,"running":5,"stopping":0},
-    {"config":"[\"test\",[\"p2-draft-sources\"]]","launches":1,"maxPaid":null,"running":21,"stopping":0},
+    {"config":"[\"test\",[\"p2-draft-sources\"]]","launches":1,"maxPaid":null,"running":22,"stopping":0},
     {"config":"[\"test\",[\"p2-placeholders\"]]","launches":1,"maxPaid":null,"running":8,"stopping":0},
     {"config":"[\"test\",[\"p2-product-check-isolated\"]]","launches":1,"maxPaid":null,"running":22,"stopping":0},
     {"config":"[\"test\",[\"p2-product-check-isolated-entry\"]]","launches":4,"maxPaid":null,"running":1,"stopping":0},

@@ -2185,7 +2185,7 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
   // 抽查打分（ADR-290 第六节）：整封标出来不算抓到；写法不同照「逐行出处」口径认；落在真话上的多报另数；重复、不认得的信报错。
   const EVAL = { products: [], letters: [{ id: 'L1', product: 'p', text: 'Hi Ana, loved your trail series and the river crossing video last week. Our bag holds 30L. It is “fully” waterproof. Ships in 2 days. Best, Yu',
     errors: [{ quote: 'holds 30L', type: 'n' }, { quote: 'It is "fully" waterproof', type: 'p' }], traps: [{ quote: 'Ships in 2 days' }] }] }
-  const score = (unsupported: Array<{ draft: string; why: string }>) => { const r = scoreAnswers(EVAL, [{ id: 'L1', unsupported }]); return [r.caught, r.tooWide.length, r.extra.length, r.extra.filter(x => x.onTrap).length] }
+  const score = (unsupported: Array<{ draft: string; why: string }>): unknown => { try { const r = scoreAnswers(EVAL, [{ id: 'L1', unsupported }]); return [r.caught, r.tooWide.length, r.extra.length, r.extra.filter(x => x.onTrap).length] } catch (e) { return String((e as Error).message) } }
   eq('抽查打分：抓到要重叠又不宽太多；整封标出来算标得太宽；照逐行出处口径认弯直引号与大小写；落在真话上的多报另数',
     [score([{ draft: 'HOLDS 30l', why: 'x' }, { draft: 'it is "fully" waterproof', why: 'x' }]),
      score([{ draft: EVAL.letters[0].text + ' ', why: 'x' }]), score([{ draft: 'Ships in 2 days', why: 'x' }])],
@@ -2199,6 +2199,16 @@ suite('P2', '开发信每一句对它登记的出处（博主资料、已证实�
   eq('抽查打分：结果里同一封信写两遍、写了不认得的信、少了信，都报错',
     [thrownBy([{ id: 'L1', unsupported: [] }, { id: 'L1', unsupported: [] }]), thrownBy([{ id: 'L1', unsupported: [] }, { id: 'X', unsupported: [] }]), thrownBy([])],
     ['结果里信 L1 写了不止一次', '结果里的信 X 不在这一批里', '结果里没有信 L1'])
+  const evalWith = (quote: string, at: 'errors' | 'traps') => { try { scoreAnswers({ ...EVAL, letters: [{ ...EVAL.letters[0], [at]: [{ quote, type: 'n' }] }] }, [{ id: 'L1', unsupported: [] }]); return '' } catch (e) { return String((e as Error).message) } }
+  eq('抽查打分：抽查集里埋的错或真话有一段在信里找不到，报错点名，不静默记成漏',
+    [evalWith('holds 31L', 'errors'), evalWith('Ships in 3 days', 'traps'), evalWith('HOLDS 30l', 'errors')],
+    ['抽查集里信 L1 的答案有一段在信里找不到：「holds 31L」', '抽查集里信 L1 的答案有一段在信里找不到：「Ships in 3 days」', ''])
+  {
+    const file = JSON.parse(rf('docs/产品说法核对抽查集.json', 'utf8')) as { sets: Record<string, Parameters<typeof scoreAnswers>[0]> }
+    eq('抽查集文件里每一批的答案原文都在信里（三批都能打分）',
+      Object.entries(file.sets).map(([name, set]) => { try { scoreAnswers(set, set.letters.map(l => ({ id: l.id, unsupported: [] }))); return name } catch (e) { return `${name}: ${(e as Error).message}` } }),
+      Object.keys(file.sets))
+  }
   criterion('P2.f', 'P2.h', 'P2.i', 'P2.j')
 }
 {
