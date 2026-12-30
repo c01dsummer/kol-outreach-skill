@@ -48090,6 +48090,1059 @@
       "kills": [
         "P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号"
       ]
+    },
+    {
+      "id": "M-H295-a",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "半角问号写的问话认不出",
+      "find": "const form = [q, q.replace('？', '?')].find(f => line.startsWith(f))",
+      "replace": "const form = [q].find(f => line.startsWith(f))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「每行以问话原文开头、先后固定，问号全角半角都认」：两句各试全角、半角；拒的先后反了、前面带编号加粗记号、问话错一个字"
+      ]
+    },
+    {
+      "id": "M-H295-b",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "空行被当成一行，答文件里隔一个空行就被拒",
+      "find": "l.trim()).filter(l => l !== '')",
+      "replace": "l.trim())",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行",
+        "追问记录一行·规矩「每行以问话原文开头、先后固定，问号全角半角都认」：两句各试全角、半角；拒的先后反了、前面带编号加粗记号、问话错一个字",
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的",
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的",
+        "追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样、几百字的长答、各种空白和大小写都原样",
+        "追问记录一行·规矩「每行两头的空白去掉，含 Windows 换行的回车、文件头字节序记号」",
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-c",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "每行两头的空白不去，Windows 换行留下的回车进了答",
+      "find": "split('\\n').map(l => l.trim())",
+      "replace": "split('\\n').map(l => l)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「每行两头的空白去掉，含 Windows 换行的回车、文件头字节序记号」"
+      ]
+    },
+    {
+      "id": "M-H295-d",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "最上面那一行「（读过回报后答）」不认，作者答读过回报的那种被拒",
+      "find": "    lead = lines.shift()!\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-e",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "最上面那一行不是一对全角括号也被当成「（读过回报后答）」那一行收下",
+      "find": "const LEAD = /^（[^（）]*）$/",
+      "replace": "const LEAD = /^.*$/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行",
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-f",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "行数不对也照收，带标题行的答文件被拿去认",
+      "find": "if (lines.length !== 2) fail(",
+      "replace": "if (lines.length < 2) fail(",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行",
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-g",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "问话后面不紧跟破折号也照收，括号里写的字连同破折号进了答",
+      "find": "const m = /^[ \\t]*——[ \\t]*(.*)$/.exec(line.slice(form.length))",
+      "replace": "const m = /^[ \\t]*(?:——)?[ \\t]*(.*)$/.exec(line.slice(form.length))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的"
+      ]
+    },
+    {
+      "id": "M-H295-h",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答不以「没触到」「触到：」开头也照收，被当成触到",
+      "find": "    if (!ANSWER.test(m[1])) return fail(",
+      "replace": "    if (false) return fail(",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的",
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的"
+      ]
+    },
+    {
+      "id": "M-H295-i",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「触到」后面不带冒号也收",
+      "find": "|触到：.+)$`)",
+      "replace": "|触到.*)$`)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的"
+      ]
+    },
+    {
+      "id": "M-H295-j",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「没触到」后面跟着什么字都收",
+      "find": "const ANSWER = new RegExp(`^(没触到([${NOT_TOUCHED_NEXT}].*)?|",
+      "replace": "const ANSWER = new RegExp(`^(没触到(.*)?|",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的"
+      ]
+    },
+    {
+      "id": "M-H295-k",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "表前另有一段也当只装一张表",
+      "find": "if (blocks.length !== 1 || blocks[0]!.type !== 'table') return undefined\n    const t = blocks[0] as Tokens.Table",
+      "replace": "if (blocks.at(-1)?.type !== 'table') return undefined\n    const t = blocks.at(-1) as Tokens.Table",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-l",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "改动、谁问两头有空白也照印，核「已经记过」时对不上",
+      "find": "    if (v !== v.trim()) throw",
+      "replace": "    if (false) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「改动、谁问不许空、两头不许有空白」：两格各试"
+      ]
+    },
+    {
+      "id": "M-H295-m",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "逐句看触没触到时只看复核者一边，作者自己答触到的不算",
+      "find": "const any = sides.some(s => touched(s.each[i]))",
+      "replace": "const any = touched(sides[0].each[i])",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-n",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "五档少了一档，那一档开头的去向被拒",
+      "find": "export const TIERS = ['本改动', '扩范围', '既有缺陷', '登记', '驳回'] as const",
+      "replace": "export const TIERS = ['本改动', '扩范围', '登记', '驳回'] as const",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-o",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「结果」认句中任何位置的「改在」，没修的去向里提到「改在」也推成改了",
+      "find": "if (replies.some(r => r.startsWith('改在'))) return '改了'",
+      "replace": "if (replies.some(r => r.includes('改在'))) return '改了'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-p",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "不给 --append 也往表里追加",
+      "find": "  let append = false\n",
+      "replace": "  let append = true\n",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-q",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "核「已经记过」只看表里最后一行，更早记过的照追加",
+      "find": "before.rows.some(r => r[1]!.text === mine)",
+      "replace": "before.rows.at(-1)![1]!.text === mine",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-r",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "看答里有没有「没触到」三个字、不看开头，「触到：……没触到……」被当成没触到",
+      "find": "const touched = (answer: string): boolean => !answer.startsWith('没触到')",
+      "replace": "const touched = (answer: string): boolean => !answer.includes('没触到')",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「触没触到只看答的开头：『没触到』开头的（带理由的也算）是没触到，『触到：』开头的（后面再提到没触到也算）是触到」：两边、两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-s",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "一格里的竖线只转写第一个，表被拆断",
+      "find": "s.replaceAll('|', '\\\\|')",
+      "replace": "s.replace('|', '\\\\|')",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线"
+      ]
+    },
+    {
+      "id": "M-H295-t",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「结果」只看第一句的答有没有触到",
+      "find": "if (sides.some(s => s.each.some(touched))) return '没改'",
+      "replace": "if (sides.some(s => touched(s.each[1]))) return '没改'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-u",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接只核第二句里有没有「；」",
+      "find": "    if (r.includes('；')) throw",
+      "replace": "    if (i === 1 && r.includes('；')) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接一句里不许带『；』」：两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-v",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "破折号两边的制表符不认",
+      "find": "const m = /^[ \\t]*——[ \\t]*(.*)$/",
+      "replace": "const m = /^ *—— *(.*)$/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的"
+      ]
+    },
+    {
+      "id": "M-H295-w",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「没触到」后面多收一个顿号",
+      "find": "export const NOT_TOUCHED_NEXT = '。；：:，,'",
+      "replace": "export const NOT_TOUCHED_NEXT = '。；：:，,、'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的"
+      ]
+    },
+    {
+      "id": "M-H295-x",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "最上面那一行写成半角括号也收",
+      "find": "const LEAD = /^（[^（）]*）$/",
+      "replace": "const LEAD = /^[（(][^（）()]*[）)]$/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-y",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "--append 后面的一个参数被吃掉",
+      "find": "if (k === '--append') { append = true; continue }",
+      "replace": "if (k === '--append') { append = true; i++; continue }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-z",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "复核者的答也成了必给",
+      "find": "for (const k of known.filter(k => k !== '--reviewer'))",
+      "replace": "for (const k of known)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-aa",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "--reply 也只许给一次",
+      "find": "    if (k === '--reply') { replies.push(v); continue }\n",
+      "replace": "    if (k === '--reply') { if (replies.length) throw new Error('x'); replies.push(v); continue }\n",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ab",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "拆出来的那一格开头丢了「（读过回报后答）」",
+      "find": "  return { lead, each }",
+      "replace": "  return { lead: '', each }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-ac",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两句的答对调了",
+      "find": "  return { lead, each }",
+      "replace": "  return { lead, each: [each[1], each[0]] }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行",
+        "追问记录一行·规矩「每行以问话原文开头、先后固定，问号全角半角都认」：两句各试全角、半角；拒的先后反了、前面带编号加粗记号、问话错一个字",
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的",
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的",
+        "追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样、几百字的长答、各种空白和大小写都原样",
+        "追问记录一行·规矩「每行两头的空白去掉，含 Windows 换行的回车、文件头字节序记号」",
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-ad",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行给的那几样丢了",
+      "find": "  return { opts, replies, append }",
+      "replace": "  return { opts: new Map(), replies, append }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ae",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接那几句丢了",
+      "find": "  return { opts, replies, append }",
+      "replace": "  return { opts, replies: [], append }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-af",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "给不给 --append 读反了",
+      "find": "  return { opts, replies, append }",
+      "replace": "  return { opts, replies, append: !append }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ag",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答文件只有一行时不点明行数不对，往下取第二行取不到",
+      "find": "if (lines.length !== 2) fail(",
+      "replace": "if (lines.length > 2) fail(",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「恰好两行，空行不算」：收的有空行夹在哪都行；拒的一行、三行、四行"
+      ]
+    },
+    {
+      "id": "M-H295-ah",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接给了三句时不点明句数不对",
+      "find": "if (input.replies.length !== 2)",
+      "replace": "if (input.replies.length < 2)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接恰好两句」"
+      ]
+    },
+    {
+      "id": "M-H295-ai",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「结果」要两句都以「改在」开头才算改了",
+      "find": "if (replies.some(r => r.startsWith('改在'))) return '改了'",
+      "replace": "if (replies.every(r => r.startsWith('改在'))) return '改了'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍",
+        "追问记录一行·规矩「结果直接看两句：两句都以改在开头、一句改在一句没修，都是改了」",
+        "追问记录一行·规矩「八格照顺序拼：两格答两句用『；』连、最上面那一行放在作者答开头、没有复核者印『—』」",
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线"
+      ]
+    },
+    {
+      "id": "M-H295-aj",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答「没触到：……」带了理由就被当成触到",
+      "find": "const touched = (answer: string): boolean => !answer.startsWith('没触到')",
+      "replace": "const touched = (answer: string): boolean => answer !== '没触到'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「触没触到只看答的开头：『没触到』开头的（带理由的也算）是没触到，『触到：』开头的（后面再提到没触到也算）是触到」：两边、两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-ak",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「作者怎么接」与「结果」只看作者一边的答，复核者触到的不算",
+      "find": "const sides = input.reviewer === undefined ? [input.author] : [input.reviewer, input.author]",
+      "replace": "const sides = [input.author]",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍",
+        "追问记录一行·规矩「触没触到只看答的开头：『没触到』开头的（带理由的也算）是没触到，『触到：』开头的（后面再提到没触到也算）是触到」：两边、两句各试",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍",
+        "追问记录一行·规矩「结果直接看两句：两句都以改在开头、一句改在一句没修，都是改了」",
+        "追问记录一行·规矩「本来就写着反斜杠紧跟竖线的格拒绝，不猜一种转法」：改动、谁问、两格答、作者怎么接各试；只有反斜杠、只有竖线、两者隔开的照收"
+      ]
+    },
+    {
+      "id": "M-H295-al",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两边都没触到的那一句，作者怎么接写什么都收",
+      "find": "    if (!any && r !== '—') throw new Error(`第 ${i + 1} 句两边都没触到，作者怎么接只能写「—」：${r}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-am",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "触没触到按整份看、不逐句看：一句触到了，另一句也当触到",
+      "find": "const any = sides.some(s => touched(s.each[i]))",
+      "replace": "const any = sides.some(s => s.each.some(touched))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍",
+        "追问记录一行·规矩「八格照顺序拼：两格答两句用『；』连、最上面那一行放在作者答开头、没有复核者印『—』」",
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线",
+        "追问记录一行·规矩「本来就写着反斜杠紧跟竖线的格拒绝，不猜一种转法」：改动、谁问、两格答、作者怎么接各试；只有反斜杠、只有竖线、两者隔开的照收"
+      ]
+    },
+    {
+      "id": "M-H295-an",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "有触到的那一句，作者怎么接写什么都收，不必是「改在」或五档之一",
+      "find": "if (any && !r.startsWith('改在') && !TIERS.some(t => r.startsWith(t)))",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-ao",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接里带「；」也照印，那一格读起来多出一句",
+      "find": "    if (r.includes('；')) throw new Error(",
+      "replace": "    if (false) throw new Error(",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接一句里不许带『；』」：两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-ap",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接少写一句也照印",
+      "find": "  if (input.replies.length !== 2) throw new Error(`作者怎么接要恰好两句（每句问话一句），实际 ${input.replies.length} 句`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接恰好两句」"
+      ]
+    },
+    {
+      "id": "M-H295-aq",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "日历上没有的日子也照印",
+      "find": "  if (day.toISOString().slice(0, 10) !== input.date) throw new Error(`日期不是日历上有的那一天：${input.date}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「日期是日历上有的年-月-日」"
+      ]
+    },
+    {
+      "id": "M-H295-ar",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "问在哪一步写了别的也照印",
+      "find": "  if (!(STEPS as readonly string[]).includes(input.step)) throw new Error(`问在哪一步只能是「设计稿」或「代码写完」：${input.step}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问在哪一步只有设计稿、代码写完两种」"
+      ]
+    },
+    {
+      "id": "M-H295-as",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "问在设计稿那一步的不收",
+      "find": "export const STEPS = ['设计稿', '代码写完'] as const",
+      "replace": "export const STEPS = ['代码写完'] as const",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问在哪一步只有设计稿、代码写完两种」",
+        "追问记录一行·规矩「八格照顺序拼：两格答两句用『；』连、最上面那一行放在作者答开头、没有复核者印『—』」"
+      ]
+    },
+    {
+      "id": "M-H295-at",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "改动是空的也照印",
+      "find": "for (const [v, name] of [[input.change, '改动'], [input.who, '谁问']] as const)",
+      "replace": "for (const [v, name] of [[input.who, '谁问']] as const)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「改动、谁问不许空、两头不许有空白」：两格各试"
+      ]
+    },
+    {
+      "id": "M-H295-au",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "谁问是空的也照印",
+      "find": "for (const [v, name] of [[input.change, '改动'], [input.who, '谁问']] as const)",
+      "replace": "for (const [v, name] of [[input.change, '改动']] as const)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「改动、谁问不许空、两头不许有空白」：两格各试"
+      ]
+    },
+    {
+      "id": "M-H295-av",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "格里的竖线不转写，表被拆成多格",
+      "find": "  return escapePipes(s)\n",
+      "replace": "  return s\n",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线"
+      ]
+    },
+    {
+      "id": "M-H295-aw",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "两句的答用半角分号连，和表里别的行不一样",
+      "find": "const joined = (a: Answers) => a.lead + a.each.join('；')",
+      "replace": "const joined = (a: Answers) => a.lead + a.each.join(';')",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「八格照顺序拼：两格答两句用『；』连、最上面那一行放在作者答开头、没有复核者印『—』」",
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线"
+      ]
+    },
+    {
+      "id": "M-H295-ax",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "没有复核者时复核者答那一格留空，不印「—」",
+      "find": "input.reviewer === undefined ? '—' : joined(input.reviewer)",
+      "replace": "input.reviewer === undefined ? '' : joined(input.reviewer)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「八格照顺序拼：两格答两句用『；』连、最上面那一行放在作者答开头、没有复核者印『—』」"
+      ]
+    },
+    {
+      "id": "M-H295-ay",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "一格里带换行也照印，表被拆断",
+      "find": "  if (/[\\r\\n\\u0085\\u2028\\u2029]/.test(s)) throw new Error(`${name}不止一行（带换行、回车或断行符）`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「人给的那几格不许带换行、回车或断行符」：改动、谁问、作者怎么接两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-az",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "一格里带单个回车照印",
+      "find": "if (/[\\r\\n\\u0085\\u2028\\u2029]/.test(s))",
+      "replace": "if (/[\\n\\u0085\\u2028\\u2029]/.test(s))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「人给的那几格不许带换行、回车或断行符」：改动、谁问、作者怎么接两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-ba",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "断行符（行分隔符、段分隔符、下一行）照印进表",
+      "find": "if (/[\\r\\n\\u0085\\u2028\\u2029]/.test(s))",
+      "replace": "if (/[\\r\\n]/.test(s))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「人给的那几格不许带换行、回车或断行符」：改动、谁问、作者怎么接两句各试"
+      ]
+    },
+    {
+      "id": "M-H295-bb",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "本来就写着反斜杠紧跟竖线的也照印，表被拆开",
+      "find": "  if (s.includes('\\\\|')) throw",
+      "replace": "  if (false) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「本来就写着反斜杠紧跟竖线的格拒绝，不猜一种转法」：改动、谁问、两格答、作者怎么接各试；只有反斜杠、只有竖线、两者隔开的照收"
+      ]
+    },
+    {
+      "id": "M-H295-bc",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答被截短到 120 字照印",
+      "find": "    return m[1]\n  }) as [string, string]",
+      "replace": "    return m[1].slice(0, 120)\n  }) as [string, string]",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样、几百字的长答、各种空白和大小写都原样"
+      ]
+    },
+    {
+      "id": "M-H295-bd",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "答去掉句末句号照印",
+      "find": "    return m[1]\n  }) as [string, string]",
+      "replace": "    return m[1].replace(/。$/, '')\n  }) as [string, string]",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样、几百字的长答、各种空白和大小写都原样"
+      ]
+    },
+    {
+      "id": "M-H295-be",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "带理由的「没触到」拼行时只印三个字",
+      "find": "  const joined = (a: Answers) => a.lead + a.each.join('；')",
+      "replace": "  const joined = (a: Answers) => a.lead + a.each.map(x => x.startsWith('没触到') ? '没触到' : x).join('；')",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒"
+      ]
+    },
+    {
+      "id": "M-H295-bf",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "最上面那一行拼行时一律印成「（读过回报后答）」",
+      "find": "  const joined = (a: Answers) => a.lead + a.each.join('；')",
+      "replace": "  const joined = (a: Answers) => (a.lead === '' ? '' : '（读过回报后答）') + a.each.join('；')",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒"
+      ]
+    },
+    {
+      "id": "M-H295-bg",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「结果」只看第二句有没有以「改在」开头",
+      "find": "if (replies.some(r => r.startsWith('改在'))) return '改了'",
+      "replace": "if (replies[1]?.startsWith('改在')) return '改了'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「两格答整格照原样进表，只把竖线写成反斜杠加竖线」：长答拼整行，八格照写死的比；两边答一样、最上面那一行写别的字、格以反斜杠或句号结尾、连着的「；」、带理由的「没触到」都照原样；两格答里带断行符拒",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍",
+        "追问记录一行·规矩「结果直接看两句：两句都以改在开头、一句改在一句没修，都是改了」",
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线"
+      ]
+    },
+    {
+      "id": "M-H295-bh",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "没有复核者的行连作者一边也不看，作者自己答触到的被当成没触到",
+      "find": "const sides = input.reviewer === undefined ? [input.author] : [input.reviewer, input.author]",
+      "replace": "const sides = input.reviewer === undefined ? [] : [input.reviewer, input.author]",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接逐句看：两边都没触到只能写『—』，有触到只能以『改在』或五档之一开头」：每种触法、有没有复核者、每一句都过一遍",
+        "追问记录一行·规矩「触没触到只看答的开头：『没触到』开头的（带理由的也算）是没触到，『触到：』开头的（后面再提到没触到也算）是触到」：两边、两句各试",
+        "追问记录一行·规矩「结果只认作者怎么接的句首：有一句以『改在』开头是改了；有触到没有这样一句是没改；都没触到是没触到」：每种触法、每一句都过一遍"
+      ]
+    },
+    {
+      "id": "M-H295-bi",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "「没触到」后面带全角冒号的理由不收",
+      "find": "export const NOT_TOUCHED_NEXT = '。；：:，,'",
+      "replace": "export const NOT_TOUCHED_NEXT = '。；:，,'",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「答以『触到：』开头，或以『没触到』开头、后面是行尾或六个标点之一」：两句各试收的、拒的",
+        "追问记录一行·规矩「那一格就是破折号后面的字，一个不动」：竖线、星号、破折号、套括号、反斜杠、又出现的问话字样、几百字的长答、各种空白和大小写都原样"
+      ]
+    },
+    {
+      "id": "M-H295-bj",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "破折号写三个也收，多出来的那个被吃掉",
+      "find": "const m = /^[ \\t]*——[ \\t]*(.*)$/",
+      "replace": "const m = /^[ \\t]*—+[ \\t]*(.*)$/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的"
+      ]
+    },
+    {
+      "id": "M-H295-bk",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "破折号两边的全角空格也收",
+      "find": "const m = /^[ \\t]*——[ \\t]*(.*)$/",
+      "replace": "const m = /^\\s*——\\s*(.*)$/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「问话后面紧跟恰好两个破折号，两边只许空格或制表符」：两句各试四种收的、九种拒的"
+      ]
+    },
+    {
+      "id": "M-H295-bl",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "第二句问话写半角问号认不出",
+      "find": "const form = [q, q.replace('？', '?')].find(f => line.startsWith(f))",
+      "replace": "const form = (i === 0 ? [q, q.replace('？', '?')] : [q]).find(f => line.startsWith(f))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「每行以问话原文开头、先后固定，问号全角半角都认」：两句各试全角、半角；拒的先后反了、前面带编号加粗记号、问话错一个字"
+      ]
+    },
+    {
+      "id": "M-H295-bm",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "最上面那一行括号后面多写了字也收，那些字进了那一格",
+      "find": "const LEAD = /^（[^（）]*）$/",
+      "replace": "const LEAD = /^（[^（）]*）/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-bn",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "最上面那一行括号里再套括号也收",
+      "find": "const LEAD = /^（[^（）]*）$/",
+      "replace": "const LEAD = /^（.*）$/",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-bo",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "复核者的答里写了最上面那一行也收，印进复核者答那一格",
+      "find": "    if (role === 'reviewer') fail(",
+      "replace": "    if (false) fail(",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「最上面整行一对全角括号那一行，只许在作者答里，照原样放在那一格开头」：作者收、复核者拒；半角、后面接字、前面带字、套括号、没括号都拒；写在中间或末尾都拒"
+      ]
+    },
+    {
+      "id": "M-H295-bp",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "改动、谁问两格里的竖线不转写，表被拆成多格",
+      "find": "cells.map((c, i) => cell(c, `第 ${i + 1} 格`))",
+      "replace": "cells.map((c, i) => i === 1 || i === 2 ? c : cell(c, `第 ${i + 1} 格`))",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「每一格的竖线都前面加反斜杠，一个不漏」：改动、谁问、两格答、作者怎么接各带两个竖线",
+        "追问记录一行·规矩「人给的那几格不许带换行、回车或断行符」：改动、谁问、作者怎么接两句各试",
+        "追问记录一行·规矩「本来就写着反斜杠紧跟竖线的格拒绝，不猜一种转法」：改动、谁问、两格答、作者怎么接各试；只有反斜杠、只有竖线、两者隔开的照收"
+      ]
+    },
+    {
+      "id": "M-H295-bq",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "表文件末尾没有换行也照追加，新的一行粘在上一行后面",
+      "find": "  if (!table.endsWith('\\n')) throw new Error(`${LOG_FILE} 末尾没有换行，先补上再追加`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-br",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "同一个「改动」已经记过一行还照追加，记重",
+      "find": "  if (before.rows.some(r => r[1]!.text === mine)) throw",
+      "replace": "  if (false) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bs",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行同一个参数给两次，后一个悄悄盖掉前一个",
+      "find": "    if (opts.has(k)) throw new Error(`${k} 给了不止一次`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bt",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行少了必给的参数也照跑",
+      "find": "  for (const k of known.filter(k => k !== '--reviewer')) if (!opts.has(k)) throw new Error(`少了 ${k}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bu",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行不认得的参数悄悄当成认得",
+      "find": "    if (k !== '--reply' && !known.includes(k)) throw new Error(`不认得的参数：${k}`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bv",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "命令行参数后面没给值也照收",
+      "find": "    if (v === undefined || v.startsWith('--')) throw new Error(`${k} 后面没给值`)\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bw",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "给了 --append 也不追加",
+      "find": "if (k === '--append') { append = true; continue }",
+      "replace": "if (k === '--append') { continue }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bx",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "--reply 给两次只留最后一次",
+      "find": "if (k === '--reply') { replies.push(v); continue }",
+      "replace": "if (k === '--reply') { replies.splice(0, replies.length, v); continue }",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-by",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "参数后面紧跟另一个参数时把那个参数名当成值收下",
+      "find": "if (v === undefined || v.startsWith('--')) throw",
+      "replace": "if (v === undefined) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bz",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "格数不对、行首少空格、混进说明的行也当表里的行",
+      "find": "[t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1])",
+      "replace": "true",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ca",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "拼回去时不把竖线转回反斜杠竖线，带转义竖线的行被当成写法不对",
+      "find": "cells.map(c => escapePipes(c.text))",
+      "replace": "cells.map(c => c.text)",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cb",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "表头写法不对也当照规矩写的表",
+      "find": "[t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1])",
+      "replace": "t.rows.every((cells, i) => canon(cells) === lines[i + 2])",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cc",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "接上的不止一行也照追加",
+      "find": "!after || after.rows.length !== before.rows.length + 1",
+      "replace": "!after",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cd",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "作者怎么接两头带空白也照印",
+      "find": "    if (r !== r.trim()) throw",
+      "replace": "    if (false) throw",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「作者怎么接一句两头不许有空白」：两句各试，半角空格、全角空格、制表符，句首句尾各一处，报错点名两头有空白"
+      ]
+    },
+    {
+      "id": "M-H295-ce",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "整份只有一块、这一块不是表也往下读",
+      "find": "blocks.length !== 1 || blocks[0]!.type !== 'table'",
+      "replace": "blocks.length !== 1",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-cf",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "接上以后行数没多也照往下走",
+      "find": "after.rows.length !== before.rows.length + 1",
+      "replace": "after.rows.length > before.rows.length + 1",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
     }
   ],
   "exemptions": [
