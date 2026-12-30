@@ -86,7 +86,7 @@ export const SELFCHECK_EXEMPT: Readonly<Record<string, SelfcheckExemption>> = {
   },
   // 要一轮复核落下的两份答文件，只在作者往追问记录里记一行时由人跑（ADR-295）
   'scripts/check/two-questions-row.ts': {
-    why: '两句话追问记录印一行的入口（npm run two-questions-row）：要一轮复核落下的两份答文件，只在作者往 docs/两句话追问记录.md 记一行时由人跑；拆答、拼行、推「结果」与命令行参数由需求测试组 h-two-questions-row 调同一个模块的函数守（ADR-295）',
+    why: '两句话追问记录印一行的入口（npm run two-questions-row）：只在作者往 docs/两句话追问记录.md 记一行时由人跑；入口只读文件、追加、出错以 1 退出，没有测试起它是没做（答文件造得出来）；拆答、拼行、推「结果」、追加前核表与命令行参数都在模块里，由需求测试组 h-two-questions-row 调同一个模块的函数守（ADR-295）',
     guardedBy: { group: 'h-two-questions-row', module: 'scripts/check/two-questions-row.ts' },
   },
   // 要同一棵树上两种跑法的自检输出，单进程整跑一遍十几分钟，只在 CI 上接（ADR-265）

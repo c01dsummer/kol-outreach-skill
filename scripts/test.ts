@@ -196,7 +196,7 @@ import {
 import { LESSON_DRAFT_HINT, enrichedFlag, renderHtml } from './lib/report.js'
 import { productCheckProblems } from './lib/product-check.js'
 import { checkerInput, scoreAnswers } from './check/product-check-eval.js'
-import { TIERS as tqTiers, formatRow as tqFormatRow, parseAnswers as tqParseAnswers, parseArgs as tqParseArgs, resultOf as tqResultOf } from './check/two-questions-row.js'
+import { TIERS as tqTiers, checkAppend as tqCheckAppend, formatRow as tqFormatRow, parseAnswers as tqParseAnswers, parseArgs as tqParseArgs, resultOf as tqResultOf } from './check/two-questions-row.js'
 import { categoryProblem, currentRuleVersion, lessonProblems, lessonsBoundaryNote, lessonsFile, readLessonsSeen, useLessonsDir, useSkillDir, versionState, type LessonsSeen } from './lib/lessons.js'
 import { MissingValueError, SafeHtml, escapeText, html, joinHtml, need } from './lib/safe-html.js'
 import { marked, type Token, type Tokens } from 'marked'
@@ -33202,49 +33202,88 @@ await group('h-jargon', () => {
 await group('h-two-questions-row', () => {
   harness('两句话追问记录的一行由命令照答文件原样印：两格答逐字照抄，「结果」照「作者怎么接」句首推，认不准就拒绝（ADR-295）')
   const P = (text: string) => tqParseAnswers(text, '答')
-  const throwsWith = (f: () => unknown, piece: string) => { try { f(); return 'no-throw' } catch (e) { return (e as Error).message.includes(piece) } }
-  // 拆不出来时给报错原文，不让一句断言的异常把整组带倒
+  // 拆不出来、拼不出来时把报错原文当结果交回，不让一句断言的异常把整组带倒
   const parts = (text: string) => { try { const a = P(text); return [a.lead, ...a.each] } catch (e) { return (e as Error).message } }
-  eq('追问记录一行：「问话 —— 答」两句拆开，括号里写的那一处（括号里再套括号也算）不进答，答原样留着句号', parts('我们还在原则上吗？—— 没触到。\n\n这一条违反原则吗？（对着甲那一处（含括号））—— 触到：说的话要属实，甲那一处。回报别处已列。\n'), ['', '没触到。', '触到：说的话要属实，甲那一处。回报别处已列。'])
-  eq('追问记录一行：问话加粗单占一行、答在下一行也认；标题行和加粗记号去掉', parts('# 第 1 轮复核 · 答\n\n**我们还在原则上吗？**\n没触到\n\n**这一条违反原则吗？**\n触到：乙。\n'), ['', '没触到', '触到：乙。'])
-  eq('追问记录一行：问话前面的编号记号不进前一句的答，也不进开头', parts('1. 我们还在原则上吗？—— 没触到\n\n2. 这一条违反原则吗？（对着丙）—— 没触到：丙不算\n'), ['', '没触到', '没触到：丙不算'])
+  const row = (input: Parameters<typeof tqFormatRow>[0]) => { try { return tqFormatRow(input) } catch (e) { return (e as Error).message } }
+  const has = (got: unknown, piece: string) => typeof got === 'string' && got.includes(piece)
+  eq('追问记录一行：「问话 —— 答」两句拆开，括号里写的那一处（括号里再套括号也算）不进答，答原样留着句号', parts('我们还在原则上吗？—— 没触到。\n\n这一条违反原则吗？（对着甲那一处（含括号））—— 触到：说的话要属实，甲那一处。回报别处已列。\n'),
+    ['', '没触到。', '触到：说的话要属实，甲那一处。回报别处已列。'])
+  eq('追问记录一行：答里自己带括号、括号后面又是「——」或行尾，照原样留在答里，不被当成对着哪一处吞掉', [
+    parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？（对着甲）—— 触到：属实（见乙）—— 回报别处已列\n'),
+    parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？（对着甲）—— 触到：说话属实（回报阻塞 1 已列）\n'),
+  ], [['', '没触到', '触到：属实（见乙）—— 回报别处已列'], ['', '没触到', '触到：说话属实（回报阻塞 1 已列）']])
+  eq('追问记录一行：半角括号写的那一处也认', parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？(对着甲) —— 触到：乙\n'), ['', '没触到', '触到：乙'])
+  eq('追问记录一行：问话后面的括号全角半角配不上、或这一行里没收口，报错', [
+    has(parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？（对着甲)—— 触到：乙\n'), '配不上'),
+    has(parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？（对着甲—— 触到：乙\n'), '没有收口'),
+  ], [true, true])
+  eq('追问记录一行：问话加粗单占一行、答在下一行也认；标题行和问话两边的加粗记号去掉', parts('# 第 1 轮复核 · 答\n\n**我们还在原则上吗？**\n没触到\n\n**这一条违反原则吗？**\n触到：乙。\n'), ['', '没触到', '触到：乙。'])
+  eq('追问记录一行：答里本来带的星号照原样留着', parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？—— 触到：`scripts/**/*.ts` 与 2**3\n'), ['', '没触到', '触到：`scripts/**/*.ts` 与 2**3'])
+  eq('追问记录一行：问话前面的编号记号（「1. 」「2、」）不进前一句的答，也不进开头', [
+    parts('1. 我们还在原则上吗？—— 没触到\n\n2. 这一条违反原则吗？（对着丙）—— 没触到：丙不算\n'),
+    parts('1、我们还在原则上吗？—— 没触到\n2、这一条违反原则吗？—— 没触到\n'),
+  ], [['', '没触到', '没触到：丙不算'], ['', '没触到', '没触到']])
   eq('追问记录一行：第一句问话前面的字照原样放在这一格开头；半角问号也认', parts('（读过回报后答）\n我们还在原则上吗? —— 没触到\n这一条违反原则吗？ —— 触到：丁\n'), ['（读过回报后答）', '没触到', '触到：丁'])
-  eq('追问记录一行：一句问话出现两次报错，不挑一处猜', throwsWith(() => P('我们还在原则上吗？—— 没触到\n这一条违反原则吗？—— 没触到，我们还在原则上吗？\n'), '恰好出现一次'), true)
-  eq('追问记录一行：少了一句问话报错', throwsWith(() => P('我们还在原则上吗？—— 没触到\n'), '恰好出现一次'), true)
-  eq('追问记录一行：两句问话先后反了报错', throwsWith(() => P('这一条违反原则吗？—— 没触到\n我们还在原则上吗？—— 没触到\n'), '先后反了'), true)
-  eq('追问记录一行：问话后面既没「——」也没换行报错，分不出答从哪起', throwsWith(() => P('我们还在原则上吗？没触到\n这一条违反原则吗？—— 没触到\n'), '分不出'), true)
-  eq('追问记录一行：答不止一行报错，不替人拼成一行', throwsWith(() => P('我们还在原则上吗？—— 触到：甲\n\n还有一段\n这一条违反原则吗？—— 没触到\n'), '不止一行'), true)
-  eq('追问记录一行：答是空的报错', throwsWith(() => P('我们还在原则上吗？——\n这一条违反原则吗？—— 没触到\n'), '空的'), true)
-  eq('追问记录一行：第一句问话前面的字不止一行报错', throwsWith(() => P('甲\n乙\n我们还在原则上吗？—— 没触到\n这一条违反原则吗？—— 没触到\n'), '不止一行'), true)
+  eq('追问记录一行：Windows 换行照普通换行认', parts('我们还在原则上吗？\r\n没触到\r\n这一条违反原则吗？\r\n触到：甲\r\n'), ['', '没触到', '触到：甲'])
+  eq('追问记录一行：一句问话出现两次报错，不挑一处猜', has(parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？—— 没触到，我们还在原则上吗？\n'), '恰好出现一次'), true)
+  eq('追问记录一行：少了一句问话报错', has(parts('我们还在原则上吗？—— 没触到\n'), '恰好出现一次'), true)
+  eq('追问记录一行：两句问话先后反了报错', has(parts('这一条违反原则吗？—— 没触到\n我们还在原则上吗？—— 没触到\n'), '先后反了'), true)
+  eq('追问记录一行：两句写在同一行（第二句问话不在行首）报错', has(parts('我们还在原则上吗？—— 没触到；这一条违反原则吗？—— 触到：甲\n'), '行首'), true)
+  eq('追问记录一行：问话后面既没「——」也没换行报错，分不出答从哪起', has(parts('我们还在原则上吗？没触到\n这一条违反原则吗？—— 没触到\n'), '分不出'), true)
+  eq('追问记录一行：答不止一行报错，不替人拼成一行', has(parts('我们还在原则上吗？—— 触到：甲\n\n还有一段\n这一条违反原则吗？—— 没触到\n'), '不止一行'), true)
+  eq('追问记录一行：答是空的报错', has(parts('我们还在原则上吗？——\n这一条违反原则吗？—— 没触到\n'), '空的'), true)
+  eq('追问记录一行：答不以「没触到」「触到」开头报错，不当成触到', [
+    has(parts('我们还在原则上吗？—— 在\n这一条违反原则吗？—— 没触到\n'), '开头'),
+    has(parts('我们还在原则上吗？—— 没触到\n这一条违反原则吗？—— （读过回报后答）没触到\n'), '开头'),
+  ], [true, true])
+  eq('追问记录一行：第一句问话前面的字不止一行报错', has(parts('甲\n乙\n我们还在原则上吗？—— 没触到\n这一条违反原则吗？—— 没触到\n'), '不止一行'), true)
   const base = { date: '2026-12-30', change: '#1 第 1 轮', who: 'Claude 独立复核（Fable 5.2）', step: '代码写完' }
-  // 下面拼行用的答直接写成拆好的样子，不经拆答那一步：拆答坏了只红上面那几条
+  // 拼行用的答直接写成拆好的样子，不经拆答那一步：拆答坏了只红上面那几条
   const none = { lead: '', each: ['没触到', '没触到'] as [string, string] }
+  const hit1 = { lead: '', each: ['触到：甲', '没触到'] as [string, string] }
   const hit2 = { lead: '', each: ['没触到', '触到：甲|乙'] as [string, string] }
   const led = { lead: '（读过回报后答）', each: ['没触到', '触到：丁'] as [string, string] }
   const listed = { lead: '', each: ['没触到', '没触到：丙不算'] as [string, string] }
-  eq('追问记录一行：八格照顺序拼；两格答两句用「；」连；格里的竖线前面加反斜杠', tqFormatRow({ ...base, reviewer: hit2, author: led, replies: ['—', '改在 #1 第 1 轮后'] }),
+  eq('追问记录一行：八格照顺序拼；两格答两句用「；」连；格里的竖线前面加反斜杠', row({ ...base, reviewer: hit2, author: led, replies: ['—', '改在 #1 第 1 轮后'] }),
     '| 2026-12-30 | #1 第 1 轮 | Claude 独立复核（Fable 5.2） | 代码写完 | 没触到；触到：甲\\|乙 | （读过回报后答）没触到；触到：丁 | —；改在 #1 第 1 轮后 | 改了 |')
   eq('追问记录一行：有一句以「改在」开头，结果是「改了」', tqResultOf(['—', '改在 x'], [hit2]), '改了')
   eq('追问记录一行：有触到、没有一句以「改在」开头，结果是「没改」', tqResultOf(['—', '登记 · 去向：x'], [none, hit2]), '没改')
   eq('追问记录一行：两边两句都没触到，结果是「没触到」', tqResultOf(['—', '—'], [none, none]), '没触到')
   eq('追问记录一行：答是「没触到：……」带理由的也算没触到', tqResultOf(['—', '—'], [listed]), '没触到')
-  eq('追问记录一行：没有复核者时复核者答那一格印「—」，只看作者一边', tqFormatRow({ ...base, who: '需求所有者', author: none, replies: ['—', '—'] }),
+  eq('追问记录一行：没有复核者时复核者答那一格印「—」，只看作者一边', row({ ...base, who: '需求所有者', author: none, replies: ['—', '—'] }),
     '| 2026-12-30 | #1 第 1 轮 | 需求所有者 | 代码写完 | — | 没触到；没触到 | —；— | 没触到 |')
-  eq('追问记录一行：两边都没触到的那一句，作者怎么接写了别的报错', throwsWith(() => tqFormatRow({ ...base, reviewer: none, author: none, replies: ['改在 x', '—'] }), '只能写「—」'), true)
-  eq('追问记录一行：有触到的那一句，作者怎么接写「—」报错', throwsWith(() => tqFormatRow({ ...base, reviewer: hit2, author: none, replies: ['—', '—'] }), '不能写「—」'), true)
-  eq('追问记录一行：有触到的那一句，作者怎么接不以「改在」或五档之一开头报错', throwsWith(() => tqFormatRow({ ...base, reviewer: hit2, author: none, replies: ['—', '算了'] }), '开头'), true)
-  eq('追问记录一行：五档里每一档开头都收', tqTiers.map(t => tqFormatRow({ ...base, reviewer: hit2, author: none, replies: ['—', `${t} · 去向：x`] }).endsWith('| 没改 |')), tqTiers.map(() => true))
-  eq('追问记录一行：作者怎么接不是恰好两句报错', throwsWith(() => tqFormatRow({ ...base, reviewer: none, author: none, replies: ['—'] }), '恰好两句'), true)
-  eq('追问记录一行：日期不是年-月-日报错', throwsWith(() => tqFormatRow({ ...base, date: '12-30', reviewer: none, author: none, replies: ['—', '—'] }), '年-月-日'), true)
-  eq('追问记录一行：问在哪一步不是「设计稿」「代码写完」报错', throwsWith(() => tqFormatRow({ ...base, step: '合入后', reviewer: none, author: none, replies: ['—', '—'] }), '哪一步'), true)
-  eq('追问记录一行：改动一格是空的报错', throwsWith(() => tqFormatRow({ ...base, change: ' ', reviewer: none, author: none, replies: ['—', '—'] }), '改动是空的'), true)
-  eq('追问记录一行：作者怎么接里带换行报错', throwsWith(() => tqFormatRow({ ...base, reviewer: hit2, author: none, replies: ['—', '改在 x\n还有'] }), '不止一行'), true)
+  eq('追问记录一行：问在设计稿那一步也收', row({ ...base, step: '设计稿', author: none, replies: ['—', '—'] }).endsWith('| 设计稿 | — | 没触到；没触到 | —；— | 没触到 |'), true)
+  eq('追问记录一行：两边都没触到的那一句，作者怎么接写了别的报错', has(row({ ...base, reviewer: none, author: none, replies: ['改在 x', '—'] }), '只能写「—」'), true)
+  eq('追问记录一行：逐句看触没触到 —— 只有第一句触到时，第二句写「改在」报错', has(row({ ...base, reviewer: hit1, author: none, replies: ['改在 x', '改在 y'] }), '第 2 句两边都没触到'), true)
+  eq('追问记录一行：有触到的那一句，作者怎么接写「—」报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '—'] }), '不能写「—」'), true)
+  eq('追问记录一行：有触到的那一句，作者怎么接不以「改在」或五档之一开头报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '算了'] }), '开头'), true)
+  eq('追问记录一行：五档里每一档开头都收', tqTiers.map(t => row({ ...base, reviewer: hit2, author: none, replies: ['—', `${t} · 去向：x`] }).endsWith('| 没改 |')), tqTiers.map(() => true))
+  eq('追问记录一行：作者怎么接里带「；」报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '改在 x；另外登记'] }), '分句'), true)
+  eq('追问记录一行：作者怎么接不是恰好两句报错', has(row({ ...base, reviewer: none, author: none, replies: ['—'] }), '恰好两句'), true)
+  eq('追问记录一行：日期不是年-月-日、或不是日历上有的那一天，报错', [
+    has(row({ ...base, date: '12-30', author: none, replies: ['—', '—'] }), '年-月-日'),
+    has(row({ ...base, date: '2026-12-30 早', author: none, replies: ['—', '—'] }), '年-月-日'),
+    has(row({ ...base, date: '2026-13-45', author: none, replies: ['—', '—'] }), '日历'),
+  ], [true, true, true])
+  eq('追问记录一行：问在哪一步不是「设计稿」「代码写完」报错', has(row({ ...base, step: '合入后', reviewer: none, author: none, replies: ['—', '—'] }), '哪一步'), true)
+  eq('追问记录一行：改动、谁问一格是空的报错', [
+    has(row({ ...base, change: ' ', author: none, replies: ['—', '—'] }), '改动是空的'),
+    has(row({ ...base, who: '', author: none, replies: ['—', '—'] }), '谁问是空的'),
+  ], [true, true])
+  eq('追问记录一行：作者怎么接里带换行报错', has(row({ ...base, reviewer: hit2, author: none, replies: ['—', '改在 x\n还有'] }), '不止一行'), true)
+  const table = '| 日期 | 改动 |\n|---|---|\n| 2026-12-30 | #1 第 1 轮 | a |\n'
+  const caught = (f: () => void) => { try { f(); return 'ok' } catch (e) { return (e as Error).message } }
+  eq('追问记录一行：追加前核表 —— 末尾没换行、同一个「改动」已记过都报错，别的照收', [
+    has(caught(() => tqCheckAppend(table.trimEnd(), '| 2026-12-30 | #1 第 2 轮 | b |')), '末尾没有换行'),
+    has(caught(() => tqCheckAppend(table, '| 2026-12-31 | #1 第 1 轮 | b |')), '已经有'),
+    caught(() => tqCheckAppend(table, '| 2026-12-30 | #1 第 2 轮 | b |')),
+  ], [true, true, 'ok'])
   eq('追问记录一行：命令行参数 --reply 收两次、--append 认得', (() => { const r = tqParseArgs(['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a', '--reply', '—', '--reply', '改在 x', '--append']); return [r.replies, r.append, r.opts.has('--reviewer')] })(), [['—', '改在 x'], true, false])
   eq('追问记录一行：命令行参数不认得的、给了两次的、少了的都报错', [
-    throwsWith(() => tqParseArgs(['--nope', 'x']), '不认得'),
-    throwsWith(() => tqParseArgs(['--date', 'd', '--date', 'e']), '不止一次'),
-    throwsWith(() => tqParseArgs(['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's']), '少了 --author'),
-    throwsWith(() => tqParseArgs(['--date']), '没给值'),
+    has(caught(() => tqParseArgs(['--nope', 'x'])), '不认得'),
+    has(caught(() => tqParseArgs(['--date', 'd', '--date', 'e'])), '不止一次'),
+    has(caught(() => tqParseArgs(['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's'])), '少了 --author'),
+    has(caught(() => tqParseArgs(['--date'])), '没给值'),
   ], [true, true, true, true])
 })
 
