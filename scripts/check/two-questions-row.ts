@@ -11,7 +11,7 @@
  *     --step 代码写完 --reviewer <复核者的答文件> --author <作者答文件> --reply '—' --reply '改在 #630 第 1 轮后' [--append]
  *   需求所有者自己问、没有复核者的那种行，不给 --reviewer，复核者答那一格印「—」。
  *
- * 认不准就拒绝、不猜：答文件里两句问话各要恰好出现一次、先后对、各在行首，括号按配对认，后面跟「——」或换行；一句的答不止一行、不以「没触到」「触到」开头都拒绝；
+ * 认不准就拒绝、不猜：答文件只认一种写法（两行「问话 —— 答」，见 parseAnswers），别的写法一律拒绝；
  * 「作者怎么接」两句的写法要和答对得上（两边都没触到的那一句只能是「—」，有触到的那一句不能是「—」，
  * 不是「—」的要以「改在」或五档里的一档开头）。
  */
@@ -31,76 +31,36 @@ export interface Answers {
   each: [string, string]
 }
 
-/** 问话两种写法都认：全角问号与半角问号（ADR-272「问号全角半角不论」） */
-const questionAt = (text: string, q: string, from: number): number[] => {
-  const hits: number[] = []
-  for (const form of [q, q.replace('？', '?')]) {
-    let i = text.indexOf(form, from)
-    while (i !== -1) { hits.push(i); i = text.indexOf(form, i + 1) }
-  }
-  return hits.sort((a, b) => a - b)
-}
-
-/** 问话所在那一行、问话前面只许有编号记号（「1. 」「2、」）和加粗记号：是排版，不是答的一部分 */
-const LINE_PREFIX = /^[ \t]*(\d+[.、][ \t]*)?(\*\*)?$/
-const PAIRS: Record<string, string> = { '（': '）', '(': ')' }
-
-const lineStart = (text: string, at: number): number => text.lastIndexOf('\n', at - 1) + 1
-
-/** text[at] 是左括号：按配对找到它的右括号（全角配全角、半角配半角，可以套），返回右括号后面那一位；同一行里配不上就拒绝 */
-function afterParen(text: string, at: number, fail: (why: string) => never): number {
-  const want: string[] = []
-  for (let k = at; k < text.length && text[k] !== '\n'; k++) {
-    const c = text[k]
-    if (c in PAIRS) want.push(PAIRS[c])
-    else if (c === '）' || c === ')') {
-      if (want.pop() !== c) fail('括号全角半角配不上')
-      if (want.length === 0) return k + 1
-    }
-  }
-  return fail('括号在这一行里没有收口')
-}
-
 /**
- * 一份答文件拆成两句的答。who 只用在报错里。
+ * 答文件只认一种写法（ADR-295 第二版，ADR-272 第一节）：
  *
- * 认三种落法（仓库外现有的答文件都是这几种）：「问话 —— 答」同一行；「问话（对着哪一处）—— 答」；问话单占一行（常加粗）、答在下一行。
- * 每句问话要在行首（前面只许有编号记号、加粗记号）；问话后面的括号按配对认，再往后只许是加粗记号的收口、「——」或换行。
- * 去掉的只有问话本身、它前后的编号与加粗记号和那个括号；答里本来带的字（星号、括号、破折号）一个不动。
- * Markdown 标题行去掉；第一句问话前面剩下的字（如「（读过回报后答）」）照原样放在这一格开头。
- * 每句的答要以「没触到」或「触到」开头（ADR-272 第一节二选一）。
+ *   （读过回报后答）                ← 只有作者答、而且答之前读过另外两份时才有这一行；整行是一对全角括号
+ *   我们还在原则上吗？ —— <答>
+ *   这一条违反原则吗？ —— <答>
+ *
+ * 问话照原文（问号全角半角都认），「——」两边的空白可有可无，答以「没触到」或「触到：」开头。空行不算一行；每行两头的空白（含 Windows 换行留下的回车、文件头的字节序记号）去掉。
+ * 别的写法（标题、编号、加粗、问话后面加括号写对着哪一处、问话和答分两行、答分几行）一律拒绝：命令不替人认哪些字是排版，
+ * 也就不删任何字 —— 表里那一格就是这一行破折号后面的字。
  */
+const ANSWER = /^(没触到([。；：:，,].*)?|触到：.+)$/
+const LEAD = /^（[^（）]*）$/
+
 export function parseAnswers(text: string, who: string): Answers {
-  const clean = text.replace(/\r\n/g, '\n')
-  const at = QUESTIONS.map(q => questionAt(clean, q, 0))
-  QUESTIONS.forEach((q, i) => {
-    if (at[i].length !== 1) throw new Error(`${who}：「${q}」要恰好出现一次，实际 ${at[i].length} 次`)
-  })
-  const [a, b] = [at[0][0], at[1][0]]
-  if (a > b) throw new Error(`${who}：两句问话先后反了`)
-  QUESTIONS.forEach((q, i) => {
-    const p = [a, b][i]
-    if (!LINE_PREFIX.test(clean.slice(lineStart(clean, p), p))) throw new Error(`${who}：「${q}」要在行首（前面只许有编号记号、加粗记号）`)
-  })
-  const body = (start: number, end: number, q: string): string => {
-    const fail = (why: string): never => { throw new Error(`${who}：「${q}」${why}`) }
-    let k = start + q.length
-    while (clean[k] === ' ' || clean[k] === '\t') k++
-    if (clean[k] in PAIRS) k = afterParen(clean, k, fail)
-    if (clean.startsWith('**', k)) k += 2
-    while (clean[k] === ' ' || clean[k] === '\t') k++
-    if (clean.startsWith('——', k)) k += 2
-    else if (clean[k] === '\n') k += 1
-    else fail('后面既没有「——」也没换行，分不出哪里是答')
-    const answer = clean.slice(k, end).trim()
-    if (answer === '') fail('的答是空的')
-    if (answer.includes('\n')) fail('的答不止一行，表里一格装不下，先把答文件改成一行')
-    if (!answer.startsWith('没触到') && !answer.startsWith('触到')) fail('的答要以「没触到」或「触到」开头（「（读过回报后答）」只能写在第一句问话之前）')
-    return answer
-  }
-  const lead = clean.slice(0, lineStart(clean, a)).split('\n').filter(l => !/^\s*#/.test(l)).join('\n').trim()
-  if (lead.includes('\n')) throw new Error(`${who}：第一句问话前面的字不止一行`)
-  return { lead, each: [body(a, lineStart(clean, b), QUESTIONS[0]), body(b, clean.length, QUESTIONS[1])] }
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l !== '')
+  const fail = (why: string): never => { throw new Error(`${who}：${why}（答文件要写成两行「问话 —— 答」，见 ADR-272 第一节）`) }
+  let lead = ''
+  if (lines.length === 3 && LEAD.test(lines[0])) lead = lines.shift()!
+  if (lines.length !== 2) fail(`除空行${lead === '' ? '和最上面那一行「（…）」' : ''}外要恰好两行，实际 ${lines.length} 行`)
+  const each = QUESTIONS.map((q, i) => {
+    const line = lines[i]
+    const form = [q, q.replace('？', '?')].find(f => line.startsWith(f))
+    if (form === undefined) return fail(`第 ${i + 1} 行要以「${q}」开头：${line}`)
+    const m = /^[ \t]*——[ \t]*(.*)$/.exec(line.slice(form.length))
+    if (m === null) return fail(`「${q}」后面要紧跟「——」：${line}`)
+    if (!ANSWER.test(m[1])) return fail(`「${q}」的答要以「没触到」或「触到：」开头：${m[1]}`)
+    return m[1]
+  }) as [string, string]
+  return { lead, each }
 }
 
 const touched = (answer: string): boolean => !answer.startsWith('没触到')
@@ -135,7 +95,10 @@ export function formatRow(input: RowInput): string {
   const day = new Date(Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])))
   if (day.toISOString().slice(0, 10) !== input.date) throw new Error(`日期不是日历上有的那一天：${input.date}`)
   if (!(STEPS as readonly string[]).includes(input.step)) throw new Error(`问在哪一步只能是「设计稿」或「代码写完」：${input.step}`)
-  for (const [v, name] of [[input.change, '改动'], [input.who, '谁问']] as const) if (v.trim() === '') throw new Error(`${name}是空的`)
+  for (const [v, name] of [[input.change, '改动'], [input.who, '谁问']] as const) {
+    if (v.trim() === '') throw new Error(`${name}是空的`)
+    if (v !== v.trim()) throw new Error(`${name}两头有空白，核「已经记过」时会对不上`)
+  }
   if (input.replies.length !== 2) throw new Error(`作者怎么接要恰好两句（每句问话一句），实际 ${input.replies.length} 句`)
   const sides = input.reviewer === undefined ? [input.author] : [input.reviewer, input.author]
   input.replies.forEach((r, i) => {
@@ -159,6 +122,8 @@ export function formatRow(input: RowInput): string {
 /** 追加前核表文件：末尾要有换行；同一个「改动」已经记过一行就拒绝，不记重 */
 export function checkAppend(table: string, row: string): void {
   if (!table.endsWith('\n')) throw new Error(`${LOG_FILE} 末尾没有换行，先补上再追加`)
+  const last = table.slice(0, -1).split('\n').at(-1) ?? ''
+  if (!last.startsWith('| ')) throw new Error(`${LOG_FILE} 最后一行不是表里的行（末尾有空行或别的字），追加的那一行会落在表外`)
   const change = (line: string) => line.split(' | ')[1]
   const mine = change(row)
   if (table.split('\n').some(l => l.startsWith('| ') && change(l) === mine)) throw new Error(`${LOG_FILE} 里已经有「${mine}」那一行`)
