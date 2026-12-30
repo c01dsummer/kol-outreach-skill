@@ -139,6 +139,19 @@ attachAssessments(creators, enrichment)
 // 算分 → 分层 → 受众降权 → 排序。管线在 lib/pipeline.ts
 creators = rankCreators(creators, state.market)
 creators = sortForReviewOutput(creators)
+// 两份表格先算好再写任何东西：表格里引用的别处拼好的文字（发现来源、样本范围）缺了值会拒绝（ADR-294），
+// 拒在这里，名单、表格、记忆、报告都还没动，和报告缺值一样退 2、点名那一格
+let csvRows: ReturnType<typeof toReviewRow>[]
+let sheets: Sheet[]
+try {
+  csvRows = creators.map(toReviewRow)
+  sheets = buildSheets(creators, { mode: 'review' }) as Sheet[]
+} catch (e) {
+  if (!(e instanceof MissingValueError)) throw e
+  console.error(e.message)
+  console.error('名单（creators.json）、表格（kol.csv、kol.xlsx）、联系记忆、meta.json 与 report.html 都没动，上一份原样留着；先查名单、任务文件（task.json）、增强结果（enrichment.json）里这一项为什么缺。')
+  process.exit(EXIT.input)
+}
 try { reviews.save(new Date().toISOString()) }
 catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(EXIT.save) }
 try {
@@ -148,7 +161,7 @@ persistListAndStatus(dir, state, creators, memoryStatus)
 // ---------- CSV（单表，供脚本与其他工具消费）----------
 const csvPath = join(dir, 'kol.csv')
 try {
-writeCsv(csvPath, [...REVIEW_HEADERS], creators.map(toReviewRow))
+writeCsv(csvPath, [...REVIEW_HEADERS], csvRows)
 } catch (e) { saveFailed(e) }
 
 // ---------- XLSX（分 sheet，供人快速切换）----------
@@ -156,7 +169,7 @@ writeCsv(csvPath, [...REVIEW_HEADERS], creators.map(toReviewRow))
 // CSV 给机器读，xlsx 给人看。CSV 里可能被当成公式的文字格多一个 '（D5.c），要逐字原值的读 xlsx。
 const xlsxPath = join(dir, 'kol.xlsx')
 try {
-writeXlsx(xlsxPath, buildSheets(creators, { mode: 'review' }) as Sheet[])
+writeXlsx(xlsxPath, sheets)
 } catch (e) { saveFailed(e) }
 
 // ---------- 存进邮箱用的逐封清单（U14，ADR-266）----------

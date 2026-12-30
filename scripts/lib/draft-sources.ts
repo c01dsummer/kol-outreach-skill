@@ -16,6 +16,7 @@
  * **只标不拦**：结果只进评审 HTML，草稿一个字节不改（P2.b），也不让导出失败。
  */
 import { captionState, type CaptionState } from './post-caption.js'
+import { need } from './safe-html.js'
 
 /** 能当出处的：博主自己写的文字、任务里已证实的产品事实、发件人自己的话。Agent 评审里记的观察与证据是 Agent 自己的话，不算。 */
 export const DRAFT_SOURCE_KINDS = ['bio', 'post', 'nickname', 'product', 'self'] as const
@@ -247,16 +248,20 @@ export function draftSourceItems(
 
 /** 一条结果在报告里的写法。 */
 export function draftSourceText(item: DraftSourceItem): string {
+  // 每一项缺了（或出处种类认不得）就拒绝、点名是哪一项，不印成 undefined（ADR-294）
+  const draft = need(item.draft, '开发信逐行出处里信里那一段')
+  const from = (k: QuotedKind) => need(KIND_LABEL[k], `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)
+  const quote = (q: string) => need(q, `开发信逐行出处「${draft}」登记的原文`)
   switch (item.status) {
-    case 'matched': return `「${item.draft}」← ${KIND_LABEL[item.from]}原文「${item.quote}」`
+    case 'matched': return `「${draft}」← ${from(item.from)}原文「${quote(item.quote)}」`
     case 'quote_missing': return item.from === 'product'
-      ? `「${item.draft}」← 产品事实原文「${item.quote}」（原文对不上：任务里已证实的产品事实没有这段）`
-      : `「${item.draft}」← ${KIND_LABEL[item.from]}原文「${item.quote}」（原文对不上：他的${KIND_LABEL[item.from]}里没有这段）`
-    case 'not_queried': return `「${item.draft}」← ${KIND_LABEL[item.from]}原文「${item.quote}」（对不了，没查过：他的${KIND_LABEL[item.from]}没取回来）`
-    case 'self': return item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ? `「${item.draft}」` : `「${item.draft}」（${PURPOSE_LABEL[item.purpose]}）`
-    case 'not_in_draft': return `「${item.draft}」（登记了出处，但信里已经没有这段）`
-    case 'partial': return `「${item.draft}」（只登记了其中一段，没登记的：「${item.rest}」）`
-    case 'unregistered': return `「${item.draft}」（没登记出处）`
+      ? `「${draft}」← 产品事实原文「${quote(item.quote)}」（原文对不上：任务里已证实的产品事实没有这段）`
+      : `「${draft}」← ${from(item.from)}原文「${quote(item.quote)}」（原文对不上：他的${from(item.from)}里没有这段）`
+    case 'not_queried': return `「${draft}」← ${from(item.from)}原文「${quote(item.quote)}」（对不了，没查过：他的${from(item.from)}没取回来）`
+    case 'self': return item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ? `「${draft}」` : `「${draft}」（${PURPOSE_LABEL[item.purpose]}）`
+    case 'not_in_draft': return `「${draft}」（登记了出处，但信里已经没有这段）`
+    case 'partial': return `「${draft}」（只登记了其中一段，没登记的：「${need(item.rest, `开发信逐行出处「${draft}」没登记的那一段`)}」）`
+    case 'unregistered': return `「${draft}」（没登记出处）`
   }
 }
 

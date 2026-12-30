@@ -171,7 +171,9 @@ import {
   INSTAGRAM_HASHTAG_ENDPOINT, TIKTOK_POSTS_ENDPOINT, TikHub, TikHubError, fillEmail, isInstagramVideo, parseInstagramHashtagPage, pickList,
 } from './providers/tikhub.js'
 import { esc, writeCsv } from './lib/csv.js'
-import { HEADERS, toRow, cell, sortForOutput, buildSheets } from './lib/rows.js'
+import { HEADERS, toRow, cell, sortForOutput, buildSheets, sampleScopeText } from './lib/rows.js'
+import { taskLabel } from './lib/task-label.js'
+import { draftSourceText } from './lib/draft-sources.js'
 import * as reviewRowsApi from './lib/rows.js'
 import { writeXlsx } from './lib/xlsx.js'
 import { readFileSync as rf, unlinkSync as ul, renameSync, accessSync, constants as fsConstants } from 'node:fs'
@@ -238,6 +240,7 @@ export const covered = new Set<string>()
 // 只给已核对独立性的块开放子集。登记顺序就是它们在完整测试中的原顺序；
 // 其余块仍只在完整运行中执行。依赖写在这一份登记里，选跑由 wanted 展开闭包。
 const GROUPS: readonly Group[] = [
+  { id: 'p1n-text-pieces', needs: [] },
   { id: 'p1-missing-values', needs: [] },
   { id: 'p1-profile-state', needs: [] },
   { id: 'p1-plays', needs: [] },
@@ -710,6 +713,50 @@ const assessedAccount = (
 }
 
 // ─────────────────────────── 红线 ───────────────────────────
+
+await group('p1n-text-pieces', () => {
+suite('P1', '报告与表格引用的别处拼好的文字，取值缺了就拒绝、点名那一项，不印成 undefined（P1.n，ADR-294）')
+{
+  // 期望照需求写：齐全的照原样拼（写死的字），缺哪一项就抛 MissingValueError、where 点名那一项；不借被测函数算期望
+  const said = (run: () => string): string => {
+    try { return `印：${run()}` } catch (e) { return e instanceof MissingValueError ? `拒：${e.where}` : `别的错：${e instanceof Error ? e.message : String(e)}` }
+  }
+  const src = { platform: 'tiktok', handle: 'ana', keyword: 'travel charger', dimension: 'scene', endpoint: '/api/v1/tiktok/app/v3/fetch_video_search_result' } as DiscoverySource
+  const without = <T extends object>(o: T, k: string) => { const c = { ...o } as Record<string, unknown>; delete c[k]; return c as T }
+  eq('P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得也拒；两条里第二条缺的点名第 2 条', [
+    said(() => formatDiscoverySources([src])),
+    ...['platform', 'handle', 'keyword', 'dimension'].map(k => said(() => formatDiscoverySources([without(src, k)]))),
+    said(() => formatDiscoverySources([{ ...src, endpoint: '/api/v1/nope' as never }])),
+    said(() => formatDiscoverySources([src, { ...src, keyword: null as never }])),
+  ], [
+    '印：TikTok 视频搜索 · tiktok:@ana · travel charger · scene',
+    '拒：发现来源第 1 条的平台', '拒：发现来源第 1 条的账号', '拒：发现来源第 1 条的关键词', '拒：发现来源第 1 条的维度',
+    '拒：发现来源第 1 条的接口（认不得或缺了）', '拒：发现来源第 2 条的关键词',
+  ])
+  const gone = (reason: unknown) => ({ platform: 'tiktok', handle: 'ana', sample: { status: 'unavailable', reason, source: { kind: 'public_api', provider: 'tikhub' }, observed_at: '2026-10-01T00:00:00Z' } }) as never
+  eq('P1.n 样本范围：不可用时带原因照拼；原因缺了（undefined、null）拒并点名', [said(() => sampleScopeText(gone('private_account'))), said(() => sampleScopeText(gone(undefined))), said(() => sampleScopeText(gone(null)))],
+    ['印：不可用:private_account', '拒：样本范围里不可用的原因', '拒：样本范围里不可用的原因'])
+  const task = { keyword: 'travel charger', dimension: 'scene', platform: 'tiktok' } as SearchTask
+  eq('P1.n 任务序号那一句：齐全照拼；缺维度、平台、关键词各拒并点名第几个任务的哪一项', [
+    said(() => taskLabel(task, 2)), ...['dimension', 'platform', 'keyword'].map(k => said(() => taskLabel(without(task, k), 2))),
+  ], ['印：任务 3 · scene · tiktok · 关键词「travel charger」', '拒：任务 3 的维度', '拒：任务 3 的平台', '拒：任务 3 的关键词'])
+  const it = (o: object) => o as never
+  eq('P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类、没登记的那一段缺了各拒并点名', [
+    said(() => draftSourceText(it({ status: 'matched', draft: 'Hi Ana', from: 'nickname', quote: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'partial', draft: 'Hi Ana', rest: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'unregistered', draft: undefined }))),
+    said(() => draftSourceText(it({ status: 'matched', draft: 'Hi Ana', from: 'nickname', quote: undefined }))),
+    said(() => draftSourceText(it({ status: 'not_queried', draft: 'Hi Ana', from: 'weird', quote: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'quote_missing', draft: 'Hi Ana', from: 'product', quote: null }))),
+    said(() => draftSourceText(it({ status: 'partial', draft: 'Hi Ana', rest: undefined }))),
+  ], [
+    '印：「Hi Ana」← 昵称原文「Ana」', '印：「Hi Ana」（只登记了其中一段，没登记的：「Ana」）',
+    '拒：开发信逐行出处里信里那一段', '拒：开发信逐行出处「Hi Ana」登记的原文', '拒：开发信逐行出处「Hi Ana」的出处种类（认不得或缺了）',
+    '拒：开发信逐行出处「Hi Ana」登记的原文', '拒：开发信逐行出处「Hi Ana」没登记的那一段',
+  ])
+  criterion('P1.n')
+}
+})
 
 await group('p1-missing-values', () => {
 suite('P1', '缺失数据不得用默认值填充')
@@ -12279,6 +12326,15 @@ suite('P1', '报告里本该总有的格缺了：真起 render，退 2、点名�
     eq('P1.n 入口：名单里有人缺昵称时 render 以退出码 2 结束', nick.status, 2)
     ok('P1.n 入口：缺昵称时 stderr 说报告没有生成并点名昵称和账号', nick.stderr.includes('报告没有生成') && nick.stderr.includes('昵称') && nick.stderr.includes('p1nnick'))
     ok('P1.n 入口：缺昵称时 report.html 与 meta.json 都还是上一份', nick.report === OLD_REPORT && nick.meta === OLD_META)
+    // ADR-294：表格与报告里引用的别处拼好的文字（这里是发现来源）缺了值也拒绝；拒在任何写入之前，名单与表格也不动
+    const srcOf = (over: object) => ({ ...person('p1nsrc'), discovery_sources: [{ platform: 'tiktok', handle: 'p1nsrc', keyword: 'portable charger', dimension: 'category', endpoint: '/api/v1/tiktok/app/v3/fetch_video_search_result', ...over }] })
+    const srcFine = render('p1n-src-ok', [srcOf({})])
+    eq('P1.n 入口：发现来源齐全时 render 以 0 结束（下面一条的阳性对照）', srcFine.status, 0)
+    const { keyword: _k, ...noKeyword } = srcOf({}).discovery_sources[0]
+    const src = render('p1n-src', [{ ...person('p1nsrc'), discovery_sources: [noKeyword] }])
+    const wrote = (name: string) => ['kol.csv', 'kol.xlsx'].filter(f => existsSync(join(root, name, f)))
+    eq('P1.n 入口：发现来源缺关键词时 render 以退出码 2 结束、stderr 点名发现来源第 1 条的关键词、两份表格都没写、report.html 与 meta.json 都还是上一份',
+      [src.status, src.stderr.includes('发现来源第 1 条的关键词'), wrote('p1n-src'), src.report === OLD_REPORT && src.meta === OLD_META], [2, true, [], true])
     const { profile_url: _u, ...noUrl } = person('p1nurl')
     const url = render('p1n-url', [noUrl])
     eq('P1.n 入口：名单里有人缺主页链接时 render 以退出码 2 结束', url.status, 2)
