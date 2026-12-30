@@ -118,6 +118,7 @@ import {
 import { FACT_TABLE_FROM, FACT_TABLE_HEAD, OLD_GAPS, cellsOf, factTableFaults, oldNumberFaults } from './check/adr-fact-table.js'
 import { HEADER_FROM, REQUIRED_FIELDS, VERDICTS, headerFaults } from './check/adr-header.js'
 import { PLAIN_INDEX_FILE, PLAIN_INDEX_HEAD, plainIndexFaults, statedOpen } from './check/adr-plain-index.js'
+import { ARCH_FILE, moduleTableFaults } from './check/module-table.js'
 import {
   type ChainCommit, DOCS_BLOCK, type ReviewComment, type Round, type Spot, WAIVER_TABLE_HEAD, WHOLE_FILE, type Waiver as SpotWaiver,
   chainFrom, changedRecords, freshWaivers, codeSpots, docSpots, hitsOf, positionIn, roundsOf, sameSpot, spotText, spotsOf, waiversOf,
@@ -475,6 +476,7 @@ const GROUPS: readonly Group[] = [
   { id: 'h-adr-fact-table', needs: [] },
   { id: 'h-adr-header', needs: [] },
   { id: 'h-review-links', needs: [] },
+  { id: 'h-module-table', needs: [] },
   { id: 'h-adr-plain-index', needs: [] },
   { id: 'h-jargon', needs: [] },
   { id: 'h-main-costs-entry', needs: [] },
@@ -31769,6 +31771,9 @@ await group('h-adr-sync-entry', () => {
     toy.write(`docs/adr/${PLAIN_INDEX_FILE}`, [PLAIN_INDEX_HEAD, '|---|---|---|---|', '| ADR-01 | 甲 | 无 | 无 |', ''].join('\n'))
     const review = '见 [索引](docs/adr/README.md#索引)\n'
     toy.write('REVIEW.md', review)
+    const arch = '# 架构\n\n## 模块锚点表\n\n| 模块 | 说明 |\n|---|---|\n| `scripts/a.ts` | 甲 |\n'
+    toy.write(ARCH_FILE, arch)
+    toy.write('scripts/a.ts', 'export {}\n')
     const reg = more('reg'), empty = join(reg, 'empty.json'), missing = join(reg, 'missing.json')
     writeFileSync(empty, '[]')
     writeFileSync(missing, JSON.stringify([{ binds: 'ADR-01 第 9 行', kind: '欠条', name: '不在', pin: '0000000000000000',
@@ -31781,10 +31786,14 @@ await group('h-adr-sync-entry', () => {
     toy.write('REVIEW.md', review + '另见 [不在](nope.md)\n')
     const pointer = run('--conditions', empty)
     toy.write('REVIEW.md', review)
+    toy.write('scripts/b.ts', 'export {}\n')
+    const unlisted = run('--conditions', empty)
+    rmSync(join(toy.dir, 'scripts/b.ts'))
     eq('决策记录同步的入口：回写成功、打出回写了，以 0 退出；换的登记表绑了台账里没有的记法、量的文件不在，报到标准错误、以 1 退出',
       [written.status, written.stdout.includes('✓ 决策记录：索引与历史文件指纹已回写'), written.stderr.startsWith(`用的是换过的登记表 ${empty}`),
         faulty.status, faulty.stderr.includes('条件探针「不在」（绑 ADR-01 第 9 行）：台账里没有这个记法'), faulty.stderr.includes('：文件 nope.txt 不在')], [0, true, true, 1, true, true])
     eq('决策记录同步的入口：只有 REVIEW.md 的链接指不到，报到标准错误、以 1 退出（ADR-271）', [pointer.status, pointer.stderr.includes('REVIEW.md 第 2 行的链接指不到：Cannot find file `nope.md`')], [1, true])
+    eq('决策记录同步的入口：只有 scripts/ 下一个 .ts 不在锚点表里，报到标准错误、以 1 退出（ADR-292）', [unlisted.status, unlisted.stderr.includes('scripts/b.ts 在 docs/ARCHITECTURE.md「模块锚点表」里没有一行')], [1, true])
     const unreadable = run('--conditions', join(reg, '不在.json'))
     eq('决策记录同步的入口：换的登记表读不出，以 2 退出、什么都不比', [unreadable.status, unreadable.stdout, unreadable.stderr.includes('读不出或不是 JSON')], [2, '', true])
     // 分支上删了主干钉过的历史文件、也删了本树的指纹表：本树什么都比不出来、自己是过的，只有拿主干上那份比才红
@@ -33075,6 +33084,55 @@ await group('h-review-links', async () => {
     rmSync(join(root, 'REVIEW.md'))
     const none = await reviewLinkFaults(root)
     eq('评审须知链接：REVIEW.md 读不到报红', [none.length, none[0]?.includes('读不到')], [1, true])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+await group('h-module-table', () => {
+  harness('架构说明的模块锚点表两头都在：scripts/ 下每个 .ts 表里有一行，表里每行的路径磁盘上在（ADR-292）')
+  const root = mkdtempSync(join(tmpdir(), 'kol-module-table-'))
+  try {
+    mkdirSync(join(root, 'docs'), { recursive: true })
+    mkdirSync(join(root, 'scripts', 'lib'), { recursive: true })
+    mkdirSync(join(root, 'scripts', 'pack', 'deep'), { recursive: true })
+    writeFileSync(join(root, 'scripts', 'a.ts'), '')
+    writeFileSync(join(root, 'scripts', 'lib', 'b.ts'), '')
+    writeFileSync(join(root, 'scripts', 'pack', 'deep', 'c.ts'), '')
+    writeFileSync(join(root, 'scripts', 'lib', 'd.json'), '{}')
+    writeFileSync(join(root, 'scripts', 'lib', 'e.ts.bak'), '')
+    const head = ['# 架构', '', '## 模块锚点表', '', '| 模块 | 说明 |', '|---|---|']
+    const rows = ['| `scripts/a.ts` | 甲 |', '| `scripts/lib/b.ts` | 乙 |', '| `scripts/pack/` | 丙 |']
+    const check = (...lines: string[]) => { writeFileSync(join(root, ARCH_FILE), lines.join('\n') + '\n'); return moduleTableFaults(root) }
+    const one = (piece: string, ...lines: string[]) => { const r = check(...lines); return [r.length, r[0]?.includes(piece)] }
+    eq('模块锚点表：每个 .ts 都有一行、每行路径都在时不报；以「/」结尾的目录行管住它下面任意深的 .ts；.json 没写不报', check(...head, ...rows), [])
+    eq('模块锚点表：表后面另一节里的表不算', check(...head, ...rows, '', '## 别的', '', '| 模块 | 说明 |', '|---|---|', '| `scripts/nope.ts` | 无 |'), [])
+    eq('模块锚点表：一个 .ts 没有一行报红', one('scripts/lib/b.ts 在 docs/ARCHITECTURE.md「模块锚点表」里没有一行', ...head, rows[0], rows[2]), [1, true])
+    eq('模块锚点表：目录下的 .ts 只有更深的目录行管得到，换成别的目录行就报红', one('scripts/pack/deep/c.ts 在', ...head, rows[0], rows[1], '| `scripts/lib/` | 丁 |'), [1, true])
+    eq('模块锚点表：表里写的文件磁盘上没有报红', one('scripts/gone.ts 那一行，磁盘上没有这个文件', ...head, ...rows, '| `scripts/gone.ts` | 无 |'), [1, true])
+    eq('模块锚点表：表里写的目录磁盘上没有报红', one('scripts/gone/ 那一行，磁盘上没有这个目录', ...head, ...rows, '| `scripts/gone/` | 无 |'), [1, true])
+    eq('模块锚点表：以「/」结尾的写成了文件报红', one('scripts/a.ts/ 以「/」结尾，磁盘上却不是目录', ...head, ...rows, '| `scripts/a.ts/` | 无 |'), [1, true])
+    eq('模块锚点表：目录没以「/」结尾报红', one('scripts/lib 磁盘上是目录', ...head, ...rows, '| `scripts/lib` | 无 |'), [1, true])
+    eq('模块锚点表：同一路径写了两行报红', one('scripts/a.ts 写了不止一行', ...head, ...rows, rows[0]), [1, true])
+    eq('模块锚点表：第一格的路径带空白报红', one('第一格不是一段反引号括起来的路径：`scripts/a .ts`', ...head, ...rows, '| `scripts/a .ts` | 无 |'), [1, true])
+    eq('模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试', ['./scripts/', './scripts/a.ts', 'scripts/../scripts/a.ts', '/scripts/a.ts', 'scripts//a.ts', 'scripts/./a.ts'].map(p => one(`${p} 要写成从仓库根起的路径`, ...head, ...rows, `| \`${p}\` | 无 |`)), Array(6).fill([1, true]))
+    eq('模块锚点表：第一格不是一段反引号路径报红', one('第一格不是一段反引号括起来的路径：scripts/x.ts', ...head, ...rows, '| scripts/x.ts | 无 |'), [1, true])
+    // 表中间空一行：空行后面那几行在页面上已经不是表了，检查跟页面一样不认它们
+    eq('模块锚点表：表中间空一行，后面那几行不算表里的行，它们管的 .ts 报红', one('scripts/pack/deep/c.ts 在', ...head, rows[0], rows[1], '', rows[2]), [1, true])
+    eq('模块锚点表：没有那一节报红', one('没有标题正好是「模块锚点表」的二级标题', '# 架构', '', '## 别的', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    // 后面另一节有表：那一节自己没有表时，取到别节的表就会露出来
+    eq('模块锚点表：那一节里没有表报红，后面别的节里的表不顶替', one('那一节里没有表', '# 架构', '', '## 模块锚点表', '', '只有字', '', '## 别的', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    eq('模块锚点表：标题是三级的不算那一节', one('没有标题正好是「模块锚点表」的二级标题', '# 架构', '', '### 模块锚点表', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    eq('模块锚点表：标题多了字的不算那一节', one('没有标题正好是「模块锚点表」的二级标题', '# 架构', '', '## 模块锚点表（旧）', '', '| 模块 | 说明 |', '|---|---|', ...rows), [1, true])
+    // scripts/ 读不到：不当成「里面没有 .ts」
+    const bare = mkdtempSync(join(tmpdir(), 'kol-module-table-bare-'))
+    try {
+      mkdirSync(join(bare, 'docs'), { recursive: true })
+      writeFileSync(join(bare, ARCH_FILE), [...head, '| `docs/` | 文档 |'].join('\n') + '\n')
+      const r = moduleTableFaults(bare)
+      eq('模块锚点表：scripts/ 读不到报红，不当成里面没有 .ts', [r.length, r[0]?.includes('scripts/ 读不到')], [1, true])
+    } finally { rmSync(bare, { recursive: true, force: true }) }
+    rmSync(join(root, ARCH_FILE))
+    const none = moduleTableFaults(root)
+    eq('模块锚点表：架构说明读不到报红', [none.length, none[0]?.includes('读不到')], [1, true])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

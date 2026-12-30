@@ -17,11 +17,15 @@
  *
  * 再核一遍 `REVIEW.md` 里的链接都指得到（`review-links.ts` 的 `reviewLinkFaults`，ADR-271）。
  * 同样不放进 `adrSync`：玩具目录里没有 `REVIEW.md`；判定在需求测试里对玩具目录直接调。
+ *
+ * 还核一遍架构说明的模块锚点表两头都在（`module-table.ts` 的 `moduleTableFaults`，ADR-292）：`scripts/` 下每个 `.ts`
+ * 表里有一行、表里每行的路径磁盘上在。不放进 `adrSync` 的理由同上。
  */
 import { adrSync } from './adr-rule.js'
 import { conditionFaults, pathKind, registryArg } from './condition-rule.js'
 import { adrDocs } from './debt-rule.js'
 import { reviewLinkFaults } from './review-links.js'
+import { moduleTableFaults } from './module-table.js'
 import { askGit } from './git-entry.js'
 
 const registry = registryArg(process.argv.slice(2))
@@ -36,6 +40,7 @@ if ('error' in registry) {
   for (const line of r.err) console.error(line)
   const faults = conditionFaults(registry.table, adrDocs(), pathKind)
   faults.push(...await reviewLinkFaults('.'))
+  faults.push(...moduleTableFaults('.'))
   for (const line of faults) console.error(line)
   process.exitCode = r.ok && faults.length === 0 ? 0 : 1
 }

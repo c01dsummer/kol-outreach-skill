@@ -45139,6 +45139,296 @@
       ]
     },
     {
+      "id": "M-H292-a",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "架构说明读不到当成没有问题",
+      "find": "    return [`${ARCH_FILE} 读不到：模块锚点表无从核起（ADR-292）`]",
+      "replace": "    return []",
+      "by": "test",
+      "kills": [
+        "模块锚点表：架构说明读不到报红"
+      ]
+    },
+    {
+      "id": "M-H292-b",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "没有锚点表那一节当成没有问题",
+      "find": "  if (!heading) return [`${ARCH_FILE} 里没有标题正好是「${TABLE_HEADING}」的二级标题（ADR-292）`]",
+      "replace": "  if (!heading) return []",
+      "by": "test",
+      "kills": [
+        "模块锚点表：没有那一节报红"
+      ]
+    },
+    {
+      "id": "M-H292-c",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "那一节里没有表当成没有问题",
+      "find": "  if (table === undefined) return [`${ARCH_FILE}「${TABLE_HEADING}」那一节里没有表（ADR-292）`]",
+      "replace": "  if (table === undefined) return []",
+      "by": "test",
+      "kills": [
+        "模块锚点表：那一节里没有表报红，后面别的节里的表不顶替"
+      ]
+    },
+    {
+      "id": "M-H292-d",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "第一格不是路径的行悄悄跳过",
+      "find": "    if (!m) { faults.push(`${ARCH_FILE}「${TABLE_HEADING}」里有一行第一格不是一段反引号括起来的路径：${cell === '' ? '（空）' : cell}`); continue }",
+      "replace": "    if (!m) continue",
+      "by": "test",
+      "kills": [
+        "模块锚点表：第一格不是一段反引号路径报红"
+      ]
+    },
+    {
+      "id": "M-H292-e",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "同一路径写两行不报",
+      "find": "    if (seen.has(key)) { faults.push(`${ARCH_FILE}「${TABLE_HEADING}」里 ${path} 写了不止一行`); continue }",
+      "replace": "    if (seen.has(key)) continue",
+      "by": "test",
+      "kills": [
+        "模块锚点表：同一路径写了两行报红"
+      ]
+    },
+    {
+      "id": "M-H292-f",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "表里写的路径磁盘上没有也不报",
+      "find": "    if (kind === 'none') faults.push(",
+      "replace": "    if (kind === 'none') void (",
+      "by": "test",
+      "kills": [
+        "模块锚点表：表里写的文件磁盘上没有报红",
+        "模块锚点表：表里写的目录磁盘上没有报红"
+      ]
+    },
+    {
+      "id": "M-H292-g",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "以「/」结尾的写成文件不报",
+      "find": "    else if (isDir && kind !== 'dir') faults.push(",
+      "replace": "    else if (isDir && kind !== 'dir') void (",
+      "by": "test",
+      "kills": [
+        "模块锚点表：以「/」结尾的写成了文件报红"
+      ]
+    },
+    {
+      "id": "M-H292-h",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "目录没以「/」结尾不报",
+      "find": "    else if (!isDir && kind !== 'file') faults.push(",
+      "replace": "    else if (!isDir && kind !== 'file') void (",
+      "by": "test",
+      "kills": [
+        "模块锚点表：目录没以「/」结尾报红"
+      ]
+    },
+    {
+      "id": "M-H292-i",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "目录行管不住它下面的文件",
+      "find": "    for (let i = f.lastIndexOf('/'); i > 0; i = f.lastIndexOf('/', i - 1)) if (dirs.has(f.slice(0, i))) return true\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "模块锚点表：每个 .ts 都有一行、每行路径都在时不报；以「/」结尾的目录行管住它下面任意深的 .ts；.json 没写不报"
+      ]
+    },
+    {
+      "id": "M-H292-j",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "没有一行的 .ts 不报",
+      "find": "    if (!covered(f)) faults.push(",
+      "replace": "    if (!covered(f)) void (",
+      "by": "test",
+      "kills": [
+        "模块锚点表：一个 .ts 没有一行报红",
+        "模块锚点表：表中间空一行，后面那几行不算表里的行，它们管的 .ts 报红"
+      ]
+    },
+    {
+      "id": "M-H292-k",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "目录行只看最近一层，管不住更深的",
+      "find": "i > 0; i = f.lastIndexOf('/', i - 1))",
+      "replace": "i > 0; i = -1)",
+      "by": "test",
+      "kills": [
+        "模块锚点表：每个 .ts 都有一行、每行路径都在时不报；以「/」结尾的目录行管住它下面任意深的 .ts；.json 没写不报"
+      ]
+    },
+    {
+      "id": "M-H292-l",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "不止 .ts，别的文件也要求登记",
+      "find": "    return e.isFile() && e.name.endsWith('.ts') ? [rel] : []",
+      "replace": "    return e.isFile() ? [rel] : []",
+      "by": "test",
+      "kills": [
+        "模块锚点表：每个 .ts 都有一行、每行路径都在时不报；以「/」结尾的目录行管住它下面任意深的 .ts；.json 没写不报"
+      ]
+    },
+    {
+      "id": "M-H292-m",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "认表时不认那一节，取到别的节里的表",
+      "find": "    if (inSection && t.type === 'table')",
+      "replace": "    if (t.type === 'table')",
+      "by": "test",
+      "kills": [
+        "模块锚点表：没有那一节报红"
+      ]
+    },
+    {
+      "id": "M-H292-n",
+      "req": "harness",
+      "file": "scripts/check/adr-sync.ts",
+      "why": "npm run adr 不再核模块锚点表",
+      "find": "  faults.push(...moduleTableFaults('.'))\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "决策记录同步的入口：只有 scripts/ 下一个 .ts 不在锚点表里，报到标准错误、以 1 退出（ADR-292）"
+      ]
+    },
+    {
+      "id": "M-H292-o",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "二级以外的标题也当成那一节",
+      "find": "      if (h.depth === 2) {",
+      "replace": "      if (h.depth >= 1) {",
+      "by": "test",
+      "kills": [
+        "模块锚点表：标题是三级的不算那一节"
+      ]
+    },
+    {
+      "id": "M-H292-p",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "标题包含那几个字就算那一节",
+      "find": "        inSection = h.text.trim() === TABLE_HEADING",
+      "replace": "        inSection = h.text.includes(TABLE_HEADING)",
+      "by": "test",
+      "kills": [
+        "模块锚点表：标题多了字的不算那一节"
+      ]
+    },
+    {
+      "id": "M-H292-q",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "scripts/ 读不到当成里面没有 .ts",
+      "find": "  for (const d of unreadable) faults.push(",
+      "replace": "  for (const d of unreadable) void (",
+      "by": "test",
+      "kills": [
+        "模块锚点表：scripts/ 读不到报红，不当成里面没有 .ts"
+      ]
+    },
+    {
+      "id": "M-H292-r",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "过了那一节不停，读到下一节去",
+      "find": "        if (inSection) break\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "模块锚点表：那一节里没有表报红，后面别的节里的表不顶替"
+      ]
+    },
+    {
+      "id": "M-H292-s",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "第一格的路径里带空白也认",
+      "find": "const PATH_RE = /^`([^`\\s]+)`$/",
+      "replace": "const PATH_RE = /^`([^`]+)`$/",
+      "by": "test",
+      "kills": [
+        "模块锚点表：第一格的路径带空白报红"
+      ]
+    },
+    {
+      "id": "M-H292-t",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "名字里带 .ts 的都当代码文件",
+      "find": "e.name.endsWith('.ts')",
+      "replace": "e.name.includes('.ts')",
+      "by": "test",
+      "kills": [
+        "模块锚点表：每个 .ts 都有一行、每行路径都在时不报；以「/」结尾的目录行管住它下面任意深的 .ts；.json 没写不报"
+      ]
+    },
+    {
+      "id": "M-H292-u",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "「./」「..」、开头的「/」、连着的「//」照收",
+      "find": "if (segs.some(s => s === '' || s === '.' || s === '..'))",
+      "replace": "if (false)",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
+      "id": "M-H292-v",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "「./」开头照收",
+      "find": "s === '' || s === '.' || s === '..'",
+      "replace": "s === '' || s === '..'",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
+      "id": "M-H292-w",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "「..」照收",
+      "find": "s === '' || s === '.' || s === '..'",
+      "replace": "s === '' || s === '.'",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
+      "id": "M-H292-x",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "开头的「/」、连着的「//」照收",
+      "find": "s === '' || s === '.' || s === '..'",
+      "replace": "s === '.' || s === '..'",
+      "by": "test",
+      "kills": [
+        "模块锚点表：路径不是从仓库根起的那一种写法报红：「./」开头、「..」、开头的「/」、连着的「//」、中间的「./」各试"
+      ]
+    },
+    {
       "id": "M-H271-j",
       "req": "harness",
       "file": "scripts/check/adr-sync.ts",
