@@ -47997,8 +47997,8 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "最后一行不是表里的行也照追加，新的一行落在表外",
-      "find": "  if (!last.startsWith('| ')) throw",
-      "replace": "  if (false) throw",
+      "find": "!lines.every(l => l.startsWith('|')) || ",
+      "replace": "",
       "by": "test",
       "kills": [
         "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
@@ -48830,6 +48830,18 @@
       "by": "test",
       "kills": [
         "追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-bz",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "末行格数和表头不一样也当作表里的行",
+      "find": " || cells(last) !== cells(lines[0] ?? '')",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
       ]
     }
   ],

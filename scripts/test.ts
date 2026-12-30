@@ -33401,7 +33401,8 @@ await group('h-two-questions-row', () => {
     append(table, '#1 第 4 轮'), append(table, '#1 第 1'), append(table, '#1 第 1 轮后'),
     ...['#1 第 1 轮', '#1 第 2 轮', '#1 第 3 轮'].map(c => rejected(append(table, c))),
     rejected(append(table.trimEnd(), '#1 第 4 轮')), rejected(append(table + '\n', '#1 第 4 轮')), rejected(append(table + '说明\n', '#1 第 4 轮')),
-  ], ['收', '收', '收', true, true, true, true, true, true])
+    rejected(append(table + '\n| 备注 | x | y |\n', '#1 第 4 轮')), rejected(append(table + '| 备注 |\n', '#1 第 4 轮')),
+  ], ['收', '收', '收', true, true, true, true, true, true, true, true])
 
   const full = ['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a']
   const args = (argv: string[]) => run(() => { const r = tqParseArgs(argv); return [Object.fromEntries(r.opts), r.replies, r.append] })

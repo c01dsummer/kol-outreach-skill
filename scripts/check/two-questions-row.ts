@@ -134,8 +134,9 @@ export function formatRow(input: RowInput): string {
 /** 追加前核表文件：末尾要有换行；同一个「改动」已经记过一行就拒绝，不记重 */
 export function checkAppend(table: string, row: string): void {
   if (!table.endsWith('\n')) throw new Error(`${LOG_FILE} 末尾没有换行，先补上再追加`)
-  const last = table.slice(0, -1).split('\n').at(-1) ?? ''
-  if (!last.startsWith('| ')) throw new Error(`${LOG_FILE} 最后一行不是表里的行（末尾有空行或别的字），追加的那一行会落在表外`)
+  // 整份只装一张表（ADR-272 第二节）：每一行都是表里的行，最后一行的格数和表头一样，追加的才落在原表里
+  const lines = table.slice(0, -1).split('\n'), last = lines.at(-1) ?? '', cells = (line: string) => line.split(' | ').length
+  if (!lines.every(l => l.startsWith('|')) || cells(last) !== cells(lines[0] ?? '')) throw new Error(`${LOG_FILE} 最后一行不是表里的行（末尾有空行或别的字、表后另起了一段、格数和表头不一样），追加的那一行会落在表外`)
   const change = (line: string) => line.split(' | ')[1]
   const mine = change(row)
   if (table.split('\n').some(l => l.startsWith('| ') && change(l) === mine)) throw new Error(`${LOG_FILE} 里已经有「${mine}」那一行`)
