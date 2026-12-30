@@ -2,7 +2,7 @@
  * 两句话追问记录的一行，照答文件原样印出来（ADR-295）。
  *
  * `docs/两句话追问记录.md` 那张表（ADR-272）八格里六格是机械的：两格答照复核者、作者落下的那两份答文件原样抄
- * （只去掉每句前面的问话标签和加粗记号，两句用「；」连），「结果」只看「作者怎么接」里有没有以「改在」开头的那一句。
+ * （只去掉每句前面的问话和破折号，两句用「；」连），「结果」只看「作者怎么接」里有没有以「改在」开头的那一句。
  * 以前一律手抄、手推，抄就缩、推就推错（ADR-295「触发它的事实」）。这里把拼法和推法写成纯函数，入口只读文件、印一行，
  * 给 `--append` 才追加到表末尾。人只写「作者怎么接」那两句。
  *
@@ -27,7 +27,7 @@ export const STEPS = ['设计稿', '代码写完'] as const
 export interface Answers {
   /** 第一句问话之前写的东西，如「（读过回报后答）」；没有是空串 */
   lead: string
-  /** 两句各自的答，已去掉问话标签与加粗记号 */
+  /** 两句各自的答：那一行破折号后面的字，一个不动 */
   each: [string, string]
 }
 
@@ -38,18 +38,24 @@ export interface Answers {
  *   我们还在原则上吗？ —— <答>
  *   这一条违反原则吗？ —— <答>
  *
- * 问话照原文（问号全角半角都认），「——」两边的空白可有可无，答以「没触到」或「触到：」开头。空行不算一行；每行两头的空白（含 Windows 换行留下的回车、文件头的字节序记号）去掉。
+ * 问话照原文（问号全角半角都认），「——」恰好两个、两边的空格或制表符可有可无，答以「触到：」开头，或以「没触到」开头、后面是行尾或 `NOT_TOUCHED_NEXT` 里那几个标点。
+ * 最上面那一行只许出现在作者答里（复核者那一份有就拒绝）。空行不算一行；每行两头的空白（含 Windows 换行留下的回车、文件头的字节序记号）去掉。
  * 别的写法（标题、编号、加粗、问话后面加括号写对着哪一处、问话和答分两行、答分几行）一律拒绝：命令不替人认哪些字是排版，
  * 也就不删任何字 —— 表里那一格就是这一行破折号后面的字。
  */
-const ANSWER = /^(没触到([。；：:，,].*)?|触到：.+)$/
+/** 「没触到」后面可以跟的标点：全角句号、分号、冒号、逗号，半角冒号、逗号 */
+export const NOT_TOUCHED_NEXT = '。；：:，,'
+const ANSWER = new RegExp(`^(没触到([${NOT_TOUCHED_NEXT}].*)?|触到：.+)$`)
 const LEAD = /^（[^（）]*）$/
 
-export function parseAnswers(text: string, who: string): Answers {
+export function parseAnswers(text: string, who: string, role: 'reviewer' | 'author'): Answers {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l !== '')
   const fail = (why: string): never => { throw new Error(`${who}：${why}（答文件要写成两行「问话 —— 答」，见 ADR-272 第一节）`) }
   let lead = ''
-  if (lines.length === 3 && LEAD.test(lines[0])) lead = lines.shift()!
+  if (lines.length === 3 && LEAD.test(lines[0])) {
+    if (role === 'reviewer') fail(`复核者的答里不写最上面那一行「（…）」，那一行只给作者标「读过回报后答」：${lines[0]}`)
+    lead = lines.shift()!
+  }
   if (lines.length !== 2) fail(`除空行${lead === '' ? '和最上面那一行「（…）」' : ''}外要恰好两行，实际 ${lines.length} 行`)
   const each = QUESTIONS.map((q, i) => {
     const line = lines[i]
@@ -57,7 +63,7 @@ export function parseAnswers(text: string, who: string): Answers {
     if (form === undefined) return fail(`第 ${i + 1} 行要以「${q}」开头：${line}`)
     const m = /^[ \t]*——[ \t]*(.*)$/.exec(line.slice(form.length))
     if (m === null) return fail(`「${q}」后面要紧跟「——」：${line}`)
-    if (!ANSWER.test(m[1])) return fail(`「${q}」的答要以「没触到」或「触到：」开头：${m[1]}`)
+    if (!ANSWER.test(m[1])) return fail(`「${q}」的答要以「触到：」开头，或以「没触到」开头、后面是行尾或这几个标点之一（${NOT_TOUCHED_NEXT}）：${m[1]}`)
     return m[1]
   }) as [string, string]
   return { lead, each }
@@ -85,7 +91,7 @@ export interface RowInput {
 
 /** 表里一格不许带竖线以外的结构字符：竖线转成 `\|`（渲染出来仍是竖线），换行一律拒绝 */
 const cell = (s: string, name: string): string => {
-  if (s.includes('\n')) throw new Error(`${name}不止一行`)
+  if (/[\r\n]/.test(s)) throw new Error(`${name}不止一行（带换行或回车）`)
   return s.replaceAll('|', '\\|')
 }
 
@@ -152,7 +158,7 @@ export function parseArgs(argv: readonly string[]): { opts: Map<string, string>,
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     const { opts, replies, append } = parseArgs(process.argv.slice(2))
-    const read = (k: string, who: string) => parseAnswers(readFileSync(opts.get(k)!, 'utf8'), who)
+    const read = (k: string, who: string) => parseAnswers(readFileSync(opts.get(k)!, 'utf8'), who, k === '--reviewer' ? 'reviewer' : 'author')
     const row = formatRow({
       date: opts.get('--date')!, change: opts.get('--change')!, who: opts.get('--who')!, step: opts.get('--step')!,
       reviewer: opts.has('--reviewer') ? read('--reviewer', '复核者的答') : undefined,
