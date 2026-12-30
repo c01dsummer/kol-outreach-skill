@@ -242,7 +242,7 @@
     {"config":"[\"test\",[\"h-main-costs-entry\"]]","launches":6,"maxPaid":null,"running":9,"stopping":0},
     {"config":"[\"test\",[\"h-main-costs-shards\"]]","launches":4,"maxPaid":null,"running":3,"stopping":0},
     {"config":"[\"test\",[\"h-main-costs-unavailable\"]]","launches":5,"maxPaid":null,"running":4,"stopping":0},
-    {"config":"[\"test\",[\"h-module-table\"]]","launches":0,"maxPaid":null,"running":19,"stopping":0},
+    {"config":"[\"test\",[\"h-module-table\"]]","launches":0,"maxPaid":null,"running":23,"stopping":0},
     {"config":"[\"test\",[\"h-mutate\"]]","launches":0,"maxPaid":null,"running":139,"stopping":0},
     {"config":"[\"test\",[\"h-mutate-git-errors\"]]","launches":3,"maxPaid":null,"running":2,"stopping":0},
     {"config":"[\"test\",[\"h-mutation-cost\"]]","launches":0,"maxPaid":null,"running":23,"stopping":0},
