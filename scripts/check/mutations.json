@@ -45099,7 +45099,7 @@
       "replace": "  if (table === undefined) return []",
       "by": "test",
       "kills": [
-        "模块锚点表：那一节里没有表报红"
+        "模块锚点表：那一节里没有表报红，后面别的节里的表不顶替"
       ]
     },
     {
@@ -45270,6 +45270,42 @@
       "by": "test",
       "kills": [
         "模块锚点表：scripts/ 读不到报红，不当成里面没有 .ts"
+      ]
+    },
+    {
+      "id": "M-H292-r",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "过了那一节不停，读到下一节去",
+      "find": "        if (inSection) break\n",
+      "replace": "",
+      "by": "test",
+      "kills": [
+        "模块锚点表：那一节里没有表报红，后面别的节里的表不顶替"
+      ]
+    },
+    {
+      "id": "M-H292-s",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "第一格的路径里带空白也认",
+      "find": "const PATH_RE = /^`([^`\\s]+)`$/",
+      "replace": "const PATH_RE = /^`([^`]+)`$/",
+      "by": "test",
+      "kills": [
+        "模块锚点表：第一格的路径带空白报红"
+      ]
+    },
+    {
+      "id": "M-H292-t",
+      "req": "harness",
+      "file": "scripts/check/module-table.ts",
+      "why": "名字里带 .ts 的都当代码文件",
+      "find": "e.name.endsWith('.ts')",
+      "replace": "e.name.includes('.ts')",
+      "by": "test",
+      "kills": [
+        "模块锚点表：每个 .ts 都有一行、每行路径都在时不报；以「/」结尾的目录行管住它下面任意深的 .ts；.json 没写不报"
       ]
     },
     {

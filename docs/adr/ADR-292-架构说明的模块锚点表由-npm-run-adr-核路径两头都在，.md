@@ -7,7 +7,7 @@
 - 决定人与时间：需求所有者丸子，2026-12-30 在项目线程里对列出四张旧欠条与各自推荐的那条消息回「as your suggestions」；这一张的推荐是「还（只核文件在不在）」，消息里写明了这会改掉他 2026-10-13 定的「锚点表覆盖不建」
 - 结论：采纳。`npm run adr` 每跑一次，核模块锚点表两头都在：`scripts/` 下每个 `.ts` 文件，表里都有一行管着它（第一格是它的路径，或者是以「/」结尾、包住它的目录）；表里每一行第一格的路径磁盘上都在（以「/」结尾的要是目录）。第一格不是一段反引号括起来的路径、同一路径写两行，也红。说明那一列不核
 - 理由：在不在是确切的事 —— 一边是 Markdown 解析器认出来的那张表，一边是文件系统，同一份工作目录永远同一个结论，不靠猜。ADR-78 撤旧检查的理由（真漂的是说明列，机器核不了）仍然成立，所以本条只装回覆盖这一半，说明列照旧靠人，没有把旧检查原样装回来
-- 连带改动：新增 `scripts/check/module-table.ts`；`scripts/check/adr-sync.ts`（`npm run adr` 的入口）调它；`scripts/test.ts` 一组测试 `h-module-table`，`h-adr-sync-entry` 的玩具仓库补一份架构说明和一个代码文件、加一条入口断言；`scripts/check/mutations.json` 变异 `M-H292-a`…`n`；`docs/ARCHITECTURE.md` 开头那段引用、锚点表前的提醒、表头注释、目录表第 3 条、`adr-sync.ts` 一行、新加一行，并删掉表中间那个空行（见下）；`AGENTS.md`、`docs/SYNC.md`、`REVIEW.md` 路由表里「锚点表没有机器核」的说法；ADR-148 已还行；ADR-78 末尾补一块指到本条；白话目录
+- 连带改动：新增 `scripts/check/module-table.ts`；`scripts/check/adr-sync.ts`（`npm run adr` 的入口）调它；`scripts/test.ts` 一组测试 `h-module-table`，`h-adr-sync-entry` 的玩具仓库补一份架构说明和一个代码文件、加一条入口断言；`scripts/check/mutations.json` 变异 `M-H292-a`…`t`；`docs/ARCHITECTURE.md` 开头那段引用、锚点表前的提醒、表头注释、目录表第 3 条、`adr-sync.ts` 一行、新加一行，并删掉表中间那个空行（见下）；`AGENTS.md`、`docs/SYNC.md`、`REVIEW.md` 路由表里「锚点表没有机器核」的说法；ADR-148 已还行；ADR-78 末尾补一块指到本条；白话目录
 
 ## 要用到的事实，各找谁要
 
