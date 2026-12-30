@@ -193,7 +193,7 @@ import {
 import {
   TIKHUB_PRICE_BASIS, TIKHUB_PRICE_CATALOG, TIKHUB_PRICE_VERSION, quoteTikHub, resolveTikHubPrice,
 } from './providers/tikhub-pricing.js'
-import { LESSON_DRAFT_HINT, enrichedFlag, renderHtml } from './lib/report.js'
+import { LESSON_DRAFT_HINT, enrichedFlag, renderHtml, type ReportMeta } from './lib/report.js'
 import { productCheckProblems } from './lib/product-check.js'
 import { checkerInput, scoreAnswers } from './check/product-check-eval.js'
 import { categoryProblem, currentRuleVersion, lessonProblems, lessonsBoundaryNote, lessonsFile, readLessonsSeen, useLessonsDir, useSkillDir, versionState, type LessonsSeen } from './lib/lessons.js'
@@ -218,9 +218,9 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
-  AccountAssessment, AudienceRiskAssessment, CollaborationQuote, Creator, DiscoverySource, EnrichmentState, MetricSource, NormalizedPublicPost, RecentPost, SearchTask, TaskState,
+  AccountAssessment, AudienceRiskAssessment, CollaborationQuote, Creator, DiscoverySource, EnrichmentState, MetricSource, MetricUnavailableReason, Platform, NormalizedPublicPost, RecentPost, SearchTask, TaskState,
 } from './lib/types.js'
-import { asMemoryStatus, creatorKey } from './lib/types.js'
+import { asMemoryStatus, creatorKey, type Complete } from './lib/types.js'
 import { enrichmentSchemaProblems } from './lib/enrichment-check.js'
 import { loadRawCreators, loadReviewCreatorInputs, loadTask, persistListAndStatus, saveCostCheckpoint, saveRawCreators, saveTask } from './lib/task.js'
 import { isAbsence, mkdirDurable, writeFileAtomic } from './lib/atomic.js'
@@ -27690,59 +27690,56 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
   const has = (html: string, parts: string[]) => { const low = html.toLowerCase(); return parts.some(s => low.includes(s)) }
   const leaked = (html: string) => has(html, ['x"y', "y'z", '<q-u12', 'q-u12>', '&w'])
   const doubled = (html: string) => has(html, ['amp;quot;y', 'amp;#39;z', 'amp;lt;q-u12', 'q-u12&amp;', 'amp;amp;w'])
-  const src = { kind: 'public_api', provider: 'tikhub', endpoint: '/api/v1/instagram/v2/fetch_user_posts' }
+  const src = { kind: 'public_api', provider: 'tikhub', endpoint: '/api/v1/instagram/v2/fetch_user_posts' } as const
   const at = '2026-10-01T00:00:00.000Z'
-  const got = (value: unknown) => ({ status: 'measured', value, source: src, observed_at: at, sample_size: 6, basis: 'median' })
-  const gone = (reason: string, size?: number) => ({ status: 'unavailable', reason, source: src, observed_at: at, ...(size === undefined ? {} : { sample_size: size }) })
-  const metrics = (activity: unknown, risk: unknown) => ({
+  const got = <T,>(value: T) => ({ status: 'measured' as const, value, source: src, observed_at: at, sample_size: 6, basis: 'median' })
+  const gone = (reason: MetricUnavailableReason, size?: number) => ({ status: 'unavailable' as const, reason, source: src, observed_at: at, ...(size === undefined ? {} : { sample_size: size }) })
+  const metrics = <A, R>(activity: A, risk: R) => ({
     median_views: got(4200), median_engagements: got(300), engagement_rate_followers: got(0.031), engagement_rate_views: got(0.07),
     view_rate: got(0.35), following_ratio: got(0.02), reach_consistency: got(0.6), median_post_gap_days: got(2.5),
     latest_post_at: got('2026-09-29T00:00:00.000Z'), days_since_last_post: got(1.5), activity_status: activity, audience_quality_risk: risk,
   })
   // 每项指标都不可用：显示的是不可用的原因，原因的取值也要换成金丝雀扫一遍
-  const metricsGone = (activity: unknown, risk: unknown) => ({
+  const metricsGone = <A, R>(activity: A, risk: R) => ({
     ...Object.fromEntries(['median_views', 'median_engagements', 'engagement_rate_followers', 'engagement_rate_views', 'view_rate',
       'following_ratio', 'reach_consistency', 'median_post_gap_days', 'latest_post_at', 'days_since_last_post'].map(k => [k, gone('insufficient_posts')])),
     activity_status: activity, audience_quality_risk: risk,
   })
-  const quote = got({ amount: 300, currency: 'USD', platform: 'instagram', format: 'instagram_reel', quantity: 1, source: 'creator_quote', observed_at: at })
+  const quote = got({ amount: 300, currency: 'USD', platform: 'instagram', format: 'instagram_reel', quantity: 1, source: 'creator_quote', observed_at: at } as const)
   const agent = { eligibility: '合格', adoption_priority: '备选', fit: '⚠️', fit_reason: '内容相近', observed_content: '开箱测评',
-    work_evidence: '三条充电宝开箱', natural_integration: '口播自然', mismatch_risk: '报价未核', review_status: '待重评' }
-  const answers = (account_key: string) => ({ account_key, round_id: 'round-001', manual_eligible: 'yes', manual_adopted: 'no',
-    manual_content_fit: 'high', manual_engagement: 'medium', manual_comment_authenticity: 'unknown', manual_reject_reason: '互动弱；其他', manual_note: '见评论区' })
-  const fixture = {
-    creators: [
-      { platform: 'instagram', handle: 'ana.cam', nickname: 'Ana', followers: 125000, post_count: 340, bio: '旅行与相机', bio_links: [], verified: false,
+    work_evidence: '三条充电宝开箱', natural_integration: '口播自然', mismatch_risk: '报价未核', review_status: '待重评' } as const
+  const answers = (account_key: string, line_number: number) => ({ account_key, platform: account_key.split(':')[0] as Platform, handle: account_key.split(':')[1], line_number,
+    round_id: 'round-001', manual_eligible: 'yes', manual_adopted: 'no',
+    manual_content_fit: 'high', manual_engagement: 'medium', manual_comment_authenticity: 'unknown', manual_reject_reason: '互动弱；其他', manual_note: '见评论区' } as const)
+  // 第一个人每一项都填了（Complete<Creator>，ADR-293）：Creator 里新加一项，这里不补上编译器就不让过，U12.a 扫的就总是全部取值
+  const full: Complete<Creator> = { platform: 'instagram', handle: 'ana.cam', user_id: '17841400001', nickname: 'Ana', following: 410,
+        avatar: 'https://cdn.example.com/ana.jpg', source_keyword: 'travel charger', source_dimension: 'scene', source_tasks: [0],
+        invalid_from_provider: ['post_count'], email_verified: false, audience_geo: { US: 0.6 }, fake_follower_score: 0.1, merged_into: 'instagram:ana.cam',
+        recent_posts: [{ id: 'instagram:p1', desc: '机场开箱', plays: 5000, likes: 300, comments: 20, shares: 5, published_at: at, is_pinned: false }],
+        draft_sources: [{ draft: 'Hi Ana,', from: 'nickname', quote: 'Ana', purpose: 'contact' }], brand_calibration_version: 'v2', followers: 125000, post_count: 340, bio: '旅行与相机', bio_links: ['https://linktr.ee/ana.cam'], verified: false,
         profile_url: 'https://www.instagram.com/ana.cam', email: 'ana@example.com', tier: 'A', score: 82, cross_platform: true, linked_handle: 'tiktok:anacam',
         is_private: false, tier_adjustments: [{ kind: 'audience_quality_risk', from: 'A', to: 'B', reason: '受众风险高' }],
         discovery_sources: [{ platform: 'instagram', handle: 'ana.cam', keyword: 'travel charger', dimension: 'scene', endpoint: '/api/v1/instagram/v2/search_reels' }],
         account_assessment: { platform: 'instagram', handle: 'ana.cam', followers: 125000, following: 410, sample: { ...got(12), media_scope: 'provider_returned_first12' },
           metrics: metrics(got('active'), got({ level: 'high', peer_size: 9, flags: [{ metric: 'view_rate', direction: 'low', value: 0.01, threshold: 0.05, peer_size: 9 }] })),
           collaboration_quote: quote, quote_efficiency: { implied_ecpm: got(71.4), implied_ecpe: got(0.95) } },
-        // 关联账号没有样本：活跃与风险是盘上存着的那一份
-        linked_account_assessment: { platform: 'tiktok', handle: 'anacam', followers: 54000, following: 80, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [] })) },
+        linked_account_assessment: { platform: 'tiktok', handle: 'anacam', followers: 54000, following: 80, sample: { ...got(9), media_scope: 'provider_returned_first12' },
+          collaboration_quote: quote, quote_efficiency: { implied_ecpm: got(55.5), implied_ecpe: got(0.8) }, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [{ metric: 'following_ratio', direction: 'high', value: 0.4, threshold: 0.3, peer_size: 9 }] } as const)) },
         previously_recommended: 'task-20260901', outreach_draft: 'Hi Ana, 想请你试试我们的旅行充电宝', ...agent, review_status: '已评',
         // P2.j 那一行（ADR-290）：记下的那段与理由也是报告展示的取值
         product_check: { unsupported: [{ draft: '旅行充电宝', why: '资料里没写容量' }] },
         effective_priority: '优先联系', effective_priority_account_key: 'instagram:ana.cam', manual_eligible: 'yes', manual_adopted: 'yes',
         manual_content_fit: 'high', manual_engagement: 'high', manual_comment_authenticity: 'medium', manual_reject_reason: '其他', manual_note: '  ',
         manual_round_id: 'round-001', manual_reviewed: true, linked_agent_review: { account_key: 'tiktok:anacam', ...agent },
-        manual_feedback_accounts: [answers('instagram:ana.cam'), answers('tiktok:anacam'), answers('instagram:ana.other')] },
-      { platform: 'tiktok', handle: 'bo_tech', nickname: 'Bo', followers: 980, post_count: 12, bio: null, bio_links: [], verified: false,
-        profile_url: 'https://www.tiktok.com/@bo_tech', email: null, tier: 'B', score: 40, is_private: true, fit: '⚠️', fit_reason: '偏题', discovery_sources: [],
-        account_assessment: { platform: 'tiktok', handle: 'bo_tech', followers: 980, following: 1200, sample: gone('insufficient_posts', 3),
-          metrics: metricsGone(gone('insufficient_posts'), gone('insufficient_peer_group')), collaboration_quote: quote,
-          quote_efficiency: { implied_ecpm: gone('unsupported_content'), implied_ecpe: gone('insufficient_posts', 2) } },
-        effective_priority: '暂不采用' },
-      { platform: 'tiktok', handle: 'cy', nickname: 'Cy', followers: 0, post_count: 1, bio_links: [], verified: false,
-        profile_url: 'https://www.tiktok.com/@cy', tier: 'C', score: 0, account_assessment: { platform: 'tiktok', handle: 'cy', collaboration_quote: gone('account_unavailable') } },
-    ],
-    meta: {
+        manual_feedback_accounts: [answers('instagram:ana.cam', 2), answers('tiktok:anacam', 3), answers('instagram:ana.other', 4)] }
+  const fullMeta: Complete<ReportMeta> = {
       product: '旅行充电宝', market: 'US', platforms: ['tiktok', 'instagram'],
+      // 读了复评经验库的哪几条（D31）：报告照原样列出
+      lessons: { category: '数码配件', file: 'lessons/数码配件.md', status: 'ok', rule_version: 'v3', lessons: [{ index: 1, state: '同一版本', situation: '开箱博主报价偏高' }] },
       keywords: [
-        { task_index: 0, keyword: 'travel charger', platform: 'instagram', dimension: 'scene', status: 'queried', found: 12, shortlisted: 2, fit_pass: 1, manual_reviewed: 1 },
-        { task_index: 1, keyword: 'power bank', platform: 'tiktok', dimension: 'category', status: 'unqueried' },
-        { task_index: 2, keyword: 'gan', platform: 'tiktok', dimension: 'category', status: 'unknown', shortlisted: null, fit_pass: null, manual_reviewed: null },
+        { task_index: 0, keyword: 'travel charger', platform: 'instagram', dimension: 'scene', as_hashtag: false, status: 'queried', found: 12, shortlisted: 2, fit_pass: 1, manual_reviewed: 1 },
+        { task_index: 1, keyword: 'power bank', platform: 'tiktok', dimension: 'category', status: 'unqueried', found: null, shortlisted: null, fit_pass: null },
+        { task_index: 2, keyword: 'gan', platform: 'tiktok', dimension: 'category', status: 'unknown', found: null, shortlisted: null, fit_pass: null, manual_reviewed: null },
       ],
       feedback_summary: { rounds: [{ round_id: 'round-001', candidates: 3, reviewed: 2, unreviewed: 1 }],
         eligible: { yes: 2, no: 0, unknown: 1, unreviewed: 0, denominator: 2, rate: 1 }, adopted: { yes: 0, no: 2, unknown: 0, unreviewed: 1, denominator: 2, rate: 0 },
@@ -27758,7 +27755,23 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
       capabilities: { email_verification: { total: 3, measured: 0, unavailable: 0, unqueried: 3 }, audience_geo: { total: 3, measured: 0, unavailable: 0, unqueried: 3 },
         public_post_sample: { total: 4, measured: 1, unavailable: 1, unqueried: 2 }, audience_quality_risk: { total: 4, measured: 2, unavailable: 1, unqueried: 1 },
         creator_activity: { total: 4, measured: 2, unavailable: 1, unqueried: 1 }, collaboration_quote: { total: 4, measured: 2, unavailable: 1, unqueried: 1 } },
-    },
+  }
+  const fixture = {
+    creators: [
+      full,
+      { platform: 'tiktok', handle: 'bo_tech', nickname: 'Bo', followers: 980, post_count: 12, bio: null, bio_links: [], verified: false,
+        profile_url: 'https://www.tiktok.com/@bo_tech', email: null, tier: 'B', score: 40, is_private: true, fit: '⚠️', fit_reason: '偏题', discovery_sources: [],
+        account_assessment: { platform: 'tiktok', handle: 'bo_tech', followers: 980, following: 1200, sample: gone('insufficient_posts', 3),
+          metrics: metricsGone(gone('insufficient_posts'), gone('insufficient_peer_group')), collaboration_quote: quote,
+          quote_efficiency: { implied_ecpm: gone('unsupported_content'), implied_ecpe: gone('insufficient_posts', 2) } },
+        effective_priority: '暂不采用' },
+      { platform: 'tiktok', handle: 'cy', nickname: 'Cy', followers: 0, post_count: 1, bio_links: [], verified: false,
+        profile_url: 'https://www.tiktok.com/@cy', tier: 'C', score: 0, account_assessment: { platform: 'tiktok', handle: 'cy', collaboration_quote: gone('account_unavailable') },
+        // 关联账号没有样本：活跃与风险是盘上存着的那一份
+        cross_platform: true, linked_handle: 'tiktok:cy2',
+        linked_account_assessment: { platform: 'tiktok', handle: 'cy2', followers: 10, following: 5, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [] })) } },
+    ],
+    meta: fullMeta,
   }
   type Path = (string | number)[]
   const leaves: Path[] = []
@@ -27798,6 +27811,24 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
   const mangled = freeText.flatMap(path => views.filter(([, o]) => !render(put(path, canary), o)?.includes(escapedOnce)).map(([name]) => `${name} ${path.join('.')}`))
   eq('U12自由文本换成金丝雀后两种视图都以转义一次的原文出现', mangled, [])
   criterion('U12.c')
+  // 上面第一个人和 meta 按 Complete<…> 写（ADR-293）：拿编译器实跑一段小例子，核这个写法真的逼着每一项都填上 ——
+  // 少一项可选的、可选的写成 undefined、该有的写成 null、数组空着、往里一层少一项，都要有编译错；填齐的那一份没有
+  {
+    const ts = createRequire(import.meta.url)('typescript') as typeof import('typescript')
+    const dir = mkdtempSync(join(tmpdir(), 'kol-u12-complete-'))
+    try {
+      const typesAt = join(fileURLToPath(new URL('..', import.meta.url)), 'scripts', 'lib', 'types.js')
+      const head = `import type { Complete } from '${typesAt}'\ntype T = { a?: string; b: number | null; c?: { d?: number }; e?: { f?: string }[] }\n`
+      const good = "{ a: 'x', b: 1, c: { d: 1 }, e: [{ f: 'y' }, {}] }"
+      const cases = [good, "{ b: 1, c: { d: 1 }, e: [{ f: 'y' }] }", "{ a: undefined, b: 1, c: { d: 1 }, e: [{ f: 'y' }] }", "{ a: 'x', b: null, c: { d: 1 }, e: [{ f: 'y' }] }",
+        "{ a: 'x', b: 1, c: { d: 1 }, e: [] }", "{ a: 'x', b: 1, c: {}, e: [{ f: 'y' }] }", "{ a: 'x', b: 1, c: { d: 1 }, e: [{}] }"]
+      const names = cases.map((c, i) => { const f = join(dir, `c${i}.ts`); writeFileSync(f, `${head}export const v: Complete<T> = ${c}\n`); return f })
+      const program = ts.createProgram(names, { strict: true, noEmit: true, skipLibCheck: true, types: [], target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowImportingTsExtensions: true, exactOptionalPropertyTypes: false })
+      eq('U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项都报编译错',
+        names.map(f => ts.getPreEmitDiagnostics(program, program.getSourceFile(f)).length > 0), [false, true, true, true, true, true, true])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
 }
 })
 

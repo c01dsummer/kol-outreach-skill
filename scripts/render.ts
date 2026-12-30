@@ -27,7 +27,7 @@ import { writeCsv } from './lib/csv.js'
 import { REVIEW_HEADERS, toReviewRow, sortForReviewOutput, buildSheets } from './lib/rows.js'
 import { writeXlsx, type Sheet } from './lib/xlsx.js'
 import { mailboxDrafts } from './lib/mailbox-drafts.js'
-import { enrichedFlag, renderHtml } from './lib/report.js'
+import { enrichedFlag, renderHtml, type ReportMeta } from './lib/report.js'
 import { MissingValueError } from './lib/safe-html.js'
 import { verifiedFacts } from './lib/product-check.js'
 import { readLessonsSeen } from './lib/lessons.js'
@@ -229,7 +229,7 @@ const meta = {
   ...(writeBack.written ? {} : { memory_write_error: writeBack.reason }),
   // U7.d：各能力已测／不可用／没查过分开数，判定在 lib/capability-counts.ts（ADR-273），这里只接线
   capabilities: capabilityCounts(creators, enrichment?.accounts),
-}
+} satisfies ReportMeta
 // P2.f、P2.j：任务里已证实的产品事实原文，「逐行出处」拿它对登记的原文，「产品说法核对」没有可对的时写明（ADR-290）
 const facts = verifiedFacts(state.brand_calibration)
 // 报告先拼好再写：哪一格本该有值却缺了，报告不出、退 2、点名那一格，meta.json 与 report.html 都不动（P1.n，ADR-231）
