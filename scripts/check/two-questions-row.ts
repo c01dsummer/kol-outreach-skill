@@ -33,7 +33,7 @@ export interface Answers {
 }
 
 /**
- * 答文件只认一种写法（ADR-295 第二版，ADR-272 第一节）：
+ * 答文件只认一种写法（ADR-295 第二版，ADR-272 末尾那块更正）：
  *
  *   （读过回报后答）                ← 只有作者答、而且答之前读过另外两份时才有这一行；整行是一对全角括号
  *   我们还在原则上吗？ —— <答>
@@ -51,7 +51,7 @@ const LEAD = /^（[^（）]*）$/
 
 export function parseAnswers(text: string, who: string, role: 'reviewer' | 'author'): Answers {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l !== '')
-  const fail = (why: string): never => { throw new Error(`${who}：${why}（答文件要写成两行「问话 —— 答」，见 ADR-272 第一节）`) }
+  const fail = (why: string): never => { throw new Error(`${who}：${why}（答文件要写成两行「问话 —— 答」，见 ADR-272 末尾那块更正）`) }
   let lead = ''
   if (lines.length === 3 && LEAD.test(lines[0])) {
     if (role === 'reviewer') fail(`复核者的答里不写最上面那一行「（…）」，那一行只给作者标「读过回报后答」：${lines[0]}`)
@@ -151,7 +151,7 @@ export function parseArgs(argv: readonly string[]): { opts: Map<string, string>,
     if (k === '--append') { append = true; continue }
     if (k !== '--reply' && !known.includes(k)) throw new Error(`不认得的参数：${k}`)
     const v = argv[i + 1]
-    if (v === undefined) throw new Error(`${k} 后面没给值`)
+    if (v === undefined || v.startsWith('--')) throw new Error(`${k} 后面没给值`)
     i++
     if (k === '--reply') { replies.push(v); continue }
     if (opts.has(k)) throw new Error(`${k} 给了不止一次`)

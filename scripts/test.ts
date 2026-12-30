@@ -33406,16 +33406,17 @@ await group('h-two-questions-row', () => {
   const full = ['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a']
   const args = (argv: string[]) => run(() => { const r = tqParseArgs(argv); return [Object.fromEntries(r.opts), r.replies, r.append] })
   const without = (k: string) => { const i = full.indexOf(k); return [...full.slice(0, i), ...full.slice(i + 2)] }
-  eq('追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的都拒」', [
+  eq('追问记录一行·规矩「命令行：五样必给、复核者可不给，各只许给一次；作者怎么接可给多次照先后；不给 --append 不追加，给了不吃掉后面的参数；不认得的、没给值的（紧跟着的是另一个参数也算没给）都拒」', [
     args(full), args([...full, '--reviewer', 'r', '--reply', '—', '--reply', '改在 x', '--append']), args(['--append', ...full]),
     ...['--date', '--change', '--who', '--step', '--author'].map(k => rejected(args(without(k)))),
     ...['--date', '--change', '--who', '--step', '--author', '--reviewer'].map(k => rejected(args([...full, '--reviewer', 'r', k, 'x']))),
     rejected(args([...full, '--nope', 'x'])), ...['--date', '--reply', '--reviewer'].map(k => rejected(args([...without('--date'), '--date', 'd', k]))),
+    rejected(args(['--who', '--append', ...without('--who')])), rejected(args([...without('--date'), '--date', '--reply', 'x'])),
   ], [
     [{ '--date': 'd', '--change': 'c', '--who': 'w', '--step': 's', '--author': 'a' }, [], false],
     [{ '--date': 'd', '--change': 'c', '--who': 'w', '--step': 's', '--author': 'a', '--reviewer': 'r' }, ['—', '改在 x'], true],
     [{ '--date': 'd', '--change': 'c', '--who': 'w', '--step': 's', '--author': 'a' }, [], true],
-    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
   ])
 })
 
