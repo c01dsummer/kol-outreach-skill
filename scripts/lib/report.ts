@@ -277,14 +277,7 @@ const renderFeedbackSummary = (summary: FeedbackSummary | undefined, rounds: rea
 export interface HtmlOutputOptions extends ReviewOutputOptions { filters?: 'dual'; facts?: readonly string[] }
 
 /**
- * 单文件、内联样式、不依赖网络 —— 运营要发给同事、要存档
- *
- * `meta` 是 render 写的 meta.json 那一份（业务字段见 output-format.md「meta.json」）。
- * 除业务字段外**必须带费用那几个字段**：`cost_status`、`cost_scope`、`cost_problems`（数组）、`cost_basis`、
- * `cost_estimate_usd`、`budget_usd`、`cost_http_200_usd`、`cost_unknown_result_usd`、`cost_pending_usd`，
- * 各字段的类型同 `budget.ts` 的 `CostView` 里同名的那一项（报告只读这九个）；缺了 `cost_problems` 会抛。
- *
- * 报告从 meta 读的每一项都要写在 `ReportMeta` 里：读一项没写的，编译器不让过；render 拼的那一份由编译器核
+ * 报告从 meta 读的每一项都要写在 `ReportMeta` 里：读一项没写的，编译器不让过（报告里的小函数参数要写成具体类型，写成 `any` 就绕过去了）；render 拼的那一份由编译器核
  * 对得上它（`satisfies ReportMeta`）；U12 的夹具按 `Complete<ReportMeta>` 写，新加一项不补进夹具也不让过（ADR-293）。
  * 参数本身收 `unknown`：测试要拿缺项、坏值的 meta 去试「缺了就拒」，进来以后一律按 `ReportMeta` 读。
  */
@@ -311,6 +304,16 @@ export interface ReportMeta extends CostView {
   capabilities?: CapabilityCounts
 }
 
+/**
+ * 单文件、内联样式、不依赖网络 —— 运营要发给同事、要存档
+ *
+ * `metaIn` 是 render 写的 meta.json 那一份（业务字段见 output-format.md「meta.json」）。
+ * 除业务字段外**必须带费用那几个字段**：`cost_status`、`cost_scope`、`cost_problems`（数组）、`cost_basis`、
+ * `cost_estimate_usd`、`budget_usd`、`cost_http_200_usd`、`cost_unknown_result_usd`、`cost_pending_usd`，
+ * 各字段的类型同 `budget.ts` 的 `CostView` 里同名的那一项（报告只读这九个）；缺了 `cost_problems` 会抛。
+ *
+ * 参数收 `unknown`，进来按 `ReportMeta` 读（见上）。
+ */
 export function renderHtml(creators: Creator[], metaIn: unknown, options: HtmlOutputOptions = {}): string {
   const meta = metaIn as ReportMeta
   const displayed = options.mode === 'review' ? sortForReviewOutput(creators) : creators
@@ -412,7 +415,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
 
   // U3.b：关键词表现是下次调整策略的依据，**一个任务一行** —— 0 命中的与一次都没查过的
   // 也要在表上。P5.i：四态各说各的话，没查过的那一行不许带出一个看起来像测量值的数。
-  const foundText = (k: any): {} =>
+  const foundText = (k: KeywordRow): {} =>
     k.status === 'unknown' ? '无从确认'
     : k.status === 'unqueried' ? '未查询'
     // 问过、但那一次的条数没记下来（抛在记录之前）—— 仍然不写 0

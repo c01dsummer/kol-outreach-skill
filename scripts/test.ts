@@ -27711,7 +27711,7 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
   const answers = (account_key: string, line_number: number) => ({ account_key, platform: account_key.split(':')[0] as Platform, handle: account_key.split(':')[1], line_number,
     round_id: 'round-001', manual_eligible: 'yes', manual_adopted: 'no',
     manual_content_fit: 'high', manual_engagement: 'medium', manual_comment_authenticity: 'unknown', manual_reject_reason: '互动弱；其他', manual_note: '见评论区' } as const)
-  // 第一个人每一项都填了（Complete<Creator>，ADR-293）：Creator 里新加一项，这里不补上编译器就不让过，U12.a 扫的就总是全部取值
+  // 第一个人每一项都填了（Complete<Creator>，ADR-293）：Creator 里新加一项，这里不补上编译器就不让过；几选一的形状只填了一种，别的形状里才有的项靠后两个人
   const full: Complete<Creator> = { platform: 'instagram', handle: 'ana.cam', user_id: '17841400001', nickname: 'Ana', following: 410,
         avatar: 'https://cdn.example.com/ana.jpg', source_keyword: 'travel charger', source_dimension: 'scene', source_tasks: [0],
         invalid_from_provider: ['post_count'], email_verified: false, audience_geo: { US: 0.6 }, fake_follower_score: 0.1, merged_into: 'instagram:ana.cam',
@@ -27768,8 +27768,8 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
       { platform: 'tiktok', handle: 'cy', nickname: 'Cy', followers: 0, post_count: 1, bio_links: [], verified: false,
         profile_url: 'https://www.tiktok.com/@cy', tier: 'C', score: 0, account_assessment: { platform: 'tiktok', handle: 'cy', collaboration_quote: gone('account_unavailable') },
         // 关联账号没有样本：活跃与风险是盘上存着的那一份
-        cross_platform: true, linked_handle: 'tiktok:cy2',
-        linked_account_assessment: { platform: 'tiktok', handle: 'cy2', followers: 10, following: 5, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [] })) } },
+        cross_platform: true, linked_handle: 'instagram:cy2',
+        linked_account_assessment: { platform: 'instagram', handle: 'cy2', followers: 10, following: 5, metrics: metrics(got('dormant'), got({ level: 'low', peer_size: 9, flags: [] })) } },
     ],
     meta: fullMeta,
   }
@@ -27811,22 +27811,23 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
   const mangled = freeText.flatMap(path => views.filter(([, o]) => !render(put(path, canary), o)?.includes(escapedOnce)).map(([name]) => `${name} ${path.join('.')}`))
   eq('U12自由文本换成金丝雀后两种视图都以转义一次的原文出现', mangled, [])
   criterion('U12.c')
-  // 上面第一个人和 meta 按 Complete<…> 写（ADR-293）：拿编译器实跑一段小例子，核这个写法真的逼着每一项都填上 ——
-  // 少一项可选的、可选的写成 undefined、该有的写成 null、数组空着、往里一层少一项，都要有编译错；填齐的那一份没有
+  // 上面第一个人和 meta 按 Complete<…> 写（ADR-293）：拿编译器实跑几段小例子，核这个写法真的逼着每一项都填上 ——
+  // 填齐的那一份没有编译错；从它各改一处的七份都要有：少一项可选的、可选的写成 undefined、该有的写成 null、
+  // 数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着
   {
     const ts = createRequire(import.meta.url)('typescript') as typeof import('typescript')
     const dir = mkdtempSync(join(tmpdir(), 'kol-u12-complete-'))
     try {
       const typesAt = join(fileURLToPath(new URL('..', import.meta.url)), 'scripts', 'lib', 'types.js')
-      const head = `import type { Complete } from '${typesAt}'\ntype T = { a?: string; b: number | null; c?: { d?: number }; e?: { f?: string }[] }\n`
-      const good = "{ a: 'x', b: 1, c: { d: 1 }, e: [{ f: 'y' }, {}] }"
-      const cases = [good, "{ b: 1, c: { d: 1 }, e: [{ f: 'y' }] }", "{ a: undefined, b: 1, c: { d: 1 }, e: [{ f: 'y' }] }", "{ a: 'x', b: null, c: { d: 1 }, e: [{ f: 'y' }] }",
-        "{ a: 'x', b: 1, c: { d: 1 }, e: [] }", "{ a: 'x', b: 1, c: {}, e: [{ f: 'y' }] }", "{ a: 'x', b: 1, c: { d: 1 }, e: [{}] }"]
+      const head = `import type { Complete } from '${typesAt}'\ntype T = { a?: string; b: number | null; c?: { d?: number }; e?: { f?: string }[]; g: readonly { h?: number }[] }\n`
+      const parts = { a: "a: 'x', ", b: 'b: 1, ', c: 'c: { d: 1 }, ', e: "e: [{ f: 'y' }, {}], ", g: 'g: [{ h: 1 }]' }
+      const one = (k: keyof typeof parts, v: string) => `{ ${Object.entries({ ...parts, [k]: v }).map(([, x]) => x).join('')} }`
+      const cases = [one('a', parts.a), one('a', ''), one('a', 'a: undefined, '), one('b', 'b: null, '), one('e', 'e: [], '), one('c', 'c: {}, '), one('e', 'e: [{}], '), one('g', 'g: []')]
       const names = cases.map((c, i) => { const f = join(dir, `c${i}.ts`); writeFileSync(f, `${head}export const v: Complete<T> = ${c}\n`); return f })
       const program = ts.createProgram(names, { strict: true, noEmit: true, skipLibCheck: true, types: [], target: ts.ScriptTarget.ES2022,
         module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowImportingTsExtensions: true, exactOptionalPropertyTypes: false })
-      eq('U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项都报编译错',
-        names.map(f => ts.getPreEmitDiagnostics(program, program.getSourceFile(f)).length > 0), [false, true, true, true, true, true, true])
+      eq('U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错',
+        names.map(f => ts.getPreEmitDiagnostics(program, program.getSourceFile(f)).length > 0), [false, true, true, true, true, true, true, true])
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }
 }
