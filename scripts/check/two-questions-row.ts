@@ -18,6 +18,7 @@
  */
 import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { marked, type Tokens } from 'marked'
 
 export const LOG_FILE = 'docs/两句话追问记录.md'
 export const QUESTIONS = ['我们还在原则上吗？', '这一条违反原则吗？'] as const
@@ -131,15 +132,30 @@ export function formatRow(input: RowInput): string {
   return `| ${cells.map((c, i) => cell(c, `第 ${i + 1} 格`)).join(' | ')} |`
 }
 
-/** 追加前核表文件：末尾要有换行；同一个「改动」已经记过一行就拒绝，不记重 */
+/**
+ * 追加前核表文件（改设计后，见 ADR-295）：整份文件交给 Markdown 解析器（GitHub 风格表格）读一次，
+ * 「是不是表里的行」「表到哪结束」「改动那一格写的什么」都从这一次解析结果里答，不另写切分规则。
+ * 解析器会把格数不够的行补成空格、把紧跟着表的一行字也收成一行，所以再加一条：表里每一行都要和
+ * 「照解析出的各格拼回去（竖线照本命令的写法转回 `\|`）」逐字相同 —— 本命令印的行总是这个样子，格数不对、行首少空格、混进说明的都对不上。
+ */
 export function checkAppend(table: string, row: string): void {
   if (!table.endsWith('\n')) throw new Error(`${LOG_FILE} 末尾没有换行，先补上再追加`)
-  // 整份只装一张表（ADR-272 第二节）：每一行都是表里的行，最后一行的格数和表头一样，追加的才落在原表里
-  const lines = table.slice(0, -1).split('\n'), last = lines.at(-1) ?? '', cells = (line: string) => line.split(' | ').length
-  if (!lines.every(l => l.startsWith('|')) || cells(last) !== cells(lines[0] ?? '')) throw new Error(`${LOG_FILE} 最后一行不是表里的行（末尾有空行或别的字、表后另起了一段、格数和表头不一样），追加的那一行会落在表外`)
-  const change = (line: string) => line.split(' | ')[1]
-  const mine = change(row)
-  if (table.split('\n').some(l => l.startsWith('| ') && change(l) === mine)) throw new Error(`${LOG_FILE} 里已经有「${mine}」那一行`)
+  const canon = (cells: Tokens.TableCell[]) => `| ${cells.map(c => c.text.replaceAll('|', '\\|')).join(' | ')} |`
+  // 整份只装一张表（ADR-272 第二节）：除空白外恰好一张表；表头与每一行都照拼回去的样子写
+  const only = (text: string): Tokens.Table | undefined => {
+    const blocks = marked.lexer(text).filter(t => t.type !== 'space')
+    if (blocks.length !== 1 || blocks[0]!.type !== 'table') return undefined
+    const t = blocks[0] as Tokens.Table, lines = t.raw.replace(/\n+$/, '').split('\n')
+    return lines.length === t.rows.length + 2 && [t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1]) ? t : undefined
+  }
+  const before = only(table)
+  if (!before) throw new Error(`${LOG_FILE} 不是只装一张照规矩写的表（表前表后另有一段、空了一行又接着写、有一行格数或写法不对之类），追加的那一行会落在表外`)
+  // 接上这一行再读一次：仍是同一张表、恰好多了这一行
+  const after = only(table + row + '\n')
+  if (!after || after.rows.length !== before.rows.length + 1) throw new Error(`${LOG_FILE} 接上这一行后不再是原来那张表多一行（格数和表头不一样之类）`)
+  // 查重：解析出来的每一行「改动」那一格（第 2 格）
+  const mine = after.rows.at(-1)![1]!.text
+  if (before.rows.some(r => r[1]!.text === mine)) throw new Error(`${LOG_FILE} 里已经有「${mine}」那一行`)
 }
 
 /** 命令行参数：--reply 可给多次，别的各给一次 */

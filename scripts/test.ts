@@ -33397,12 +33397,16 @@ await group('h-two-questions-row', () => {
 
   const table = ['| 日期 | 改动 | 谁问 |', '|---|---|---|', '| 2026-12-30 | #1 第 1 轮 | a |', '| 2026-12-30 | #1 第 2 轮 | a |', '| 2026-12-30 | #1 第 3 轮 | a |'].join('\n') + '\n'
   const append = (t: string, change: string) => run(() => { tqCheckAppend(t, `| 2026-12-31 | ${change} | b |`); return '收' })
-  eq('追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」', [
+  eq('追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」', [
     append(table, '#1 第 4 轮'), append(table, '#1 第 1'), append(table, '#1 第 1 轮后'),
     ...['#1 第 1 轮', '#1 第 2 轮', '#1 第 3 轮'].map(c => rejected(append(table, c))),
     rejected(append(table.trimEnd(), '#1 第 4 轮')), rejected(append(table + '\n', '#1 第 4 轮')), rejected(append(table + '说明\n', '#1 第 4 轮')),
     rejected(append(table + '\n| 备注 | x | y |\n', '#1 第 4 轮')), rejected(append(table + '| 备注 |\n', '#1 第 4 轮')),
-  ], ['收', '收', '收', true, true, true, true, true, true, true, true])
+    rejected(append('说明\n\n' + table, '#1 第 4 轮')), rejected(append(table + '|2026-12-30 | #1 第 4 轮 | a |\n', '#1 第 4 轮')),
+    rejected(append(table.replace('| #1 第 2 轮 |', '| #1 第 2 轮 | x |'), '#1 第 4 轮')),
+    rejected(append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|乙')), append(table + '| 2026-12-30 | #1\\|乙 | a |\n', '#1\\|丙'),
+    rejected(run(() => { tqCheckAppend(table, '| 2026-12-31 | #1 第 4 轮 | b | c |'); return '收' })), rejected(run(() => { tqCheckAppend(table, '| 2026-12-31 | #1 第 4 轮 |'); return '收' })),
+  ], ['收', '收', '收', true, true, true, true, true, true, true, true, true, true, true, true, '收', true, true])
 
   const full = ['--date', 'd', '--change', 'c', '--who', 'w', '--step', 's', '--author', 'a']
   const args = (argv: string[]) => run(() => { const r = tqParseArgs(argv); return [Object.fromEntries(r.opts), r.replies, r.append] })

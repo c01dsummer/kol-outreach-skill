@@ -47996,12 +47996,12 @@
       "id": "M-H295-k",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
-      "why": "最后一行不是表里的行也照追加，新的一行落在表外",
-      "find": "!lines.every(l => l.startsWith('|')) || ",
-      "replace": "",
+      "why": "表前另有一段也当只装一张表",
+      "find": "if (blocks.length !== 1 || blocks[0]!.type !== 'table') return undefined\n    const t = blocks[0] as Tokens.Table",
+      "replace": "if (blocks.at(-1)?.type !== 'table') return undefined\n    const t = blocks.at(-1) as Tokens.Table",
       "by": "test",
       "kills": [
-        "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
       ]
     },
     {
@@ -48070,11 +48070,11 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "核「已经记过」只看表里最后一行，更早记过的照追加",
-      "find": "if (table.split('\\n').some(l => l.startsWith('| ') && change(l) === mine))",
-      "replace": "if (change(last) === mine)",
+      "find": "before.rows.some(r => r[1]!.text === mine)",
+      "replace": "before.rows.at(-1)![1]!.text === mine",
       "by": "test",
       "kills": [
-        "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
       ]
     },
     {
@@ -48733,7 +48733,7 @@
       "replace": "",
       "by": "test",
       "kills": [
-        "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
       ]
     },
     {
@@ -48741,11 +48741,11 @@
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
       "why": "同一个「改动」已经记过一行还照追加，记重",
-      "find": "  if (table.split('\\n').some(l => l.startsWith('| ') && change(l) === mine)) throw",
+      "find": "  if (before.rows.some(r => r[1]!.text === mine)) throw",
       "replace": "  if (false) throw",
       "by": "test",
       "kills": [
-        "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
       ]
     },
     {
@@ -48836,12 +48836,24 @@
       "id": "M-H295-bz",
       "req": "harness",
       "file": "scripts/check/two-questions-row.ts",
-      "why": "末行格数和表头不一样也当作表里的行",
-      "find": " || cells(last) !== cells(lines[0] ?? '')",
-      "replace": "",
+      "why": "格数不对、行首少空格、混进说明的行也当表里的行",
+      "find": "[t.header, ...t.rows].every((cells, i) => canon(cells) === lines[i === 0 ? 0 : i + 1])",
+      "replace": "true",
       "by": "test",
       "kills": [
-        "追问记录一行·规矩「追加前：表末尾要有换行、最后一行要是表里的行、同一个改动哪一行记过都拒」"
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
+      ]
+    },
+    {
+      "id": "M-H295-ca",
+      "req": "harness",
+      "file": "scripts/check/two-questions-row.ts",
+      "why": "拼回去时不把竖线转回反斜杠竖线，带转义竖线的行被当成写法不对",
+      "find": "c.text.replaceAll('|', '\\\\|')",
+      "replace": "c.text",
+      "by": "test",
+      "kills": [
+        "追问记录一行·规矩「追加前：表末尾要有换行；整份照解析器读是一张照规矩写的表、接上这一行仍是它多一行；同一个改动哪一行记过都拒」"
       ]
     }
   ],
