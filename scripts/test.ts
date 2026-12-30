@@ -27822,7 +27822,7 @@ suite('U12', '报告里取自名单与 meta 的值只当内容展示，改写不
       const head = `import type { Complete } from '${typesAt}'\ntype T = { a?: string; b: number | null; c?: { d?: number }; e?: { f?: string }[]; g: readonly { h?: number }[] }\n`
       const parts = { a: "a: 'x', ", b: 'b: 1, ', c: 'c: { d: 1 }, ', e: "e: [{ f: 'y' }, {}], ", g: 'g: [{ h: 1 }]' }
       const one = (k: keyof typeof parts, v: string) => `{ ${Object.entries({ ...parts, [k]: v }).map(([, x]) => x).join('')} }`
-      const cases = [one('a', parts.a), one('a', ''), one('a', 'a: undefined, '), one('b', 'b: null, '), one('e', 'e: [], '), one('c', 'c: {}, '), one('e', 'e: [{}], '), one('g', 'g: []')]
+      const cases = [one('a', parts.a), one('a', ''), one('a', 'a: undefined, '), one('b', 'b: null, '), one('e', 'e: [], '), one('c', 'c: {}, '), one('e', 'e: [{}, {}], '), one('g', 'g: []')]
       const names = cases.map((c, i) => { const f = join(dir, `c${i}.ts`); writeFileSync(f, `${head}export const v: Complete<T> = ${c}\n`); return f })
       const program = ts.createProgram(names, { strict: true, noEmit: true, skipLibCheck: true, types: [], target: ts.ScriptTarget.ES2022,
         module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowImportingTsExtensions: true, exactOptionalPropertyTypes: false })
