@@ -172,7 +172,8 @@ import {
   INSTAGRAM_HASHTAG_ENDPOINT, TIKTOK_POSTS_ENDPOINT, TikHub, TikHubError, fillEmail, isInstagramVideo, parseInstagramHashtagPage, pickList,
 } from './providers/tikhub.js'
 import { esc, writeCsv } from './lib/csv.js'
-import { HEADERS, toRow, cell, sortForOutput, buildSheets } from './lib/rows.js'
+import { HEADERS, toRow, cell, sortForOutput, buildSheets, sampleScopeText } from './lib/rows.js'
+import { draftSourceText } from './lib/draft-sources.js'
 import * as reviewRowsApi from './lib/rows.js'
 import { writeXlsx } from './lib/xlsx.js'
 import { readFileSync as rf, unlinkSync as ul, renameSync, accessSync, constants as fsConstants } from 'node:fs'
@@ -240,6 +241,7 @@ export const covered = new Set<string>()
 // 只给已核对独立性的块开放子集。登记顺序就是它们在完整测试中的原顺序；
 // 其余块仍只在完整运行中执行。依赖写在这一份登记里，选跑由 wanted 展开闭包。
 const GROUPS: readonly Group[] = [
+  { id: 'p1n-text-pieces', needs: [] },
   { id: 'p1-missing-values', needs: [] },
   { id: 'p1-profile-state', needs: [] },
   { id: 'p1-plays', needs: [] },
@@ -714,6 +716,58 @@ const assessedAccount = (
 }
 
 // ─────────────────────────── 红线 ───────────────────────────
+
+await group('p1n-text-pieces', () => {
+suite('P1', '报告与表格引用的别处拼好的文字，取值缺了就拒绝、点名那一项，不印成 undefined（P1.n，ADR-294）')
+{
+  // 期望照需求写：齐全的照原样拼（写死的字），缺哪一项就抛 MissingValueError、where 点名那一项；不借被测函数算期望
+  const said = (run: () => string): string => {
+    try { return `印：${run()}` } catch (e) { return e instanceof MissingValueError ? `拒：${e.where}` : `别的错：${e instanceof Error ? e.message : String(e)}` }
+  }
+  const src = { platform: 'tiktok', handle: 'ana', keyword: 'travel charger', dimension: 'scene', endpoint: '/api/v1/tiktok/app/v3/fetch_video_search_result' } as DiscoverySource
+  const without = <T extends object>(o: T, k: string) => { const c = { ...o } as Record<string, unknown>; delete c[k]; return c as T }
+  eq('P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条', [
+    said(() => formatDiscoverySources([src])),
+    ...['platform', 'handle', 'keyword', 'dimension'].map(k => said(() => formatDiscoverySources([without(src, k)]))),
+    said(() => formatDiscoverySources([{ ...src, endpoint: '/api/v1/nope' as never }])),
+    said(() => formatDiscoverySources([{ ...src, endpoint: 'constructor' as never }])),
+    said(() => formatDiscoverySources([src, { ...src, keyword: null as never }])),
+  ], [
+    '印：TikTok 视频搜索 · tiktok:@ana · travel charger · scene',
+    '拒：发现来源第 1 条的平台', '拒：发现来源第 1 条的账号', '拒：发现来源第 1 条的关键词', '拒：发现来源第 1 条的维度',
+    '拒：发现来源第 1 条的接口（认不得或缺了）', '拒：发现来源第 1 条的接口（认不得或缺了）', '拒：发现来源第 2 条的关键词',
+  ])
+  const gone = (reason: unknown) => ({ platform: 'tiktok', handle: 'ana', sample: { status: 'unavailable', reason, source: { kind: 'public_api', provider: 'tikhub' }, observed_at: '2026-10-01T00:00:00Z' } }) as never
+  eq('P1.n 样本范围：不可用时带原因照拼；原因缺了（undefined、null）拒并点名', [said(() => sampleScopeText(gone('private_account'))), said(() => sampleScopeText(gone(undefined))), said(() => sampleScopeText(gone(null)))],
+    ['印：不可用:private_account', '拒：样本范围里不可用的原因', '拒：样本范围里不可用的原因'])
+  const it = (o: object) => o as never
+  eq('P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名', [
+    said(() => draftSourceText(it({ status: 'matched', draft: 'Hi Ana', from: 'nickname', quote: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'partial', draft: 'Hi Ana', rest: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'unregistered', draft: undefined }))),
+    said(() => draftSourceText(it({ status: 'matched', draft: 'Hi Ana', from: 'nickname', quote: undefined }))),
+    said(() => draftSourceText(it({ status: 'not_queried', draft: 'Hi Ana', from: 'weird', quote: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'matched', draft: 'Hi Ana', from: 'toString', quote: 'Ana' }))),
+    said(() => draftSourceText(it({ status: 'quote_missing', draft: 'Hi Ana', from: 'product', quote: null }))),
+    said(() => draftSourceText(it({ status: 'partial', draft: 'Hi Ana', rest: undefined }))),
+  ], [
+    '印：「Hi Ana」← 昵称原文「Ana」', '印：「Hi Ana」（只登记了其中一段，没登记的：「Ana」）',
+    '拒：开发信逐行出处里信里那一段', '拒：开发信逐行出处「Hi Ana」登记的原文', '拒：开发信逐行出处「Hi Ana」的出处种类（认不得或缺了）', '拒：开发信逐行出处「Hi Ana」的出处种类（认不得或缺了）',
+    '拒：开发信逐行出处「Hi Ana」登记的原文', '拒：开发信逐行出处「Hi Ana」没登记的那一段',
+  ])
+  // 报告那一道也补账号（ADR-294）：直接调 renderHtml，不经 render 入口（入口那里表格一道先拒，走不到这两处）
+  const page = (c: Creator, mode?: 'review') => said(() => renderHtml([c],
+    { product: 'p', market: 'US', platforms: ['tiktok'], keywords: [], total: 1, tiers: { A: 1, B: 0, C: 0 }, email_count: 0,
+      cross_platform_count: 0, ...testCostMeta(1, 2000000), enriched: false }, mode === undefined ? {} : { mode }).slice(0, 0))
+  const { keyword: _kw, ...srcNoKeyword } = src
+  eq('P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号', [
+    page(mk('tiktok', 'p1n_rep_src', { tier: 'A', score: 1, discovery_sources: [srcNoKeyword as DiscoverySource] })),
+    page(mk('tiktok', 'p1n_rep_ds', { tier: 'A', score: 1, outreach_draft: 'Hi,\n\nYour bio.', bio: 'Your bio.',
+      draft_sources: [{ draft: 'Your bio.', from: 'weird' as never, quote: 'Your bio.' }] }), 'review'),
+  ], ['拒：发现来源第 1 条的关键词（账号 p1n_rep_src）', '拒：开发信逐行出处「Your bio.」的出处种类（认不得或缺了）（账号 p1n_rep_ds）'])
+  criterion('P1.n')
+}
+})
 
 await group('p1-missing-values', () => {
 suite('P1', '缺失数据不得用默认值填充')
@@ -12271,9 +12325,15 @@ suite('P1', '报告里本该总有的格缺了：真起 render，退 2、点名�
       if (enrichment) writeFileSync(join(dir, 'enrichment.json'), JSON.stringify(enrichment))
       writeFileSync(join(dir, 'report.html'), OLD_REPORT)
       writeFileSync(join(dir, 'meta.json'), OLD_META)
+      // 任务目录里每个文件与联系记忆的指纹（ADR-294 那条比对拒绝前后用）：多一个、少一个、改一个字节都看得出
+      const snap = (): string[] => [
+        ...readdirSync(dir).sort().map(f => `${f} ${createHash('sha256').update(rf(join(dir, f))).digest('hex')}`),
+        `记忆 ${createHash('sha256').update(rf(join(root, 'memory', 'creators.json'))).digest('hex')}`,
+      ]
+      const before = snap()
       const [exe, args] = prebuiltCommand([fileURLToPath(new URL('./render.ts', import.meta.url)), '--dir', dir])
       const r = spawnSync(exe, args, { cwd: root, encoding: 'utf8', timeout: 300000 })
-      return { status: r.status, stderr: String(r.stderr), report: rf(join(dir, 'report.html'), 'utf8'), meta: rf(join(dir, 'meta.json'), 'utf8') }
+      return { status: r.status, stderr: String(r.stderr), report: rf(join(dir, 'report.html'), 'utf8'), meta: rf(join(dir, 'meta.json'), 'utf8'), before, after: snap() }
     }
     const fine = render('p1n-fine', [person('p1nok')])
     eq('P1.n 入口：名单齐全时 render 以 0 结束（下面几条的阳性对照）', fine.status, 0)
@@ -12283,6 +12343,16 @@ suite('P1', '报告里本该总有的格缺了：真起 render，退 2、点名�
     eq('P1.n 入口：名单里有人缺昵称时 render 以退出码 2 结束', nick.status, 2)
     ok('P1.n 入口：缺昵称时 stderr 说报告没有生成并点名昵称和账号', nick.stderr.includes('报告没有生成') && nick.stderr.includes('昵称') && nick.stderr.includes('p1nnick'))
     ok('P1.n 入口：缺昵称时 report.html 与 meta.json 都还是上一份', nick.report === OLD_REPORT && nick.meta === OLD_META)
+    // ADR-294：表格与报告里引用的别处拼好的文字（这里是发现来源）缺了值也拒绝；拒在任何写入之前，名单与表格也不动
+    const srcOf = (over: object) => ({ ...person('p1nsrc'), discovery_sources: [{ platform: 'tiktok', handle: 'p1nsrc', keyword: 'portable charger', dimension: 'category', endpoint: '/api/v1/tiktok/app/v3/fetch_video_search_result', ...over }] })
+    const srcFine = render('p1n-src-ok', [srcOf({})])
+    eq('P1.n 入口：发现来源齐全时 render 以 0 结束（下面一条的阳性对照）', srcFine.status, 0)
+    const { keyword: _k, ...noKeyword } = srcOf({}).discovery_sources[0]
+    const src = render('p1n-src', [{ ...person('p1nsrc'), discovery_sources: [noKeyword] }])
+    eq('P1.n 入口：发现来源缺关键词时 render 以退出码 2 结束、stderr 点名发现来源第 1 条的关键词和账号、并说名单与联系记忆都没动',
+      [src.status, src.stderr.includes('发现来源第 1 条的关键词（账号 p1nsrc）'), src.stderr.includes('名单（creators.json）') && src.stderr.includes('联系记忆')], [2, true, true])
+    // 期望是拒绝之前的指纹本身：名单、任务文件、上一份报告与 meta.json 逐字节不变，表格、评审正本、逐封清单一个都没多出来，记忆也不动
+    eq('P1.n 入口：发现来源缺关键词被拒时，任务目录里每个文件与联系记忆都和拒绝之前逐字节相同，也没多出任何文件', src.after, src.before)
     const { profile_url: _u, ...noUrl } = person('p1nurl')
     const url = render('p1n-url', [noUrl])
     eq('P1.n 入口：名单里有人缺主页链接时 render 以退出码 2 结束', url.status, 2)
