@@ -14,7 +14,7 @@ import type { ReviewRound } from './review.js'
 import type { KeywordRow } from './pipeline.js'
 import type { CapabilityCounts } from './capability-counts.js'
 import type { MemoryStatus, Platform } from './types.js'
-import { html, joinHtml, need, type SafeHtml } from './safe-html.js'
+import { forAccount, html, joinHtml, need, type SafeHtml } from './safe-html.js'
 
 // U12（ADR-228）：页面一律用 `html` 模板拼，插值默认转义，只有 `html`／`joinHtml` 拼出的片段原样插入。
 // P1（ADR-231）：插值缺了（undefined、null）时 `html` 不写成空，整份报告不出、点名那一格。
@@ -330,14 +330,15 @@ export function renderHtml(creators: Creator[], metaIn: unknown, options: HtmlOu
 
   // P2：信里每一行对它登记的出处（博主资料、已证实的产品事实、发件人自己的话），并排给人看；没登记的也列出来。
   // 只在评审模式出（U9.a），只标不拦，草稿原文不动（P2.b，ADR-210、ADR-215）。
-  const sourcesLine = (c: Creator) => {
+  // 逐行出处里缺值时报错补上是哪个账号（ADR-294）
+  const sourcesLine = (c: Creator) => forAccount(c.handle, () => {
     const line = options.mode === 'review'
       ? draftSourceLine(c.outreach_draft, c.draft_sources, {
         bio: c.bio, posts: c.recent_posts?.map(p => p.desc), nickname: c.nickname, facts: options.facts,
       }) : undefined
     return line === undefined ? '' : html`
     <div class="bio" data-draft-sources="lines">逐行出处：${line}（改写得准不准请对照原文自己看）</div>`
-  }
+  })
   // U13.c：只在评审模式、草稿拆得出三态里「有草稿」那两档时出这一行；默认模式一个字节都不加（U9.a）。
   const subjectLine = (c: Creator) => {
     const subject = options.mode === 'review' ? draftSubject(c.outreach_draft) : undefined
@@ -389,7 +390,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
     html`${a.from}→${a.to} ${a.reason}`), html`<br>`)}</div>` : ''}
   ${c.bio === undefined ? html`<div class="bio">简介未查询</div>`
     : c.bio === null ? '' : html`<div class="bio">${c.bio}</div>`}
-  <div class="bio">已观察发现来源：${formatDiscoverySources(c.discovery_sources)}</div>
+  <div class="bio">已观察发现来源：${forAccount(c.handle, () => formatDiscoverySources(c.discovery_sources))}</div>
   ${renderAssessment(c.account_assessment, c.platform === 'tiktok' ? 'TikTok' : 'Instagram')}
   ${c.linked_handle ? renderAssessment(c.linked_account_assessment,
     c.linked_handle.startsWith('tiktok:') ? 'TikTok（关联）' : 'Instagram（关联）') : ''}

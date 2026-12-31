@@ -1,6 +1,7 @@
 import type { AccountAssessmentSummary, AudienceRiskFlag, Creator, ManualMeasurement } from './types.js'
 import { captionState } from './post-caption.js'
 import { formatDiscoverySources } from './discovery.js'
+import { need } from './safe-html.js'
 
 /** U1：列定义固定，顺序即 CSV 表头 */
 export const HEADERS = [
@@ -104,7 +105,7 @@ const pct = (value: number): string => `${(value * 100).toFixed(2)}%`
 export const sampleScopeText = (a: AccountAssessmentSummary | undefined): string => {
   const sample = a?.sample
   if (!sample) return '未查询'
-  if (sample.status === 'unavailable') return `不可用:${sample.reason}`
+  if (sample.status === 'unavailable') return `不可用:${need(sample.reason, '样本范围里不可用的原因')}`
   if (a.platform === 'tiktok') return 'TikTok 视频端点返回的近期作品'
   switch (sample.media_scope) {
     case 'provider_returned_first12':

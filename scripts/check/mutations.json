@@ -23280,8 +23280,8 @@
       "req": "U9.j",
       "why": "生产 XLSX 入口未选择评审输出，三层真实工作表仍只有旧列而与新 CSV 不一致。",
       "file": "scripts/render.ts",
-      "find": "writeXlsx(xlsxPath, buildSheets(creators, { mode: 'review' }) as Sheet[])",
-      "replace": "writeXlsx(xlsxPath, buildSheets(creators) as Sheet[])",
+      "find": "  sheets = buildSheets(creators, { mode: 'review' }) as Sheet[]",
+      "replace": "  sheets = buildSheets(creators) as Sheet[]",
       "by": "selfcheck",
       "kills": [
         "CLI 实际XLSX仅三层表且与CSV原值一致",
@@ -25239,8 +25239,8 @@
       "req": "P2.f",
       "why": "逐行出处里标了约时间、联系方式的登记不印用途，运营看不出这一段是 Agent 标的",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ? `「${item.draft}」` : `「${item.draft}」（${PURPOSE_LABEL[item.purpose]}）`",
-      "replace": "`「${item.draft}」`",
+      "find": "item.purpose === undefined || !Object.hasOwn(PURPOSE_LABEL, item.purpose) ? `「${draft}」` : `「${draft}」（${PURPOSE_LABEL[item.purpose]}）`",
+      "replace": "`「${draft}」`",
       "by": "test",
       "kills": [
         "P2.f 登记停在一行中间或跨过句号都按字算，同一行里没登记的照列；剩表情也列；登记每处都算；主题行照核；NFKC、附加符号与长破折号归一",
@@ -25276,7 +25276,7 @@
       "req": "P2.f",
       "why": "认不得的用途照印：逐行出处里印出「（undefined）」",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "item.purpose === undefined || !(item.purpose in PURPOSE_LABEL) ?",
+      "find": "item.purpose === undefined || !Object.hasOwn(PURPOSE_LABEL, item.purpose) ?",
       "replace": "item.purpose === undefined ?",
       "by": "test",
       "kills": [
@@ -29384,8 +29384,8 @@
       "req": "D4.u",
       "why": "只这一处（CSV）写不进去时不再归到保存失败，退的是 1：Agent 照对照表读不到 6 那一行「不得说已交付」，用户拿到的 CSV 是上一次的或根本没有。与改坏共用退出那一条不同，这一条只拿掉 CSV 这一处的接法",
       "file": "scripts/render.ts",
-      "find": "writeCsv(csvPath, [...REVIEW_HEADERS], creators.map(toReviewRow))\n} catch (e) { saveFailed(e) }",
-      "replace": "writeCsv(csvPath, [...REVIEW_HEADERS], creators.map(toReviewRow))\n} catch (e) { throw e }",
+      "find": "writeCsv(csvPath, [...REVIEW_HEADERS], csvRows)\n} catch (e) { saveFailed(e) }",
+      "replace": "writeCsv(csvPath, [...REVIEW_HEADERS], csvRows)\n} catch (e) { throw e }",
       "by": "selfcheck",
       "kills": [
         "render 交付物写不进去以退出码 6 结束，stdout 不出交付 JSON"
@@ -29396,8 +29396,8 @@
       "req": "D4.u",
       "why": "xlsx 写不进去时不再归到保存失败，退的是 1：Agent 照对照表读不到 6 那一行「不得说已交付」，用户打开的表格是上一次的或根本没有",
       "file": "scripts/render.ts",
-      "find": "writeXlsx(xlsxPath, buildSheets(creators, { mode: 'review' }) as Sheet[])\n} catch (e) { saveFailed(e) }",
-      "replace": "writeXlsx(xlsxPath, buildSheets(creators, { mode: 'review' }) as Sheet[])\n} catch (e) { throw e }",
+      "find": "writeXlsx(xlsxPath, sheets)\n} catch (e) { saveFailed(e) }",
+      "replace": "writeXlsx(xlsxPath, sheets)\n} catch (e) { throw e }",
       "by": "selfcheck",
       "kills": [
         "render xlsx 写不进去以退出码 6 结束，stdout 不出交付 JSON"
@@ -36037,8 +36037,8 @@
       "req": "P1",
       "why": "报告因缺值不出之前先把新的 meta.json 写了，上一份 meta.json 与报告不再成对",
       "file": "scripts/render.ts",
-      "find": "  if (!(e instanceof MissingValueError)) throw e\n",
-      "replace": "  if (!(e instanceof MissingValueError)) throw e\n  writeFileAtomic(join(dir, 'meta.json'), stringifyCostJson(meta, cost))\n",
+      "find": "catch (e) {\n  if (!(e instanceof MissingValueError)) throw e\n  console.error(e.message)\n  console.error('上一份 meta.json",
+      "replace": "catch (e) {\n  if (!(e instanceof MissingValueError)) throw e\n  writeFileAtomic(join(dir, 'meta.json'), stringifyCostJson(meta, cost))\n  console.error(e.message)\n  console.error('上一份 meta.json",
       "by": "test",
       "kills": [
         "P1.n 入口：缺昵称时 report.html 与 meta.json 都还是上一份"
@@ -41263,8 +41263,8 @@
       "req": "P2.f",
       "why": "资料没查过的那条不写需求原话「对不了，没查过」，换成另一种说法",
       "file": "scripts/lib/draft-sources.ts",
-      "find": "（对不了，没查过：他的${KIND_LABEL[item.from]}没取回来）",
-      "replace": "（对不了：他的${KIND_LABEL[item.from]}没查过）",
+      "find": "（对不了，没查过：他的${from(item.from)}没取回来）",
+      "replace": "（对不了：他的${from(item.from)}没查过）",
       "by": "test",
       "kills": [
         "P2.f 写法：没查过的那一条写着「对不了，没查过」和信里那段，不写「原文对不上」",
@@ -47933,6 +47933,234 @@
       "by": "test",
       "kills": [
         "找谁要那一节：一份里两处不对，两处各列一行，末尾数出 2 处"
+      ]
+    },
+    {
+      "id": "M-P1-cb",
+      "req": "P1.n",
+      "why": "发现来源的接口缺了照印成 undefined",
+      "file": "scripts/lib/discovery.ts",
+      "find": "need(Object.hasOwn(ROUTES, s.endpoint) ? ROUTES[s.endpoint] : undefined, at('接口（认不得或缺了）'))",
+      "replace": "(Object.hasOwn(ROUTES, s.endpoint) ? ROUTES[s.endpoint] : undefined)",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-cc",
+      "req": "P1.n",
+      "why": "发现来源的平台缺了照印成 undefined",
+      "file": "scripts/lib/discovery.ts",
+      "find": "need(s.platform, at('平台'))",
+      "replace": "s.platform",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-cd",
+      "req": "P1.n",
+      "why": "发现来源的账号缺了照印成 undefined",
+      "file": "scripts/lib/discovery.ts",
+      "find": "need(s.handle, at('账号'))",
+      "replace": "s.handle",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-ce",
+      "req": "P1.n",
+      "why": "发现来源的关键词缺了照印成 undefined",
+      "file": "scripts/lib/discovery.ts",
+      "find": "need(s.keyword, at('关键词'))",
+      "replace": "s.keyword",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-cf",
+      "req": "P1.n",
+      "why": "发现来源的维度缺了照印成 undefined",
+      "file": "scripts/lib/discovery.ts",
+      "find": "need(s.dimension, at('维度'))",
+      "replace": "s.dimension",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-cg",
+      "req": "P1.n",
+      "why": "点名第几条时一律说第 1 条",
+      "file": "scripts/lib/discovery.ts",
+      "find": "const at = (what: string) => `发现来源第 ${i + 1} 条的${what}`",
+      "replace": "const at = (what: string) => `发现来源第 1 条的${what}`",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-ch",
+      "req": "P1.n",
+      "why": "样本范围不可用的原因缺了照印成 undefined",
+      "file": "scripts/lib/rows.ts",
+      "find": "need(sample.reason, '样本范围里不可用的原因')",
+      "replace": "sample.reason",
+      "by": "test",
+      "kills": [
+        "P1.n 样本范围：不可用时带原因照拼；原因缺了（undefined、null）拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-ci",
+      "req": "P1.n",
+      "why": "信里那一段缺了照印成 undefined",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "const draft = need(item.draft, '开发信逐行出处里信里那一段')",
+      "replace": "const draft = item.draft",
+      "by": "test",
+      "kills": [
+        "P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-cj",
+      "req": "P1.n",
+      "why": "出处种类认不得照印成 undefined",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "const from = (k: QuotedKind) => need(Object.hasOwn(KIND_LABEL, k) ? KIND_LABEL[k] : undefined, `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)",
+      "replace": "const from = (k: QuotedKind) => (Object.hasOwn(KIND_LABEL, k) ? KIND_LABEL[k] : undefined) as string",
+      "by": "test",
+      "kills": [
+        "P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-ck",
+      "req": "P1.n",
+      "why": "登记的原文缺了照印成 undefined",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "const quote = (q: string) => need(q, `开发信逐行出处「${draft}」登记的原文`)",
+      "replace": "const quote = (q: string) => q",
+      "by": "test",
+      "kills": [
+        "P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-cl",
+      "req": "P1.n",
+      "why": "没登记的那一段缺了照印成 undefined",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "need(item.rest, `开发信逐行出处「${draft}」没登记的那一段`)",
+      "replace": "item.rest",
+      "by": "test",
+      "kills": [
+        "P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-cm",
+      "req": "P1.n",
+      "why": "表格缺值时不退 2、不点名，直接崩",
+      "file": "scripts/render.ts",
+      "find": "  csvRows = creators.map(c => forAccount(c.handle, () => toReviewRow(c)))\n  sheets = buildSheets(creators, { mode: 'review' }) as Sheet[]\n} catch (e) {\n  if (!(e instanceof MissingValueError)) throw e",
+      "replace": "  csvRows = creators.map(c => forAccount(c.handle, () => toReviewRow(c)))\n  sheets = buildSheets(creators, { mode: 'review' }) as Sheet[]\n} catch (e) {\n  throw e",
+      "by": "test",
+      "kills": [
+        "P1.n 入口：发现来源缺关键词时 render 以退出码 2 结束、stderr 点名发现来源第 1 条的关键词和账号、并说名单与联系记忆都没动"
+      ]
+    },
+    {
+      "id": "M-P1-cn",
+      "req": "P1.n",
+      "why": "表格缺值拒绝之前先把名单与任务状态存了一遍 —— 退 2 时名单、任务文件已经换成新的，stderr 却还说都没动",
+      "file": "scripts/render.ts",
+      "find": "let csvRows: ReturnType<typeof toReviewRow>[]\n",
+      "replace": "persistListAndStatus(dir, state, creators, memoryStatus)\nlet csvRows: ReturnType<typeof toReviewRow>[]\n",
+      "by": "test",
+      "kills": [
+        "P1.n 入口：发现来源缺关键词被拒时，任务目录里每个文件与联系记忆都和拒绝之前逐字节相同，也没多出任何文件"
+      ]
+    },
+    {
+      "id": "M-P1-co",
+      "req": "P1.n",
+      "why": "表格缺值拒绝之前先存了评审正本 —— 退 2 时任务目录里已经多出一份新的评审正本，stderr 却还说都没动",
+      "file": "scripts/render.ts",
+      "find": "let csvRows: ReturnType<typeof toReviewRow>[]\n",
+      "replace": "reviews.save(new Date().toISOString())\nlet csvRows: ReturnType<typeof toReviewRow>[]\n",
+      "by": "test",
+      "kills": [
+        "P1.n 入口：发现来源缺关键词被拒时，任务目录里每个文件与联系记忆都和拒绝之前逐字节相同，也没多出任何文件"
+      ]
+    },
+    {
+      "id": "M-P1-cp",
+      "req": "P1.n",
+      "why": "表格缺值时报错不点账号 —— 名单一两百人时得逐个翻才知道是谁缺了",
+      "file": "scripts/render.ts",
+      "find": "  csvRows = creators.map(c => forAccount(c.handle, () => toReviewRow(c)))",
+      "replace": "  csvRows = creators.map(toReviewRow)",
+      "by": "test",
+      "kills": [
+        "P1.n 入口：发现来源缺关键词时 render 以退出码 2 结束、stderr 点名发现来源第 1 条的关键词和账号、并说名单与联系记忆都没动"
+      ]
+    },
+    {
+      "id": "M-P1-cq",
+      "req": "P1.n",
+      "why": "发现来源的接口名写成 constructor 这类字眼时，从对象原型上取到一个函数，印成「function Object() { [native code] }」",
+      "file": "scripts/lib/discovery.ts",
+      "find": "need(Object.hasOwn(ROUTES, s.endpoint) ? ROUTES[s.endpoint] : undefined, at('接口（认不得或缺了）'))",
+      "replace": "need(ROUTES[s.endpoint], at('接口（认不得或缺了）'))",
+      "by": "test",
+      "kills": [
+        "P1.n 发现来源：齐全照拼；缺平台、账号、关键词、维度各拒并点名；接口认不得（包括 constructor 这种对象自带的字眼）也拒；两条里第二条缺的点名第 2 条"
+      ]
+    },
+    {
+      "id": "M-P1-cr",
+      "req": "P1.n",
+      "why": "出处种类写成对象原型上自带的那类字眼时，取到一个函数，印进逐行出处",
+      "file": "scripts/lib/draft-sources.ts",
+      "find": "need(Object.hasOwn(KIND_LABEL, k) ? KIND_LABEL[k] : undefined, `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)",
+      "replace": "need(KIND_LABEL[k], `开发信逐行出处「${draft}」的出处种类（认不得或缺了）`)",
+      "by": "test",
+      "kills": [
+        "P1.n 开发信逐行出处：几种状态齐全照拼；信里那一段、登记的原文、出处种类（包括 toString 这种对象自带的字眼）、没登记的那一段缺了各拒并点名"
+      ]
+    },
+    {
+      "id": "M-P1-cs",
+      "req": "P1.n",
+      "why": "报告里发现来源缺值时报错不说是哪个账号 —— 名单一两百人时得逐个翻",
+      "file": "scripts/lib/report.ts",
+      "find": "已观察发现来源：${forAccount(c.handle, () => formatDiscoverySources(c.discovery_sources))}",
+      "replace": "已观察发现来源：${formatDiscoverySources(c.discovery_sources)}",
+      "by": "test",
+      "kills": [
+        "P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号"
+      ]
+    },
+    {
+      "id": "M-P1-ct",
+      "req": "P1.n",
+      "why": "报告里逐行出处缺值时报错不说是哪个账号 —— 名单一两百人时得逐个翻",
+      "file": "scripts/lib/report.ts",
+      "find": "const sourcesLine = (c: Creator) => forAccount(c.handle, () => {",
+      "replace": "const sourcesLine = (c: Creator) => (<T>(run: () => T) => run())(() => {",
+      "by": "test",
+      "kills": [
+        "P1.n 报告：发现来源缺关键词、逐行出处的出处种类认不得时，报告不出，报错点名那一项并补上是哪个账号"
       ]
     },
     {

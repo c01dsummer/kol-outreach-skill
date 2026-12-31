@@ -39,6 +39,17 @@ export const need = <T>(value: T | undefined | null, name: string): T => {
 }
 
 /**
+ * 跑一段给某个账号拼文字的代码；里面缺值抛出的 `MissingValueError` 补上是哪个账号再抛（不套着用：套两层就补两次）（ADR-294）。
+ * 名单有一两百人时，报错只说「发现来源第 1 条的关键词」，得把整份名单扫一遍才知道是谁。别的错原样往外抛。
+ */
+export const forAccount = <T>(account: string, run: () => T): T => {
+  try { return run() } catch (e) {
+    if (e instanceof MissingValueError) throw new MissingValueError(`${e.where}（账号 ${account}）`)
+    throw e
+  }
+}
+
+/**
  * 取值转成文字再转义；缺值（undefined、null，数组里任一项或空位）抛 `MissingValueError`，`where` 是报错里点名的那一格（要用时才算）。
  * 不认片段：`SafeHtml` 传进来也按 `String` 转成文字（得到 `[object Object]`）再转义 —— 要原样输出片段，插进 `html` 模板或交给 `joinHtml`。
  */
