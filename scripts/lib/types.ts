@@ -600,3 +600,15 @@ export interface SearchPage {
    */
   next_token?: string
 }
+
+/**
+ * 「每一项都填了」的写法，要做到的是：可选的变成必填、可以是 null 的不许是 null、数组至少一个元素，一层层往里都这样（核着的只有下面说的那几种）。
+ * 数组只要求第一个元素每一项都填了，后面的照原类型写，好放缺值、未知那几种状态。
+ * 只给测试夹具用（U12 那份夹具按它写，ADR-293）：类型里新加一项、报告读了它，夹具不补上编译器就不让过 ——
+ * 不靠人记得补。可以是几种形状之一的（比如测到了／不可用），夹具只需写其中一种。
+ * 保证的只有 u12-report-escape 里那条断言拿编译器实跑核着的那几种；别的写法、别的形状不保证（ADR-293「拦不住的」）。
+ */
+export type Complete<T> =
+  T extends readonly (infer E)[] ? [Complete<E>, ...E[]]
+  : T extends object ? { [K in keyof T]-?: Complete<NonNullable<T[K]>> }
+  : T

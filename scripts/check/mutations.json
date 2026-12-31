@@ -1055,8 +1055,8 @@
       "req": "U3.b",
       "why": "渲染那一侧再筛一道，只留查询过的行 —— 数据层已经把每个任务都列出来了，报告却把没查过的那几行丢掉：看不见的方向等于不存在的方向，而这正是 IG 为零时最贵的那一半",
       "file": "scripts/lib/report.ts",
-      "find": "  const kwRows = joinHtml(need(meta.keywords, '交付信息里的关键词表').map((k: any) => html`",
-      "replace": "  const kwRows = joinHtml(need(meta.keywords, '交付信息里的关键词表').filter((k: any) => k.status === 'queried').map((k: any) => html`",
+      "find": "  const kwRows = joinHtml(need(meta.keywords, '交付信息里的关键词表').map(k => html`",
+      "replace": "  const kwRows = joinHtml(need(meta.keywords, '交付信息里的关键词表').filter(k => k.status === 'queried').map(k => html`",
       "by": "test",
       "kills": [
         "没查过的词照样在表体里，写着「未查询」"
@@ -22827,8 +22827,8 @@
       "id": "M-U9-g", "req": "U9.a",
       "why": "默认 HTML 自动启用新评审模式，未选择的旧公共调用出现新判断区块与新排序",
       "file": "scripts/lib/report.ts",
-      "find": "export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOptions = {}): string {",
-      "replace": "export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOptions = { mode: 'review' }): string {",
+      "find": "export function renderHtml(creators: Creator[], metaIn: unknown, options: HtmlOutputOptions = {}): string {",
+      "replace": "export function renderHtml(creators: Creator[], metaIn: unknown, options: HtmlOutputOptions = { mode: 'review' }): string {",
       "by": "test", "kills": ["U9.a 默认HTML独立确认没有新判断区块且保留旧理由","U9.a 默认HTML独立确认仍用调用方原顺序"]
     },
     {
@@ -25532,6 +25532,78 @@
         "U12.product.five-characters.review-dual.h1",
         "U12.product.entity-literals.default.h1",
         "U12.product.entity-literals.review-dual.h1"
+      ]
+    },
+    {
+      "id": "M-U12-af",
+      "req": "U12.a",
+      "why": "可选的那几项不变成必填，夹具少了新加的那一项编译器照样让过",
+      "file": "scripts/lib/types.ts",
+      "find": "{ [K in keyof T]-?: Complete<NonNullable<T[K]>> }",
+      "replace": "{ [K in keyof T]: Complete<NonNullable<T[K]>> }",
+      "by": "test",
+      "kills": [
+        "U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错"
+      ]
+    },
+    {
+      "id": "M-U12-ah",
+      "req": "U12.a",
+      "why": "可以是 null 的照样许 null，夹具写成 null 就不用往里填",
+      "file": "scripts/lib/types.ts",
+      "find": "{ [K in keyof T]-?: Complete<NonNullable<T[K]>> }",
+      "replace": "{ [K in keyof T]-?: Complete<T[K]> }",
+      "by": "test",
+      "kills": [
+        "U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错"
+      ]
+    },
+    {
+      "id": "M-U12-ai",
+      "req": "U12.a",
+      "why": "只管最外一层，往里一层少一项照样让过",
+      "file": "scripts/lib/types.ts",
+      "find": "{ [K in keyof T]-?: Complete<NonNullable<T[K]>> }",
+      "replace": "{ [K in keyof T]-?: NonNullable<T[K]> }",
+      "by": "test",
+      "kills": [
+        "U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错"
+      ]
+    },
+    {
+      "id": "M-U12-aj",
+      "req": "U12.a",
+      "why": "数组许空着",
+      "file": "scripts/lib/types.ts",
+      "find": "T extends readonly (infer E)[] ? [Complete<E>, ...E[]]",
+      "replace": "T extends readonly (infer E)[] ? E[]",
+      "by": "test",
+      "kills": [
+        "U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错"
+      ]
+    },
+    {
+      "id": "M-U12-ak",
+      "req": "U12.a",
+      "why": "数组第一个元素不用每一项都填",
+      "file": "scripts/lib/types.ts",
+      "find": "T extends readonly (infer E)[] ? [Complete<E>, ...E[]]",
+      "replace": "T extends readonly (infer E)[] ? [E, ...E[]]",
+      "by": "test",
+      "kills": [
+        "U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错"
+      ]
+    },
+    {
+      "id": "M-U12-al",
+      "req": "U12.a",
+      "why": "只读数组不认作数组，夹具里只读的那几样写成空的也让过",
+      "file": "scripts/lib/types.ts",
+      "find": "T extends readonly (infer E)[] ? [Complete<E>, ...E[]]",
+      "replace": "T extends (infer E)[] ? [Complete<E>, ...E[]]",
+      "by": "test",
+      "kills": [
+        "U12夹具的「每一项都填了」写法：填齐的不报；少一项可选的、可选的写成 undefined、写成 null、数组空着、往里一层少一项、数组第一个元素少一项、只读数组空着都报编译错"
       ]
     },
     {

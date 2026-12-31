@@ -11,6 +11,9 @@ import type { CostView } from './budget.js'
 import type { FeedbackSummary } from './manual-feedback-summary.js'
 import { lessonsBoundaryNote, type LessonsSeen } from './lessons.js'
 import type { ReviewRound } from './review.js'
+import type { KeywordRow } from './pipeline.js'
+import type { CapabilityCounts } from './capability-counts.js'
+import type { MemoryStatus, Platform } from './types.js'
 import { forAccount, html, joinHtml, need, type SafeHtml } from './safe-html.js'
 
 // U12（ADR-228）：页面一律用 `html` 模板拼，插值默认转义，只有 `html`／`joinHtml` 拼出的片段原样插入。
@@ -274,14 +277,45 @@ const renderFeedbackSummary = (summary: FeedbackSummary | undefined, rounds: rea
 export interface HtmlOutputOptions extends ReviewOutputOptions { filters?: 'dual'; facts?: readonly string[] }
 
 /**
+ * 报告从 meta 读的每一项都要写在 `ReportMeta` 里：读一项没写的，编译器不让过（报告里的小函数参数要写成具体类型，写成 `any` 就绕过去了）；render 拼的那一份由编译器核
+ * 对得上它（`satisfies ReportMeta`）；U12 的夹具按 `Complete<ReportMeta>` 写，新加一项不补进夹具也不让过（ADR-293）。
+ * 参数本身收 `unknown`：测试要拿缺项、坏值的 meta 去试「缺了就拒」，进来以后一律按 `ReportMeta` 读。
+ */
+export interface ReportMeta extends CostView {
+  product: string
+  market: string
+  platforms: Platform[]
+  keywords: KeywordRow[]
+  feedback_summary?: FeedbackSummary
+  review_rounds?: readonly ReviewRound[]
+  total: number
+  tiers: { A: number; B: number; C: number }
+  email_count: number
+  cross_platform_count: number
+  high_risk_count?: number
+  enriched: boolean
+  memory_status: MemoryStatus
+  /** 旧版 render 写的 meta 没有这一项，报告就不说读了哪几条经验 */
+  lessons?: LessonsSeen
+  memory_written: boolean
+  /** 只在没写回时有 */
+  memory_write_error?: string
+  /** 旧版 render 写的 meta 没有这一项，报告退回看 enriched */
+  capabilities?: CapabilityCounts
+}
+
+/**
  * 单文件、内联样式、不依赖网络 —— 运营要发给同事、要存档
  *
- * `meta` 是 render 写的 meta.json 那一份（业务字段见 output-format.md「meta.json」）。
+ * `metaIn` 是 render 写的 meta.json 那一份（业务字段见 output-format.md「meta.json」）。
  * 除业务字段外**必须带费用那几个字段**：`cost_status`、`cost_scope`、`cost_problems`（数组）、`cost_basis`、
  * `cost_estimate_usd`、`budget_usd`、`cost_http_200_usd`、`cost_unknown_result_usd`、`cost_pending_usd`，
  * 各字段的类型同 `budget.ts` 的 `CostView` 里同名的那一项（报告只读这九个）；缺了 `cost_problems` 会抛。
+ *
+ * 参数收 `unknown`，进来按 `ReportMeta` 读（见上）。
  */
-export function renderHtml(creators: Creator[], meta: any, options: HtmlOutputOptions = {}): string {
+export function renderHtml(creators: Creator[], metaIn: unknown, options: HtmlOutputOptions = {}): string {
+  const meta = metaIn as ReportMeta
   const displayed = options.mode === 'review' ? sortForReviewOutput(creators) : creators
   const dual = options.mode === 'review' && options.filters === 'dual'
   // 公共旧视图保留第一个非空分层；新视图从完整交付名单开始。
@@ -382,7 +416,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
 
   // U3.b：关键词表现是下次调整策略的依据，**一个任务一行** —— 0 命中的与一次都没查过的
   // 也要在表上。P5.i：四态各说各的话，没查过的那一行不许带出一个看起来像测量值的数。
-  const foundText = (k: any): {} =>
+  const foundText = (k: KeywordRow): {} =>
     k.status === 'unknown' ? '无从确认'
     : k.status === 'unqueried' ? '未查询'
     // 问过、但那一次的条数没记下来（抛在记录之前）—— 仍然不写 0
@@ -394,7 +428,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
   const manualCountText = (n: {} | null | undefined): {} =>
     n === undefined ? '未提供' : n === null ? '无从确认' : n
   // 关键词表从任务列表出发，一个任务一行（U3.b），本该总有；缺了不当空表
-  const kwRows = joinHtml(need(meta.keywords, '交付信息里的关键词表').map((k: any) => html`
+  const kwRows = joinHtml(need(meta.keywords, '交付信息里的关键词表').map(k => html`
     <tr><td>${taskOrdinal(k.task_index)}</td><td>${k.keyword}</td>
         <td>${k.platform ?? '未知'}</td><td>${k.dimension}</td>
         <td>${foundText(k)}</td><td>${countText(k.shortlisted)}</td>
@@ -410,7 +444,7 @@ ${dual ? html`<div class="card ${tier}" data-tier="${tier}"${c.effective_priorit
       meta.capabilities.audience_geo.measured < meta.capabilities.audience_geo.total
     : !meta.enriched
   // D31（ADR-230）：这次语义筛选前读了复评经验库的哪几条，或者为什么没读到。meta 里没有这一项的（旧版 render 写的）不说
-  const lessonsNote = meta.lessons === undefined ? undefined : lessonsBoundaryNote(meta.lessons as LessonsSeen)
+  const lessonsNote = meta.lessons === undefined ? undefined : lessonsBoundaryNote(meta.lessons)
   // P4/P5（ADR-15）：去重没跑，用户必须在发信之前知道。这一条排在最前面 ——
   // 其余几条是「数据可能不全」，这一条是「这份名单可能让你二次打扰同一个人」。
   if (meta.memory_status === 'unreadable_ignored') {
